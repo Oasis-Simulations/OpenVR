@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Three.js scene · OpenVR</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .example canvas { width: 100%; display:block; height: min(60vh,500px); cursor: pointer }
+    .intro button { color: white; background:#295de3; padding: 12px 18px; margin: 24px 6px 24px 0 }
+    .intro #motor { background:#14233b }
+  </style>
+  <script defer src="scene.js"></script>
+</head>
+<body>
+  <header><a href="./index.html">← Back to OpenVR</a><a href="https://github.com/Oasis-Simulations/OpenVR/blob/main/examples/three.js">View source ↗</a></header>
+  <main class="workspace">
+    <div class="intro">
+      <div class="kicker">Three.js example</div>
+      <h1>One fan.<br> Two views.</h1>
+      <p>Click the fan to stop it, then start it again. In VR, pull the trigger or pinch anywhere to control the same motor.</p>
+      <button hidden id="enter">Enter VR</button>
+      <button id="motor">Stop fan</button>
+      <p role="alert"></p>
+    </div>
+    <div class="example display"><canvas aria-label="3D desk fan"></canvas></div>
+  </main>
+</body>
+</html>
