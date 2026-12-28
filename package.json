@@ -1,6 +1,6 @@
 {
   "name": "@oasis-simulations/openvr",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Opt-in WebXR for web panels, canvases, videos and Three.js scenes",

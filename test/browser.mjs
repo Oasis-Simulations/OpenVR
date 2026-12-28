@@ -22,6 +22,8 @@ try {
   const button = name => page.getByRole('button', { name, exact: true })
   const ready = () => page.waitForFunction(() => window.viewer?.panel?.mesh.visible)
   await page.goto(url)
+  assert.equal(await page.title(), 'OpenVR · WebXR demo')
+  assert.equal(await page.locator('.wordmark').innerText(), 'OpenVR')
   await button('Preview in 3D').click()
   await ready()
   await page.waitForTimeout(350)

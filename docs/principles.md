@@ -1,8 +1,8 @@
-# How Oasis moved web apps into VR
+# Principles for porting web apps to VR
 
 Start with **one complete action**. In the CDU cooling cabinet, a user opens the alarms page, reads a fault and responds. The door touchscreen, enlarged display and desktop view all operate the same simulated unit. Prove that loop works before building the room.
 
-These are findings from [Oasis Simulations’ VRMaxxing][upstream] and design choices for future ports. The linked code requires access to that repository. The timings and distances below come from those applications. Tune them for your content and users.
+These examples come from four simulations in [VRMaxxing][upstream]. The source links require repository access. Treat timings and distances as starting points and tune them for your users.
 
 ## Choose the smallest useful change
 

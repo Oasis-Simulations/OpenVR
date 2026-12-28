@@ -1,8 +1,8 @@
 # OpenVR
 
-Bring a web app you control into WebXR. Start with a single panel, keep its real buttons and app state, and add spatial interactions where they help. This is the Oasis Simulations browser toolkit. It runs in a WebGL 2 browser without installing a native VR SDK.
+Bring a web app you control into WebXR. Start with a single panel, keep its real buttons and app state, and add spatial interactions where they help. OpenVR runs in a WebGL 2 browser without installing a native VR SDK.
 
-**[Download the demo ZIP](https://github.com/Oasis-Simulations/OpenVR/releases/latest/download/OpenVR-demo.zip)** · **[Download openvr.js](https://github.com/Oasis-Simulations/OpenVR/releases/latest/download/openvr.js)** · [Porting guide](docs/porting.md) · [Findings from four Oasis simulations](docs/principles.md)
+**[Download the demo ZIP](https://github.com/Oasis-Simulations/OpenVR/releases/latest/download/OpenVR-demo.zip)** · **[Download openvr.js](https://github.com/Oasis-Simulations/OpenVR/releases/latest/download/openvr.js)** · [Porting guide](docs/porting.md) · [Lessons from four simulations](docs/principles.md)
 
 ## Try it without installing anything
 
@@ -31,10 +31,9 @@ OpenVR adds a launcher. It allocates a renderer and starts watching the componen
 
 ## Preview an existing static site without editing it
 
-Use GitHub access to this private repo and Node.js 22.13+ (tested with 24). Installation builds the bundle. No other Oasis checkout is needed.
+Clone this private repository using the URL under **Code**. Use Node.js 22.13+ (tested with 24). Installation builds the bundle.
 
 ```sh
-git clone https://github.com/Oasis-Simulations/OpenVR.git
 cd OpenVR
 npm ci
 npm start -- ../my-site/dist '#controls'
@@ -58,4 +57,4 @@ npm run test:browser         # desktop and emulated Quest 3
 
 [The findings](docs/principles.md) trace the CDU touchscreen, Night Watch instruments, workshop tools and Data Hall navigation to a pinned version of VRMaxxing. The most reusable idea is to keep one working model. The mouse, a fingertip, a controller and a 3D part can all request the same action.
 
-Oasis Simulations internal use. The browser bundles include Three.js and its MIT notice.
+For internal use. The browser bundles include Three.js and its MIT notice.

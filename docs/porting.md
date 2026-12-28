@@ -33,19 +33,19 @@ OpenVR copies the panel's common resolved styles and maps texture hits to the or
 
 ## Use a module in an app
 
-Download the [package archive](https://github.com/Oasis-Simulations/OpenVR/releases/download/v0.1.0/oasis-simulations-openvr-0.1.0.tgz) from the private release. From the project that will use it, run the following with the archive's actual path.
+Download the [package archive](https://github.com/Oasis-Simulations/OpenVR/releases/download/v0.1.1/openvr-0.1.1.tgz) into your project folder. Install the local archive under the name `openvr` and keep it with your project for future installs.
 
 ```sh
-npm install ./oasis-simulations-openvr-0.1.0.tgz three@0.185.1
+npm install openvr@file:./openvr-0.1.1.tgz three@0.185.1
 ```
 
-Alternatively, from a checkout of this repo run `npm ci` and `npm pack` to build the archive. The module uses the app's Three.js peer dependency. Choose the module when the app already bundles Three.js. The standalone script includes its own copy.
+Alternatively, from a checkout of this repo run `npm ci` and `npm pack` to build the archive. Use the generated filename after `file:./`. The module uses the app's Three.js peer dependency. Choose the module when the app already bundles Three.js. The standalone script includes its own copy.
 
 For React, attach a ref to the panel. The effect below also works when development mode mounts an effect twice.
 
 ```jsx
 import { useEffect, useRef } from 'react'
-import { mount } from '@oasis-simulations/openvr'
+import { mount } from 'openvr'
 
 export function HeadsetPanel({ children }) {
   const ref = useRef(null)
@@ -79,7 +79,7 @@ An HTML mutation marks the panel dirty. The renderer allows one decode at a time
 `createPanel(element, options?)` accepts the panel options above except `controls`, `distance` and `onXRFrame`. Your app owns the camera, scene and input. Use a single animation loop and perform raycasts against the closest visible interactive surface. Place the plane with the front facing local +Z. Adjust the example transform to match the model.
 
 ```js
-import { createPanel } from '@oasis-simulations/openvr'
+import { createPanel } from 'openvr'
 
 const panel = createPanel(document.querySelector('#controls'), { width: 0.32 })
 cabinetDoor.add(panel.mesh)
@@ -104,7 +104,7 @@ Three.js UVs use bottom-left as the origin. OpenVR handles the Y flip and maps t
 Use the [working fan example](../examples/three.js) as a reference. Express dimensions in metres, place the model in front of the user, and keep a desktop camera reset for when the session ends. A single `renderer.setAnimationLoop` lets Three.js drive either display. For a custom engine, use its own XR session integration.
 
 ```js
-import { enterXR, supports } from '@oasis-simulations/openvr'
+import { enterXR, supports } from 'openvr'
 
 button.hidden = !(await supports('immersive-vr'))
 button.onclick = async () => {
@@ -132,4 +132,4 @@ button.onclick = async () => {
 - **Complex layouts.** The [SVG capture](https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/foreignObject) is a reconstruction. OpenVR inlines readable images and can request up to 12 same-origin WOFF font files for active families. Each font must be at most 512 KiB. Cross-origin fonts, CSS background URLs, complex pseudo-elements, shadow roots, nested media, transforms and scrolled content may differ or disappear. Use system fonts or embedded assets. Choose a smaller card or supply its stylesheet. Content policies must allow the script, its styles and data images. Keep sensitive data out of captured panels.
 - **Text, scrolling, sliders and gestures.** The viewer implements taps. Use real buttons for common actions, including next and previous page, or implement dedicated controls. Synthetic events cannot unlock protected browser features. Start audio from a real user gesture.
 - **Video and canvas.** Select the element itself. Use readable same-origin or CORS-enabled media. Load and start video with your page's playback controls. Native video controls aren't part of the texture. For a 2D canvas, use its normal click handler and map CSS coordinates to backing pixels. See the demo's `onXRFrame` hook. Avoid driving a simulation twice.
-- **WebGL and physical interaction.** A cleared WebGL drawing buffer can yield a blank texture. Integrate the original renderer for stereo depth. Hinges, tools, collisions, motion constraints and locomotion need application logic. [Oasis implementation notes](principles.md) cover these cases.
+- **WebGL and physical interaction.** A cleared WebGL drawing buffer can yield a blank texture. Integrate the original renderer for stereo depth. Hinges, tools, collisions, motion constraints and locomotion need application logic. [The implementation notes](principles.md) cover these cases.

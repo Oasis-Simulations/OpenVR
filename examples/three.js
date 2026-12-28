@@ -1,5 +1,5 @@
 // An existing Three.js scene keeps its renderer, interaction and model.
-// This example imports the local source. In an app use @oasis-simulations/openvr.
+// This example imports the local source. For an installed module see docs/porting.md.
 import * as THREE from 'three'
 import { enterXR, supports } from '../src/index.ts'
 
