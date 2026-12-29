@@ -53,6 +53,9 @@ try {
     })
   }
   await page.goto(origin)
+  const policies = page.locator('#policies a')
+  assert.deepEqual(await policies.evaluateAll(links => links.map(a => a.href)), local ? [] :
+    ['https://openvr.dev/privacy', 'https://openvr.dev/terms'])
   const id = name => page.locator('#' + name)
   if (!production) await page.getByRole('button', { name: 'Try again' }).click()
   await id('deck').waitFor()

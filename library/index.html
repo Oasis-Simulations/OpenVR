@@ -55,7 +55,10 @@
           <button class="pill glass" id="start"><svg aria-hidden="true"><use href="#triangle"/></svg>Play in browser</button>
         </div>
       </div>
-      <div id="status-card" role="status">Loading games…</div>
+      <div id="status-card" role="status">
+        <span>Loading games…</span>
+        <noscript>OpenVR lets you play, create and convert games for VR. Enable JavaScript to open the game picker.</noscript>
+      </div>
       <div id="previewbar" hidden>
         <button class="pill glass" id="return" hidden><svg aria-hidden="true"><use href="#arrow"/></svg>Back to games</button>
         <button id="details" aria-haspopup="dialog"><span id="selection" aria-live="polite" aria-atomic="true"></span><svg aria-hidden="true"><use href="#info"/></svg></button>
@@ -125,6 +128,10 @@
       </div>
     </section>
   </main>
+  <footer id="policies">
+    <a href="https://openvr.dev/privacy">Privacy Policy</a>
+    <a href="https://openvr.dev/terms">Terms</a>
+  </footer>
   <dialog id="creator" class="glass" aria-labelledby="creator-heading">
     <button class="round glass dismiss" aria-label="Close dashboard"><svg><use href="#cross"/></svg></button>
     <div class="inner"><h2 id="creator-heading">Creator dashboard</h2><div id="workspace"></div></div>

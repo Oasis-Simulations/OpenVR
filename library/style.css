@@ -38,7 +38,7 @@ svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;strok
 .row {gap:12px}
 /* Landing type follows the approved 85% scale, with readable minima for
    handheld displays. The creator tools and the headset UI have their own type. */
-header,#featured,.tools {
+header,#featured,.tools,#policies {
   --scale:.85;
   --label:clamp(13px,calc(1.065vw * var(--scale)),20px);
   font-family:"Space Grotesk",Arial,sans-serif;font-weight:490;
@@ -96,7 +96,7 @@ header nav>* {display:flex;align-items:center;gap:.52vw;min-height:clamp(42px,2.
 #previewbar #details svg,#browse svg {width:1.14em;height:1.14em}
 #return svg,#previous svg {transform:rotate(180deg)}
 .previewing {overflow:hidden}
-.previewing header,.previewing #deck,.previewing .tools {visibility:hidden}
+.previewing header,.previewing #deck,.previewing .tools,.previewing #policies {visibility:hidden}
 .previewing #featured {position:fixed;inset:0;min-height:0;padding-bottom:32px}
 .previewing #landscape::after {opacity:0}
 .previewing #previewbar {position:absolute;inset:auto var(--edge) 32px;justify-content:space-between}
@@ -104,6 +104,12 @@ header nav>* {display:flex;align-items:center;gap:.52vw;min-height:clamp(42px,2.
 #status-card {display:grid;gap:24px;justify-items:start;font-weight:700;font-size:clamp(34px,4vw,80px);letter-spacing:-.045em}
 #status-card .pill {letter-spacing:-.02em}
 #status-card button:not(.pill) {font-size:18px;text-decoration:underline;letter-spacing:-.01em}
+
+#policies {display:flex;gap:24px;padding:0 var(--edge) max(24px,env(safe-area-inset-bottom));font-size:var(--label);color:#adafb8}
+#policies a {padding-block:12px}
+#policies a:hover {color:white;text-decoration:underline;text-underline-offset:4px}
+#status-card:has(noscript) noscript {font-size:18px;font-weight:490;letter-spacing:normal}
+@media (scripting:none) {#status-card>span {display:none}}
 
 /* Show creation tools alongside the launch title until the game shelf fills. */
 .tools {padding:clamp(8px,1.3vw,36px) var(--edge) max(60px,env(safe-area-inset-bottom));--gap:clamp(16px,1.5vw,38px)}

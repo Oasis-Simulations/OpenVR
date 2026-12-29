@@ -46,7 +46,7 @@ const staticFiles = await Promise.all(['style.css', ...assets.map(name => 'asset
 await rm(site, { recursive: true, force: true })
 await writeFiles(site, {
   ...Object.fromEntries(staticFiles),
-  'index.html': local ? html.replaceAll('https://openvr.dev', '').replaceAll('openvr.dev', 'the game library')
+  'index.html': local ? html.replace(/  <footer id="policies">[\s\S]*?<\/footer>\n/, '').replaceAll('https://openvr.dev', '').replaceAll('openvr.dev', 'the game library')
     : html.replaceAll('openvr.dev', config.host),
   'creator.css': local ? '' : (await Promise.all(['creator.css', 'upload.css'].map(name =>
     readFile('library/' + name, 'utf8')))).join('\n'),
