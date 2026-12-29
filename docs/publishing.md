@@ -49,12 +49,12 @@ Each game published without an account uses two private blobs under `releases/<i
 
 Links do not expire automatically. Anyone with the link can play and copy the files, and the hostname is visible to DNS. Removing the local key does not remove the game. After server deletion a fresh page request checks storage again. Asset lookups for these games can reuse a cached manifest for about a minute. Previously cached assets may remain in browsers for up to an hour. Downloaded copies cannot be recalled.
 
-For an authorized takedown of a game published without an account, confirm its manifest has `version: 1` and the correct release ID, then remove both blobs under `releases/<id>/` in the Vercel dashboard. The admin page cannot take these down. After confirming deletion, reconcile the [anonymous reservation](storage.md#files-and-deletion). Version 2 and 3 manifests belong to [creator projects](publishers.md). Take those offline on the [admin page](publishers.md#the-admin-page), or manage releases through the project's controls. A ZIP uploaded in the browser is retained privately as separate archive parts. Neither a public game link nor a creator file pull grants access to that archive. Interrupted uploads can leave inaccessible files. Before cleanup, verify the upload has finished and the files are orphaned.
+To have one of these games taken down, use the [private reporting form](https://github.com/Oasis-Simulations/OpenVR/security/advisories/new).
 
 ## Deployment
 
 1. Follow the [storage configuration](storage.md#configuration-and-verification) for the hosted application, including private Supabase Postgres and a **private** Vercel Blob store. Configure the production functions with `BLOB_READ_WRITE_TOKEN`. Game file delivery also requires the Postgres counters and `OPENVR_SESSION_KEY`. Keep production secrets out of preview deployments.
-2. Apply [all six migrations](releasing.md#activate-creator-storage) before deploying. Attach `*.play.openvr.dev` to the project first and `*.openvr.dev` right after deploying the functions that serve it. An earlier build would answer names on the new wildcard with the library itself. A subdomain attached to its own project keeps working, because an exact match takes priority. Verify wildcard DNS and TLS.
+2. Apply [all six migrations](releasing.md#activate-creator-storage) before deploying. Attach `*.play.openvr.dev` and `*.openvr.dev` to the project. A subdomain attached to its own project keeps working, because an exact match takes priority. Verify wildcard DNS and TLS.
 3. Build with `npm run build:library`. The build must stage `api/release.mjs`, `api/play.mjs` and `public/openvr-adapter.js`, because `vercel.json` names all three.
 
 Storage failures can return `503`. The hosted release API checks the configured library origin. Keep the test deployment and storage separate from production.

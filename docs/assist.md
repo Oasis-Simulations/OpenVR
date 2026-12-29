@@ -55,7 +55,7 @@ In the Vercel project:
 2. Add AI Gateway credits and **set a project budget**. See below.
 3. Bundle `library/api/assist.mjs` with esbuild for Node as ESM, keeping `@vercel/functions` external. It shares `porter/ai-schema.mjs` with the browser.
 4. Give `api/assist.mjs` a `maxDuration` of at least 100 seconds. A repair can take up to 90.
-5. Keep functions in one region. Configure [Postgres request counters](releasing.md#activate-creator-storage) and the [firewall](limits.md) as well as regional Runtime Cache.
+5. Keep functions in one region. Configure [Postgres request counters](releasing.md#activate-creator-storage) as well as regional Runtime Cache.
 
 | Variable | Use |
 | --- | --- |
@@ -67,7 +67,7 @@ The endpoint works only on `https://openvr.dev`. Previews and local servers get 
 ## Control spending
 
 - Each IP address gets 5 attempts per UTC day. An IPv6 /64 network counts as one address.
-- The whole site gets 25 attempts per UTC day. Change `quota` in `library/api/assist.mjs`.
+- The whole site shares a daily allowance. Change `quota` in `library/api/assist.mjs`.
 - Failed attempts count, because a failed call can still cost money. Requests rejected as invalid don't.
 - One attempt makes one request with at most 8,000 output tokens, thinking included. There are no retries, other models or other providers.
 - Check current token pricing and actual billed use in your account. Attempt counts alone do not bound spending.

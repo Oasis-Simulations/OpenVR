@@ -25,12 +25,12 @@ A draft lasts at most 30 minutes, and the cache may drop it sooner. Until then, 
 
 - No sessions or streaming. `POST` returns JSON, and `GET` and `DELETE` return `405`. Batches are refused.
 - The URL, `Host` and `X-Forwarded-Host` must agree on `openvr.dev`. An `Origin` header may be absent, but otherwise must be `https://openvr.dev`. Published games on OpenVR subdomains cannot call the server, and there are no CORS headers, so browser-based MCP clients on other sites cannot connect directly.
-- 20 games per network and 120 in total every ten minutes, counting failed conversions. An IPv6 network is a /64. Hosted agents may share an address, so their users can share a limit. Postgres checks the [production budget](limits.md) atomically. A second regional cache check can refuse drafts sooner. A rate-limited tool call can return a tool error.
+- Drafts are [rate limited](limits.md) per network, counting failed conversions. Hosted agents may share an address, so their users can share a limit. A rate-limited tool call can return a tool error.
 - Two conversions at a time per function instance.
 
 ## Deployment
 
-`/mcp` must reach the same function as `/api/mcp`. That function reads `public/openvr-adapter.js` and `public/openvr-three.zip` from its working directory, and needs `@modelcontextprotocol/sdk` and `zod` installed. `openvr_prepare_game` also needs `BLOB_READ_WRITE_TOKEN`, which it uses only as the key for hashing network addresses. Configure the [database migrations](releasing.md#activate-creator-storage), `OPENVR_SESSION_KEY` and [firewall](limits.md) for hosted drafts. Both functions must run in the same region because the cache is regional.
+`/mcp` must reach the same function as `/api/mcp`. That function reads `public/openvr-adapter.js` and `public/openvr-three.zip` from its working directory, and needs `@modelcontextprotocol/sdk` and `zod` installed. `openvr_prepare_game` also needs `BLOB_READ_WRITE_TOKEN`, which it uses only as the key for hashing network addresses. Configure the [database migrations](releasing.md#activate-creator-storage), `OPENVR_SESSION_KEY` for hosted drafts. Both functions must run in the same region because the cache is regional.
 
 Run `npm ci` and `npm --prefix library ci` from the repository root, then `node --test test/mcp.test.mjs test/mcp-api.test.mjs`.
 

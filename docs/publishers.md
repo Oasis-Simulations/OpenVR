@@ -108,13 +108,13 @@ The dashboard uses same-origin authenticated requests to `/api/projects`. The CL
 
 ## Operator setup
 
-Use a **private** Vercel Blob store with a server-only `BLOB_READ_WRITE_TOKEN`. Set `OPENVR_SESSION_KEY` to an independent, randomly generated secret of at least 32 bytes for the account and preview functions. Keep both values out of source control, static files, client bundles and preview deployments. Configure [server quotas and the firewall](limits.md). See [the wildcard game host setup](publishing.md#deployment). Set firewall limits on account, project, catalog and game endpoints and monitor storage use and spend. Client-side limits alone cannot protect a public service.
+Use a **private** Vercel Blob store with a server-only `BLOB_READ_WRITE_TOKEN`. Set `OPENVR_SESSION_KEY` to an independent, randomly generated secret of at least 32 bytes for the account and preview functions. Keep both values out of source control, static files, client bundles and preview deployments. Review the [server limits](limits.md#run-your-own-copy). See [the wildcard game host setup](publishing.md#deployment). Add a firewall at your host and monitor storage use and spend.
 
 Optionally set `OPENVR_JAMS` to a JSON array of events with `id`, `title`, `endsAt` and optional `startsAt` using ISO dates. No events appear when this configuration is absent. Cover, banner and sharing images accept PNG, JPEG and WebP up to 2 MiB each. Images are served only while the game is public.
 
 Private Supabase Postgres stores account, project, release and permission records. Private Vercel Blob stores the playable file packs, manifests, original ZIPs and presentation images. Follow the [storage setup and migration guide](storage.md) for configuration.
 
-Authorization checks read the current project record. Conditional writes prevent stale permissions from authorizing a publication. Directory entries confer no permissions. A failed storage cleanup can leave inaccessible objects. Before removing any such objects, verify that the version is absent from the project and that no upload is still in progress. Keep releases published without an account separate.
+Authorization checks read the current project record. Conditional writes prevent stale permissions from authorizing a publication. Directory entries confer no permissions.
 
 ### The admin page
 

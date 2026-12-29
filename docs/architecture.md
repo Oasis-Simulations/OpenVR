@@ -62,7 +62,7 @@ The optional dashboard uses Supabase Auth to verify identity and a host-only Ope
 
 ### One upload pipeline
 
-The browser and CLI use the same [packer](../cli/upload.mjs) and [static checks](../cli/review.mjs). Files are grouped into fingerprinted 3 MiB parts. A ZIP chosen in the browser sends its bytes separately from the playable export. The server [reserves storage and checks transfer limits](limits.md), verifies each part and records progress with the owning project. Only a matching upload can resume. File and archive storage keys are selected by the server.
+The browser and CLI use the same [packer](../cli/upload.mjs) and [static checks](../cli/review.mjs). Files are grouped into fingerprinted 3 MiB parts. A ZIP chosen in the browser sends its bytes separately from the playable export. The server [checks storage and transfer limits](limits.md), verifies each part and records progress with the owning project. Only a matching upload can resume. File and archive storage keys are selected by the server.
 
 A completed transfer proceeds through server checks, private preview, automatic review and confirmation. The uploader requests each transition. Closing the uploader can interrupt the sequence. Resume with the same export. Review checks stored files and static references without executing game code. A failed release stays private. Publication always requires an explicit creator action. A live game remains playable during review.
 
