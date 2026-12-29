@@ -127,6 +127,10 @@ async function desktop() {
   await point(p, 'knife')
   assert.equal((await state(p)).right, 'knife')
   const [x, y] = await dot(p, 'tomato')
+  assert.equal(await p.locator('#tag kbd, #shortcut kbd').count(), 0)
+  assert.match(await p.locator('#tag').innerText(), /Swipe down/i)
+  await key(p, 'e')
+  assert.equal(await p.locator('#meter b').textContent(), '0 / 3')
   await p.mouse.move(x, y - 4)
   await p.mouse.down()
   for (let j = 0; j < 3; j++) {
@@ -185,6 +189,10 @@ async function desktop() {
         continue
       }
       assert.equal(s.object, s.task, JSON.stringify(s))
+      if (s.right === 'knife' && s.task === 'mozzarella') {
+        assert.equal(await p.locator('#tag kbd').textContent(), 'E')
+        assert.match(await p.locator('#tag').innerText(), /Cut/i)
+      }
       await key(p, 'e')
     }
     const served = await state(p)

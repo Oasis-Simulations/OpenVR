@@ -135,7 +135,9 @@ export function controls(g, volumes, sound) {
               ? crush
                 ? 'Lay the flat of the blade on the clove and press down.'
                 : trackedInstructions[kind]
-              : instructions[kind],
+              : crush
+                ? 'Swipe down on the garlic to press it with the flat of the blade.'
+                : instructions[kind],
             'technique',
             2.5,
           )

@@ -7,13 +7,17 @@ import { menu, number, button, headShot, picture } from './menus.js'
 
 const gestures = {
   baste: 'Sweep to center',
-  probe: 'Insert tip',
+  probe: 'Slide down',
   cut: 'Swipe down',
   stir: 'Stir in circles',
   pour: 'Hold to pour',
   flip: 'Swipe up',
-  crack: 'Tap down',
+  crack: 'Swipe down',
   dip: 'Dip down',
+}
+function movement(g, gesture) {
+  if (gesture === 'stir' && g.hands[0] === 'spatula') return 'Sweep across'
+  return gestures[gesture]
 }
 export function hud(app, view, g) {
   const el = document.getElementById('hud')
@@ -245,7 +249,9 @@ export function hud(app, view, g) {
           ? 'Normal speed'
           : 'Speed up'
         : gesture
-          ? gestures[gesture]
+          ? g.handsOn
+            ? movement(g, gesture)
+            : guide.verb
           : ''
     const action = jump ? 'hint' : waiting ? 'hurry' : 'interact'
     if (label) {
@@ -257,7 +263,7 @@ export function hud(app, view, g) {
             '<span>' +
             label +
             '</span>' +
-            (jump || waiting ? '<kbd>Space</kbd>' : '<kbd>E</kbd>'),
+            (jump || waiting ? '<kbd>Space</kbd>' : g.handsOn ? '' : '<kbd>E</kbd>'),
           '',
           'glass',
         ),
@@ -304,13 +310,16 @@ export function hud(app, view, g) {
     const motion = g.handsOn && gestureFor(g, id)
     set('target', '--radius', Math.round(aim.radius) + 'px')
     if (ui.target.dataset.technique !== (motion || '')) ui.target.dataset.technique = motion || ''
-    const verb = far ? 'Go closer' : gestures[motion] || actionName(g, id)
+    const verb = far ? 'Go closer' : movement(g, motion) || actionName(g, id)
     const cutting = g.hands[0] === 'knife' && g.loc(id) === 'board'
     const burner = id === 'left' || id === 'right'
     const yOff = burner
       ? Math.min(72, Math.max(33, aim.radius + 10))
       : Math.min(127, Math.max(cutting ? 82 : w <= 600 ? 42 : 53, aim.radius * 0.69 + 25))
-    put('tag', `<b>${targetTitle(g, id)}</b><span><kbd>E</kbd>${verb}</span>`)
+    // In hands-on mode the interaction key explains a stroke. Only
+    // advertise it as a shortcut when it actually performs the action.
+    const key = motion && !far ? '' : '<kbd>E</kbd>'
+    put('tag', `<b>${targetTitle(g, id)}</b><span>${key}${verb}</span>`)
     ui.target.classList.toggle('suggested', id === guide.target && g.assist)
     const wide = ui.tag.offsetWidth
     // A tag above a burner knob can cover the food just as it begins
