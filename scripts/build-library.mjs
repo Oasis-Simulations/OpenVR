@@ -4,6 +4,7 @@ import { basename } from 'node:path'
 import { zipSync, strToU8 } from 'fflate'
 import '../arena/build.mjs'
 import { openvrLicense } from './license.mjs'
+import { games } from '../library/catalog.js'
 import { siteConfig } from './site-config.mjs'
 import { buildFunctions } from './build-functions.mjs'
 import { buildPorts, describePorts, threeBanner, writeFiles, writePorts } from './build-ports.mjs'
@@ -17,22 +18,27 @@ const [ports, functions] = await Promise.all([
   buildPorts({ local, host: config.host }),
   local ? null : buildFunctions(undefined, config),
 ])
-const library = await build({
-  entryPoints: { library: 'library/app.js', 'port-worker': 'library/port-worker.js' },
+const options = {
   outdir: site, write: false,
   define: { ...config.define, __OPENVR_LOCAL__: String(local) },
   bundle: true, minify: true, format: 'esm', target: 'es2022',
-})
+}
+// Share Three.js between immersive mode and the optional pairing player.
+// Keep the conversion worker self-contained under its stricter CSP.
+const [library, worker] = await Promise.all([
+  build({ ...options, splitting: true, entryPoints: { library: 'library/app.js', 'picker-xr': 'library/picker-xr.js' } }),
+  build({ ...options, entryPoints: { 'port-worker': 'library/port-worker.js' } }),
+])
+const banner = await threeBanner()
 const notices = {
-  'library.js': await threeBanner(),
   'port-worker.js': '/*! OpenVR\n' + openvrLicense + '*/\n' + (await Promise.all(['acorn', 'fflate'].map(async name =>
     '/*! ' + name + '\n' + await readFile('node_modules/' + name + '/LICENSE', 'utf8') + '*/'))).join('\n'),
 }
 
 // Serve only these files. Local credentials, source files and extra artwork stay out.
 const assets = [
-  'icon.svg', 'Inter-LICENSE.txt', 'inter.woff2', 'tactical.mp4', 'tactical.webp',
-  'snow.svg', 'escape.svg', 'last-light.svg', 'cats.svg', 'planets.svg', 'flowerbed.svg', 'drones.svg',
+  'icon.svg', 'Inter-LICENSE.txt', 'inter.woff2', 'tactical.mp4', 'twilight.webp',
+  ...games.map(game => game.id + '-cover.webp'),
 ]
 const html = await readFile('library/index.html', 'utf8')
 const staticFiles = await Promise.all(['style.css', ...assets.map(name => 'assets/' + name)]
@@ -44,7 +50,9 @@ await writeFiles(site, {
     : html.replaceAll('openvr.dev', config.host),
   LICENSE: openvrLicense,
 })
-for (const file of library.outputFiles) await writeFile(file.path, notices[basename(file.path)] + '\n' + file.text)
+for (const file of [...library.outputFiles, ...worker.outputFiles]) {
+  await writeFile(file.path, (notices[basename(file.path)] ?? banner) + '\n' + file.text)
+}
 await writePorts(out, ports)
 
 // Keep game assets relative to their subdirectory even without a trailing slash.

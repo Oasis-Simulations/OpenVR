@@ -79,5 +79,14 @@ export function sound() {
       voice(1200, 960, .43, .038, 'sine')
     }
   }
-  return { unlock, play, mute(value) { if (ctx) { bus.disconnect(); if (!value) bus.connect(ctx.destination) } } }
+  return {
+    unlock, play,
+    mute(value) { if (ctx) { bus.disconnect(); if (!value) bus.connect(ctx.destination) } },
+    dispose() {
+      if (!ctx) return
+      bus.disconnect()
+      ctx.close().catch(() => {})
+      ctx = noise = bus = null
+    },
+  }
 }

@@ -11,7 +11,7 @@ const base = new URL('./', import.meta.url)
 const out = new URL('../dist/tactical/', base)
 const license = await readFile(new URL('../node_modules/three/LICENSE', base), 'utf8')
 const bundle = await build({
-  entryPoints: [fileURLToPath(new URL('main.js', base))], bundle: true, write: false,
+  entryPoints: [fileURLToPath(new URL('standalone.js', base))], bundle: true, write: false,
   format: 'iife', minify: true, target: 'es2022', banner: { js: '/*! OpenVR\n' + openvrLicense + '*/\n/*! Three.js\n' + license + '*/' },
 })
 const files = { LICENSE: Buffer.from(openvrLicense), 'game.js': bundle.outputFiles[0].contents }

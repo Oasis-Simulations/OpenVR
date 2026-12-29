@@ -40,14 +40,14 @@
     "build:library": "node scripts/build-library.mjs",
     "build:ports": "node scripts/build-ports.mjs",
     "convert": "node scripts/convert-ports.mjs",
-    "test:library": "npm run build:library && node test/library.mjs",
+    "test:library": "npm run build:library && node test/library.mjs && node test/picker-xr.mjs && node test/tactical-picker.mjs",
     "test:samples": "node test/samples.mjs",
     "test:ports": "npm run build:library && node test/ports.mjs --headers library/vercel.json",
     "test:porter": "node test/importer-browser.mjs && node test/adapter-browser.mjs && node test/port-worker.mjs && node test/port-ui.mjs && node test/publish-browser.mjs && npm run test:agents",
     "test:agents": "node test/agent-ui.mjs && node test/single-browser.mjs",
     "build:local": "node scripts/build-library.mjs --local",
     "dev": "npm run build:local && node scripts/dev.mjs",
-    "test:local": "npm run build:local && node test/library.mjs --local && node test/local.mjs",
+    "test:local": "npm run build:local && node test/library.mjs --local && node test/local.mjs && node test/picker-xr.mjs --local",
     "test:package": "npm run build && node scripts/check-package.mjs"
   },
   "peerDependencies": {

@@ -6,6 +6,12 @@ Our goal is to help anyone **build a new game or bring an existing game into VR*
 
 **[Port a game](https://openvr.dev/#port)** · [Play the starter](https://openvr.dev/starter/) · [Build with an agent](https://openvr.dev/#agent) · [Quest controls](docs/game.md) · [Contribute](CONTRIBUTING.md)
 
+## Choose a game
+
+Open [the game picker](https://openvr.dev) and choose **Enter VR** to see the covers around you. Point at a cover, then pull the trigger or pinch. The thumbstick and arrows let you browse while seated. For **OpenVR Tactical**, choose **Play in VR** and start a match. Pause and select **Games** to return in the same session.
+
+**Play in browser** opens the selected game directly. Other publishers host their own games and control their VR entry. Use Back to return to your selection. You can also drag the covers, swipe, use the arrow keys or open **All games** to search.
+
 ## Run locally
 
 Use Node.js 22.13 or newer. No sign-in, cloud project or API key is required.
@@ -117,7 +123,7 @@ npm test                     # TypeScript build, packaging, input and server tes
 npx playwright install chromium  # once, if your machine needs it
 npm run test:browser         # desktop and emulated Quest 3
 npm run test:local           # static launcher with external requests blocked
-npm run test:library         # hosted interface using local fixtures
+npm run test:library         # launcher, stereo picker and same-session Tactical
 npm run test:package         # install the viewer and importer in a separate project
 npm run test:porter          # converter, WebXR adapter, worker, interface and publishing isolation
 npm run test:samples         # play the original games through a win, loss and restart

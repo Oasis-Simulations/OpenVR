@@ -4,10 +4,11 @@ export function controls(state, canvas, action, look, unlock) {
   const held = new Set(), touches = new Map()
   const keyMap = { KeyB: 'buy', KeyQ: 'ability0', KeyE: 'ability1', KeyC: 'ability2', KeyR: 'reload',
     KeyH: 'help', KeyF: 'switch', Digit1: 'rifle', Digit2: 'pistol', Escape: 'pause', Enter: 'start' }
+  let locked = false, requesting = false, entering = state.picker
   let gripStart = null, fireTap = false
   let mouse = false, aim = false, trigger = false, modifier = false, previous = new Set(), turn = 0
   let lastX = 0, lastY = 0, drag = false, lastMode = ''
-  const buttons = document.getElementById('actions')
+  const buttons = state.picker ? null : document.getElementById('actions')
   const active = () => state.screen === 'game'
 
   function clear() {
@@ -23,6 +24,7 @@ export function controls(state, canvas, action, look, unlock) {
   }
   function layout(items) {
     state.buttons = items
+    if (!buttons) return
     if (state.xr) { if (buttons.childElementCount) buttons.replaceChildren(); lastMode = ''; return }
     const mode = items.map(i => i.id + i.label + i.x + i.y + i.w).join(',')
     if (lastMode === mode) return
@@ -45,6 +47,10 @@ export function controls(state, canvas, action, look, unlock) {
     }
   }
 
+  // A game mounted inside the headset does not own the page's controls.
+  const input = { layout, read, clear, capture, aim: () => aim || modifier }
+  if (state.picker) return input
+
   document.addEventListener('keydown', e => {
     if (state.xr || e.metaKey || e.ctrlKey || e.altKey) return
     if (e.code === 'Enter' && document.activeElement?.tagName === 'BUTTON') return
@@ -57,7 +63,6 @@ export function controls(state, canvas, action, look, unlock) {
     }
   })
   document.addEventListener('keyup', e => held.delete(e.code))
-  let locked = false, requesting = false
   async function capture() {
     if (!canvas.requestPointerLock || requesting || document.pointerLockElement) return
     requesting = true
@@ -182,6 +187,8 @@ export function controls(state, canvas, action, look, unlock) {
       x += Number(held.has('KeyD')) - Number(held.has('KeyA')) + state.stick.x
       y += Number(held.has('KeyS')) - Number(held.has('KeyW')) + state.stick.y
     }
+    // A trigger or pinch used to launch the game must be released first.
+    if (entering) { previous = next; entering = false }
     modifier = next.has('aim')
     const playing = active()
     trigger = playing && next.has('fire') && !previous.has('wait')
@@ -202,5 +209,5 @@ export function controls(state, canvas, action, look, unlock) {
     fireTap = false
     return { x, y, firing, aiming: aim || modifier }
   }
-  return { layout, read, clear, capture, aim: () => aim || modifier }
+  return input
 }

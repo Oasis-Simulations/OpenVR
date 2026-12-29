@@ -38,10 +38,17 @@ function fieldCloth() {
   texture.needsUpdate = true
   return texture
 }
-let tile
+let tile, clothUsers = 0
 
 function uniformMaterial() {
   const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: .77 })
+  clothUsers++
+  material.addEventListener('dispose', () => {
+    if (--clothUsers === 0) {
+      tile?.dispose()
+      tile = undefined
+    }
+  })
   // The fabric, polymer, metal and mirrored lenses share a single skinned draw.
   material.onBeforeCompile = shader => {
     shader.uniforms.cloth = { value: tile ??= fieldCloth() }

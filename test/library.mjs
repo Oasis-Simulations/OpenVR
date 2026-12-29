@@ -10,7 +10,7 @@ assert(!(local && production), 'Choose either --local or --production')
 const origin = local ? 'http://localhost:1234' : 'https://openvr.dev'
 const folder = local ? 'dist/local/public' : 'dist/openvr/public'
 const browser = await chromium.launch({ channel: 'chromium' })
-const page = await browser.newPage({ reducedMotion: 'reduce' })
+const page = await browser.newPage({ reducedMotion: 'reduce', hasTouch: true })
 page.setDefaultTimeout(12000)
 const errors = []
 page.on('pageerror', error => errors.push(error.message))
@@ -26,10 +26,24 @@ if (!production) {
   })
 }
 const byId = id => page.locator('#' + id)
+// Capture the browser destination without leaving the launcher or contacting a game host.
+async function expectLaunch(button, url) {
+  await page.route(url, route => route.fulfill({ status: 204 }), { times: 1 })
+  await Promise.all([page.waitForResponse(url), byId(button).click()])
+  assert(await byId('porter').isHidden())
+}
+async function selected(title) {
+  assert.equal(await byId('selection').innerText(), title)
+  assert.equal(await page.locator('#rail [aria-pressed=true]').getAttribute('aria-label'), title)
+  assert.equal(await page.locator('#dots [aria-pressed=true]').getAttribute('aria-label'), 'Select ' + title)
+  for (const name of ['Enter VR', 'Play in browser']) {
+    assert.equal(await page.getByRole('button', { name, exact: true }).count(), 1, name)
+  }
+}
 try {
   await page.goto(origin, { waitUntil: 'domcontentloaded' })
   await page.locator('#rail button').first().waitFor()
-  assert.equal(await page.locator('h1').innerText(), 'OpenVR Tactical')
+  await selected('OpenVR Tactical')
   if (production) {
     for (const path of ['/breakwater', '/breakwater/']) {
       const res = await page.request.get(origin + path)
@@ -38,34 +52,67 @@ try {
     }
   }
   assert.equal(await page.locator('nav a').getAttribute('href'), 'https://github.com/Oasis-Simulations/OpenVR')
+  assert(await byId('all').isHidden())
   assert.equal(await page.locator('#games button').count(), 8)
+  assert.equal(await page.locator('#dots button').count(), 8)
   assert.equal(await page.locator('#backdrop video').evaluate(el => el.paused), true)
+  assert.equal(await page.locator('#rail img[src$="-cover.webp"]').count(), 8)
   await page.waitForFunction(() => [...document.querySelectorAll('#rail img')].every(img => img.naturalWidth))
-  assert.equal(await page.locator('#rail img[src$=".svg"]').count(), 7)
+  await byId('previous').click()
+  await selected('VR Drones Racing')
+  await byId('next').click()
+  await selected('OpenVR Tactical')
+  await page.locator('#rail [aria-pressed=true]').focus()
   await page.keyboard.press('ArrowRight')
-  assert.equal(await page.locator('h1').innerText(), 'Snowboard Pro XR')
+  await selected('Snowboard Pro XR')
+  assert(await page.locator('#rail [aria-pressed=true]:focus').count())
+  await page.getByRole('button', { name: 'Select OpenVR Tactical' }).tap()
+  await selected('OpenVR Tactical')
+  const box = await byId('rail').boundingBox()
+  const y = box.y + box.height / 2
+  await page.mouse.move(box.x + box.width * .65, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * .35, y, { steps: 8 })
+  await page.mouse.up()
+  await selected('Snowboard Pro XR')
+  assert(await byId('detail').isHidden(), 'Dragging a cover should suppress its click')
+
+  // WebXR may exist on a desktop browser even without a headset.
+  await page.evaluate(() => Object.defineProperty(navigator, 'xr', { value: undefined }))
+  await byId('enter-picker').click()
+  await byId('vr-help').waitFor()
+  assert.match(await byId('vr-message').innerText(), /Quest Browser/)
+  assert.equal(await byId('fallback').innerText(), 'Play in browser')
+  await expectLaunch('fallback', 'https://voxelmafia.github.io/Snowboard-Pro-XR/')
+  assert(await byId('vr-help').isHidden())
+  await selected('Snowboard Pro XR')
   await byId('details').click()
   assert.equal(await byId('game-name').innerText(), 'Snowboard Pro XR')
   await page.keyboard.press('Escape')
+  await page.keyboard.press('/')
+  assert(await byId('query').evaluate(input => input === document.activeElement))
+  await page.keyboard.press('Escape')
   await byId('browse').click()
+  assert(await byId('all').isVisible())
   await page.getByRole('button', { name: 'Shooter', exact: true }).click()
   assert.equal(await page.locator('#games button:visible').count(), 2)
   await byId('query').fill('no matching game')
   assert(await byId('empty').isVisible())
   await byId('query').fill('cats')
   await page.locator('#games button:visible').click()
+  assert(await byId('all').isHidden())
+  assert.equal(await byId('game-name').innerText(), 'Cats vs. Dogs')
+  assert.equal(await byId('detail-play').innerText(), 'Play in browser')
+  assert.equal(await byId('detail-pair').isVisible(), !local)
+  await expectLaunch('detail-play', 'https://opengame.io/@bloo/cats-vs-dogs')
+  await selected('Cats vs. Dogs')
   if (local) {
-    assert.equal(await byId('detail-play').innerText(), 'Open game')
-    const game = 'https://opengame.io/@bloo/cats-vs-dogs'
-    // Intercept the deliberate navigation, without ever visiting a third-party page.
-    await page.route(game, route => route.fulfill({ status: 204 }), { times: 1 })
-    await Promise.all([page.waitForResponse(game), byId('detail-play').click()])
-    assert(await byId('porter').isHidden())
     await byId('port').click()
     await page.getByRole('button', { name: 'Try an example' }).waitFor()
     assert.equal(await page.getByText('Use a computer instead').filter({ visible: true }).count(), 0)
   } else {
-    await byId('detail-play').click()
+    await byId('details').click()
+    await byId('detail-pair').click()
     assert.equal(await byId('url').inputValue(), 'https://opengame.io/@bloo/cats-vs-dogs')
     assert(await byId('pair-code').isVisible())
     await byId('url').fill('https://esc.art/?from=library')
@@ -112,13 +159,19 @@ try {
   assert.equal(await byId('port-title').innerText(), 'Ready for VR', await byId('port-failure').textContent())
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !location.hash)
-  await byId('home').click()
-  for (const width of [320, 390, 768, 1024, 1440]) {
-    await page.setViewportSize({width, height: 820})
-    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
-    assert(await byId('port').isVisible())
-  }
   await byId('previous').click()
+  await byId('home').click()
+  await selected('OpenVR Tactical')
+  for (const [width, height] of [[320, 568], [390, 844], [844, 390], [768, 820], [1024, 820], [1440, 820]]) {
+    await page.setViewportSize({ width, height })
+    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+    for (const id of ['port', 'enter-picker', 'start', 'browse']) {
+      assert(await byId(id).isVisible())
+      const bounds = await byId(id).boundingBox()
+      assert(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= height,
+        id + ' outside ' + width + '×' + height)
+    }
+  }
   await byId('start').click()
   await page.getByRole('button', { name: 'Start match' }).waitFor()
   assert.equal(await page.title(), 'OpenVR Tactical')

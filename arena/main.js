@@ -14,19 +14,16 @@ import { spatialHints } from './spatial.js'
 import { casings } from './casings.js'
 import { sound } from './audio.js'
 
-const view = document.querySelector('#view'), overlay = document.querySelector('#overlay')
-const load = document.querySelector('#load')
 const vec = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z)
 
 // Capture real side elevations from the same models used in the match.
-function previews(renderer, guns) {
+function previews(guns, capture) {
   const scene = new T.Scene()
   const light = new T.DirectionalLight(0xffefda, 2.1)
   light.position.set(-1, 2, 3)
   scene.add(light, new T.HemisphereLight(0xe7faff, 0xcedae8, 2))
   const cam = new T.OrthographicCamera(-.5, .5, .152, -.152, .01, 5)
   cam.position.z = 2
-  renderer.setSize(700, 213, false)
   return guns.map(({ gun }) => {
     scene.add(gun)
     gun.rotation.y = Math.PI / 2
@@ -36,10 +33,7 @@ function previews(renderer, guns) {
     const size = bounds.getSize(vec())
     cam.zoom = .93 / Math.max(size.x, size.y / .304)
     cam.updateProjectionMatrix()
-    renderer.render(scene, cam)
-    const color = document.createElement('canvas')
-    color.width = 700; color.height = 213
-    color.getContext('2d').drawImage(view, 0, 0)
+    const color = capture(scene, cam)
     const white = color.cloneNode()
     const ctx = white.getContext('2d')
     ctx.drawImage(color, 0, 0)
@@ -52,9 +46,10 @@ function previews(renderer, guns) {
   })
 }
 
-async function init() {
-  await Promise.all([document.fonts.load('700 24px Condensed'), document.fonts.load('600 18px Barlow')])
-  const renderer = new T.WebGLRenderer({ canvas: view, alpha: true, antialias: true, powerPreference: 'high-performance' })
+// The standalone page and the in-headset picker share a match and simulation.
+// The caller owns the renderer, animation loop and session lifetime.
+export function createTactical({ renderer, overlay, capture, onReturn }) {
+  const picker = !!onReturn
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(68, 1, .025, 135)
   const rig = new T.Group(), controller = new T.Group()
   rig.add(camera, controller)
@@ -66,7 +61,7 @@ async function init() {
   scene.add(...world.children.slice())
   const audio = sound()
   const weapons = [0, 1, 2].map(createWeapon)
-  const draw = createHud(overlay, previews(renderer, weapons))
+  const draw = createHud(overlay, previews(weapons, capture))
   for (const w of weapons) { w.group.add(w.gun); camera.add(w.group) }
   // A short, layered muzzle bloom is attached to the barrel, even during recoil.
   const bloom = new T.Group()
@@ -99,8 +94,8 @@ async function init() {
   scene.add(reticle)
   const raycaster = new T.Raycaster()
   const state = {
-    screen: 'welcome', started: false, xr: false, pad: false, tags: [], stick: { x: 0, y: 0 },
-    player: vec(), heading: 0, buttons: [], touch: matchMedia('(pointer:coarse)').matches,
+    screen: 'welcome', started: false, xr: picker, picker, pad: false, tags: [], stick: { x: 0, y: 0 },
+    player: vec(), heading: 0, buttons: [], touch: !picker && matchMedia('(pointer:coarse)').matches,
   }
   let m = state.match = new Match(arena, false, emit)
   let yaw = 0, pitch = 0, kick = 0, zoom = 0, stride = 0, last = 0, noteUntil = 0, dirty = true
@@ -108,7 +103,19 @@ async function init() {
   let scanner, roomOriginPending = false, savedMatch, connected = false, pendingXR = false, motor
   const origin = vec(), dir = vec(), tip = vec(), forward = vec(), facing = vec()
   const input = controls(state, overlay, action, look, audio.unlock)
-  for (const mode of ['vr', 'ar']) supports('immersive-' + mode).then(ok => { state[mode] = ok; dirty = true })
+  let disposed = false, returning = false, recenter = false
+  function visibility() {
+    if (renderer.xr.getSession()?.visibilityState !== 'visible' && state.screen === 'game') screen('welcome')
+  }
+  const borrowed = picker && renderer.xr.getSession()
+  if (picker) {
+    borrowed.addEventListener('visibilitychange', visibility)
+    borrowed.addEventListener('end', dispose, { once: true })
+    audio.unlock()
+  } else {
+    for (const mode of ['vr', 'ar']) supports('immersive-' + mode).then(ok => { state[mode] = ok; dirty = true })
+    window.addEventListener('resize', resize)
+  }
 
   function note(s) {
     state.note = s
@@ -156,6 +163,7 @@ async function init() {
     yaw = pitch = kick = zoom = stride = 0
     rig.position.set(0, 0, m.room ? 0 : 9)
     rig.rotation.set(0, 0, 0)
+    recenter = picker
     if (!state.xr) {
       camera.position.set(0, 1.65, 0)
       camera.rotation.set(0, 0, 0)
@@ -170,7 +178,7 @@ async function init() {
     state.note = ''
     input.clear()
     dirty = true
-    if (name !== 'game' && document.pointerLockElement) document.exitPointerLock()
+    if (!picker && name !== 'game' && document.pointerLockElement) document.exitPointerLock()
     if (name === 'game' && !state.xr && !state.pad && !state.touch && !document.pointerLockElement) {
       input.capture()
     }
@@ -263,7 +271,11 @@ async function init() {
   function action(id) {
     const playing = state.screen === 'game'
     if (id === 'vr' || id === 'ar') return enter(id === 'ar')
-    if (id === 'exit') return renderer.xr.getSession()?.end()
+    if (id === 'exit') {
+      if (picker) returning = true
+      else void renderer.xr.getSession()?.end()
+      return
+    }
     if (id.startsWith('mark-') && state.setup && state.screen === 'welcome') {
       const mode = id.slice(5)
       if (mode === 'undo') { state.setup.undo(); layoutRoom() }
@@ -332,6 +344,15 @@ async function init() {
   }
   function tracking(frame, time) {
     renderer.xr.updateCamera(camera)
+    if (recenter) {
+      // Someone can face any game in the circle. Align the dockyard with
+      // their current gaze and feet without changing the picker's reference space.
+      camera.getWorldDirection(forward)
+      rig.rotation.y = Math.atan2(forward.x, -forward.z)
+      rig.position.sub(camera.position.clone().setY(0).applyQuaternion(rig.quaternion))
+      rig.updateMatrixWorld()
+      recenter = false
+    }
     const space = renderer.xr.getReferenceSpace()
     const sources = frame.session.inputSources
     motor = Array.from(sources)
@@ -443,11 +464,13 @@ async function init() {
 
   let painted = -Infinity
   function frame(time, xrFrame) {
+    if (disposed || returning) return
     const dt = clamp((time - last) / 1000, .0001, .05)
     last = time
     if (state.xr && !xrFrame) return
     if (state.xr) tracking(xrFrame, time)
     const inputState = input.read(dt, xrFrame?.session.inputSources)
+    if (returning) return onReturn()
     const playing = state.screen === 'game'
     if (!state.xr) camera.rotation.set(pitch, yaw, 0, 'YXZ')
     aim()
@@ -483,14 +506,34 @@ async function init() {
       painted = time
     }
     renderer.render(scene, camera)
-    load.hidden = true
   }
-  window.addEventListener('resize', resize)
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    if (borrowed) {
+      borrowed.removeEventListener('visibilitychange', visibility)
+      borrowed.removeEventListener('end', dispose)
+    } else window.removeEventListener('resize', resize)
+    audio.dispose()
+    fx.dispose()
+    // Some maps and geometries are shared by multiple objects in this match.
+    const owned = new Set()
+    scene.traverse(node => {
+      if (node.isInstancedMesh) owned.add(node)
+      if (node.skeleton) owned.add(node.skeleton)
+      if (node.geometry) owned.add(node.geometry)
+      const material = node.material
+      if (!material) return
+      owned.add(material)
+      if (material.map) owned.add(material.map)
+      for (const { value } of Object.values(material.uniforms ?? {})) {
+        if (value?.isTexture) owned.add(value)
+      }
+    })
+    for (const resource of owned) resource.dispose()
+    scene.clear()
+  }
   home()
   resize()
-  renderer.setAnimationLoop(frame)
+  return { frame, dispose }
 }
-init().catch(err => {
-  console.error(err)
-  load.textContent = 'OpenVR Tactical could not start. Enable WebGL 2 and reload. ' + err.message
-})

@@ -4,6 +4,8 @@
 
 Win a first-person deathmatch by scoring 15 eliminations before the opposing squad. Choose **Start match** on desktop, **Enter VR** for the dockyard or **In my room** for mixed reality. Headset options appear when the browser reports support. The standalone game runs locally in the browser without an account.
 
+To start from the [OpenVR game picker](https://openvr.dev/), choose **Enter VR** and launch **OpenVR Tactical**. To switch games, click the right stick or hold a left index pinch to pause, then select **Games**. This returns to the picker in the same headset session. Mixed reality is available on the standalone Tactical page.
+
 ## Try the gestures
 
 Both gestures work with either kit in an immersive session. The HUD shows separate timers for Flash and Eye.
@@ -62,6 +64,7 @@ node arena/build.mjs --serve         # http://localhost:5175
 node --test arena/*.test.mjs
 node arena/browser.mjs               # Chromium desktop and emulated Quest 3
 node arena/browser.mjs https://openvr.dev/tactical/
+node test/tactical-picker.mjs        # Launch twice and return inside one VR session
 ```
 
 Desktop Chrome can open the extracted ZIP’s index.html. Use trusted HTTPS for a headset. Tests exercise the HUD, controller mappings and tracked hands with IWER, plus synthetic room geometry. Physical tracking, room reconstruction, comfort and headset frame rate need testing on hardware.

@@ -395,10 +395,16 @@ export function createHud(canvas, photos) {
       text('Point and pull the trigger or pinch to select', cx, y + 73, 18, white, 'center', true)
       if (m.room) roomControls()
       rect(cx - 350, H - 156, 700, 30, '#071321de')
-      text(state.gesture?.leftHand ? 'Left hand   /   Snap and throw for flash    ·    Palm out for eye    ·    Index pinch to pause' :
-        'Left hand   /   Flick and release trigger for flash    ·    Reach and hold grip for eye',
-        cx, H - 141, 17, pale, 'center', true)
-      button('exit', 'Exit XR', W - 158, 89, 127, 42, false, 18)
+      if (state.picker) {
+        const pause = state.gesture?.leftHand ? 'Hold a left index pinch' : 'Click the right stick'
+        text(pause + ' to pause, then choose Games to return to the picker.', cx, H - 141, 17, pale, 'center', true)
+        button('exit', 'Games', W - 158, 89, 127, 54, false, 22)
+      } else {
+        text(state.gesture?.leftHand ? 'Left hand   /   Snap and throw for flash    ·    Palm out for eye    ·    Index pinch to pause' :
+          'Left hand   /   Flick and release trigger for flash    ·    Reach and hold grip for eye',
+          cx, H - 141, 17, pale, 'center', true)
+        button('exit', 'Exit XR', W - 158, 89, 127, 42, false, 18)
+      }
     } else {
       let right = W - 31, row = 26
       for (const [id, label, w] of [['sound', state.muted ? 'Sound off' : 'Sound on', 104], ['help', 'Controls', 110],

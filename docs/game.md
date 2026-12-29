@@ -1,6 +1,17 @@
 # Play a browser game on Meta Quest 3
 
-Open [openvr.dev](https://openvr.dev) in Quest Browser, choose a game and select **Play now**. **OpenVR Tactical** and games converted with **Port game** run directly on the headset without a computer.
+Open [openvr.dev](https://openvr.dev) in Quest Browser. The game picker, **OpenVR Tactical** and compatible converted games run on the headset without a computer.
+
+## Pick a game in VR
+
+1. Choose **Enter VR** on the home screen and approve headset access. The selected game appears in front of you.
+2. Point at any cover around you and pull the trigger or pinch. Use the arrows or push either thumbstick sideways to bring a different cover in front of you.
+3. For Tactical, choose **Play in VR**, then **Start match**. Click the right stick or hold a left index pinch to pause. Choose **Games** to return to the gallery without leaving VR.
+4. Choose **Exit VR** to keep your place on the browser page. **Play in browser** leaves the gallery and opens the selected game. On another publisher’s site, use its own VR option if available. Browser Back returns to your selection.
+
+On a phone or computer, swipe, drag or press the left and right arrow keys. Open **All games** or press `/` to search. If immersive VR is unavailable, **Enter VR** offers a link to open on your headset. Hardware and control support vary by game.
+
+For Cats vs. Dogs, **Play in browser** opens the original OpenGame page. On the hosted site, **Pair computer** in the headset or **Use a computer for VR** in game details opens the [pairing flow](#pair-without-usb).
 
 ## Port a game
 
