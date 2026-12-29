@@ -6,6 +6,7 @@
     "@modelcontextprotocol/sdk": "1.32.3",
     "@vercel/blob": "3.0.1",
     "@vercel/functions": "4.0.8",
+    "postgres": "3.4.8",
     "zod": "4.6.7"
   }
 }

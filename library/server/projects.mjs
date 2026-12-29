@@ -1,5 +1,6 @@
 import { newId, playHost, validId, saveBuild, removeBuild } from './releases.mjs'
 import { limits, suggestions } from '../../cli/review.mjs'
+import { removeArchivePart } from './archive.mjs'
 import { publicHandle } from './auth.mjs'
 import { advance, begin, checkSpace, conflict, inProgress, receive, recordLegacy, reject, resubmit, scanFiles, updateInfo } from './deployments.mjs'
 import { achievements, activeJams, mediaURLs, saveMedia, statsKey } from './presentation.mjs'
@@ -139,7 +140,7 @@ export async function catalog(store, scope = 'all', cursor) {
 }
 
 // Listing an account's pointers alone is not a quota lock. A short
-// reservation guards the gap between project allocation and Blob listing,
+// reservation guards the gap between project allocation and index listing,
 // with a single ETag check for simultaneous creates. Old reservations are
 // reconciled against authoritative records, including deletion tombstones.
 async function reserveSlot(store, owner, id) {
@@ -370,6 +371,15 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
   const next = removing ? { id, removed: true, revision: project.revision } : project
   if (!await store.save(path(id), next, record.etag)) {
     if (created) await cleanup(store, [created.id])
+    if (action === 'part' && input.archive) {
+      // A discard can remove the manifest before a concurrent part finishes
+      // writing. Only remove that late part when its deployment is gone.
+      const current = await projectRecord(store, id)
+      if (!current?.data.deployments?.some(d => d.id === input.deployment)) {
+        const item = project.deployments.find(d => d.id === input.deployment)
+        await removeArchivePart(store, item.releaseId, input.part)
+      }
+    }
     if (image) await store.remove(image).catch(() => {})
     conflict()
   }

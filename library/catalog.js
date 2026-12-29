@@ -3,7 +3,7 @@ import { localMode } from './services.js'
 // Never import a publisher’s code into the account origin. The static build
 // can use a developer’s own catalog.json without contacting OpenVR.
 export const games = []
-export const art = game => game.cover || game.banner || '/assets/icon.svg?cube'
+export const art = game => game.cover || game.banner || '/assets/icon.svg?mark'
 export const mode = game => game.webxr === false ? 'Browser' : 'WebXR'
 
 function address(value) {

@@ -38,7 +38,7 @@ const notices = {
 
 // Serve only these files. Local credentials, source files and extra artwork stay out.
 const assets = [
-  'icon.svg', 'Inter-LICENSE.txt', 'inter.woff2', 'twilight.webp',
+  'icon.svg', 'SpaceGrotesk-LICENSE.txt', 'space-grotesk.woff2', 'Inter-LICENSE.txt', 'inter.woff2', 'twilight.webp',
 ]
 const html = await readFile('library/index.html', 'utf8')
 const staticFiles = await Promise.all(['style.css', ...assets.map(name => 'assets/' + name)]

@@ -8,11 +8,11 @@ OpenVR is an open-source WebXR launcher, viewer and game converter. Use it to bu
 
 [OpenVR](https://openvr.dev) features **Hands-On Practice**. Choose **Play in browser** to open the workshop directly. On Quest 3, choose **Enter VR** to open the picker, point at the cover and select **Play in VR**. The picker closes and opens the publisher’s site. Choose **Enter VR** there to start the game’s own session. [Quest guide](docs/game.md)
 
-Playing public games and converting files require no account. The publisher hosts the workshop separately. Cloning this repository gives you the platform and tools. Each publisher keeps their own project, assets and deployment.
+Playing public games and converting files require no account. The publisher hosts the workshop separately. Cloning this repository gives you the platform and tools. OpenVR hosts uploaded games for you. Creators need no GitHub repository, cloud account or database.
 
 ## Upload or build a game
 
-[Sign in](https://openvr.dev/#creator) with Google or an email and password. Claim a handle and choose **Upload your game**. Use **Drop** for a built folder or ZIP, **CLI** for a local checkout, or **Build** for an agent prompt. Every upload starts private. Test it and review the findings before publishing.
+[Sign in](https://openvr.dev/#creator) with Google or an email and password. Claim a handle and choose **Upload your game**. Use **Drop** for a built folder or ZIP, **CLI** for a local checkout, or **Build** for an agent prompt. Every upload starts private. Test it and review the findings before publishing. OpenVR keeps the live version online during updates. Publish explicitly or roll back from the dashboard. [Storage and retention](docs/storage.md)
 
 Install the [OpenVR CLI](cli/README.md) with `npm i -g https://openvr.dev/cli.tgz`. The [agent guide](cli/AGENTS.md) describes terminal authorization, deployment and publication. The viewer SDK and the CLI are independent packages.
 

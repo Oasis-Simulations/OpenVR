@@ -1,4 +1,5 @@
-import { contentType, openRange, openStore, readManifest, releaseId, requestHost } from '../server/releases.mjs'
+import { contentType, openRange, openObjects, readManifest, releaseId, requestHost } from '../server/releases.mjs'
+import { hostingStore } from '../server/metadata.mjs'
 import { recordPlay } from '../server/presentation.mjs'
 import { acceptsTicket, checkAccess } from '../server/preview.mjs'
 
@@ -157,5 +158,18 @@ export function createPlay(open, { now = Date.now, log = console.error, ttl = 60
   }
 }
 
-const handle = createPlay(openStore)
+// Standalone, anonymous links only depend on the object store. Managed
+// releases always resolve authorization and play counts through the database.
+const handle = createPlay(async () => {
+  const objects = await openObjects()
+  if (!objects) return null
+  let metadata
+  const managed = async (method, ...args) => (await (metadata ??= hostingStore(objects)))[method](...args)
+  return {
+    ...objects,
+    read: path => path.startsWith('releases/') ? objects.read(path) : managed('read', path),
+    record: path => managed('record', path),
+    save: (...args) => managed('save', ...args),
+  }
+})
 export default { fetch: request => handle(request) }

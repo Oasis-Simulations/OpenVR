@@ -244,6 +244,9 @@ export function uploadScreen({ root, request, account, data, project, file, navi
       const candidate = await read()
       if (id !== selection || signal.aborted) return
       source = candidate
+      retention.hidden = !source.zip
+      retention.textContent = source.zip ?
+        'OpenVR stores this original ZIP (' + size(source.bytes) + ') privately until the release is removed. Both the ZIP and the playable files count toward your storage limit. To upload only playable files, choose a folder.' : ''
       submit.textContent = 'Upload privately'
       details.hidden = false
       activity.hidden = true
@@ -284,7 +287,8 @@ export function uploadScreen({ root, request, account, data, project, file, navi
   const submit = button('Upload privately', start, 'primary')
   submit.disabled = true
   consent.onchange = () => { submit.disabled = !consent.checked }
-  const details = block('up-details', rights, block('actions', submit))
+  const retention = element('p')
+  const details = block('up-details', retention, rights, block('actions', submit))
   details.hidden = true
   const update = {}
   if (project?.versions.length) {

@@ -4,7 +4,7 @@ Anyone can browse, play public titles, convert files locally and download the re
 
 ## Publish a game
 
-1. Sign in on [OpenVR](https://openvr.dev/#creator), claim a handle if prompted and select **Upload your game**. An account is only needed to manage hosted projects and private previews.
+1. Sign in on [OpenVR](https://openvr.dev/#creator), claim a handle if prompted and select **Upload your game**. Return with the same sign-in method. The Google and password methods can use separate workspaces even with the same email. An account is only needed to manage hosted projects and private previews.
 2. On **Upload**, use the [OpenVR CLI](../cli/README.md) or select **Drop** and choose a folder or ZIP. **Build** gives you a prompt for your coding agent. The CLI and Build screens listen for new deployments on your account. Nothing installs when a page opens.
 3. Check your account, target game and quotas. Confirm you can distribute the build before uploading. An upload starts a private deployment. **The live game stays unchanged, even after review passes.**
 4. Follow the deployment through uploading, server checks, private preview and automatic review. Open **Play private preview** from your authenticated account. Check the controls, audio, desktop performance, headset entry and exit. Automated checks examine static files without running your code. They cannot verify gameplay, every dynamic URL, rights or device compatibility. If review fails, read the findings and upload a corrected release.
@@ -19,7 +19,7 @@ Anyone can browse, play public titles, convert files locally and download the re
 
 The home and headset pickers read the public catalog. Each release has its own origin. Inactive releases require a private preview even if they used to be public. Removing the active release takes it offline. Files previously downloaded by a player cannot be recalled.
 
-Under **Manage team and project**, grant an editor access with their verified OpenVR account ID. Editors can upload, preview and publish. Only the owner can change team membership, remove completed releases or delete the project. A deployment-only CLI authorization can upload a release and check review progress. It cannot publish, edit live details, change permissions or create a browser preview credential.
+Under **Manage team and project**, grant an editor access with their verified OpenVR account ID. Editors can upload, preview and publish. Only the owner can change team membership, remove completed releases or delete the project. A deployment-only CLI authorization can upload a release and check review progress. It cannot publish, pull game files, edit live details, change permissions or create a browser preview credential. [Session lifetimes](storage.md#credential-and-cache-lifetimes) apply separately to browsers and terminals.
 
 ## Prepare a static build
 
@@ -36,7 +36,9 @@ Place `index.html` at the root. Use relative paths and include all runtime depen
 | Releases per game | 12 releases, 12 GiB combined |
 | Account | 12 owned projects, up to 20 editors per project |
 
-The CLI and browser share the same checks and packer. ZIP extraction runs locally. The packer streams the selected files twice, first to fingerprint them and then to send 3 MiB parts. The server verifies each part before advancing the saved offset. Leave the uploader open through automatic review. If interrupted, choose the same project and unchanged export or repeat the CLI deployment. Already verified parts are skipped. If the export changed, use **Discard incomplete upload** or `openvr discard DEPLOYMENT_ID` before uploading the replacement. Only one upload can be in progress per game.
+**Uploading a ZIP through Drop stores the exact ZIP privately for the life of that release.** Both the archive and the playable files count toward the 12 GiB game limit. The game host, public catalog and CLI pull command never serve or list the original archive. Unpublishing keeps it. Discarding the upload or removing its release or project withdraws access and starts file deletion. Incomplete uploads and failed releases have no automatic expiry. To store only the playable export, choose a folder or deploy through the CLI.
+
+The CLI and browser share the same checks and packer. ZIP extraction runs locally. The packer streams the selected files twice, first to fingerprint them and then to send 3 MiB parts. The server verifies each part before advancing the saved offset. Leave the uploader open through automatic review. If interrupted, choose the same project and unchanged export or repeat the CLI deployment. A ZIP retry must use the exact original ZIP, even if another archive contains the same playable files. Already verified parts are skipped. If the export changed, use **Discard incomplete upload** or `openvr discard DEPLOYMENT_ID` before uploading the replacement. Only one upload can be in progress per game.
 
 **Anyone who can play a build can inspect its browser files.** Keep originals, maps, secrets and privileged rules out of the export. The publisher rejects common development files but cannot identify every sensitive file. Game hosts restrict external requests, embedding and service workers. Use an independently managed deployment for games that require private server logic. The catalog detects a literal `immersive-vr` session type in uploaded scripts as a hint about headset support. Verify that the actual game enters VR.
 
@@ -47,10 +49,11 @@ The dashboard uses same-origin authenticated requests to `/api/projects`. The CL
 - `GET /api/projects` returns accessible projects, deployments, releases, quotas and open events. Use `?deployment=ID` to locate a specific deployment. Tracking and preview links use `/#deployment/ID` and `/#preview/ID`.
 - JSON `POST` with `{"action":"create","title":"Example"}` creates a private project. Changes include the current numeric `revision` and `project` ID, unless scoped to an in-progress deployment.
 - Prefer the shared driver in [upload.mjs](../cli/upload.mjs). It sends `begin` with the file list, part hashes, proposed metadata and update details, then sends each part as an octet stream with query fields `project`, `deployment` and `part`. Both requests require `X-OpenVR-Rights: confirmed`. The server advances and persists the deployment through each check on repeated `advance` requests. Neither client can set a review outcome. A failed release is ineligible for publication.
-- The older `application/zip` endpoint accepts a ZIP body up to 4 MiB with `?project=ID&revision=N` and the same rights header. It applies additional legacy limits of 1,024 files, 16 MiB per file and 48 MiB unpacked. Large exports should use the driver.
+- For a Drop ZIP, `begin` includes `archive` with the original byte count in `bytes` and an ordered `hashes` array of SHA-256 fingerprints. The client sends ZIP parts with `archive=1` after the playable parts, numbering each stream from zero. Deployment progress and release storage totals include both streams. `archiveBytes` reports just the ZIP size. The playable manifest lists only runtime files.
+- The older `application/zip` endpoint accepts a ZIP body up to 4 MiB with `?project=ID&revision=N` and the same rights header. It applies additional legacy limits of 1,024 files, 16 MiB per file and 48 MiB unpacked. This older endpoint stores only the extracted build. Large exports should use the driver.
 - `publish` and `rollback` select a release by `version`. Pass `visibility` as `public`, `unlisted` or `private`. Only explicit metadata edits change details on an existing game. Other actions include `details`, `listing`, `notes`, `submit`, `unpublish`, `restore`, `remove`, `delete`, `grant`, `revoke`, `media`, `related` and `achievements`.
 - `preview` returns `{ url, token }` to the website. Submit the token within 30 seconds using a top-level form POST from OpenVR to the release origin. Keep tokens out of URLs and logs. The host sets a secure, host-only, HttpOnly cookie for at most ten minutes. Every private request checks the version, ACL revision, editor membership and account session. Refresh the preview after a project change.
-- Authenticated `GET /api/projects?project=ID&files=1` lists files for the latest approved release. Use `&file=PATH` instead of `&files=1` for a sandboxed attachment. Both accept `&version=ID`. The `&stats=1` endpoint returns stored bytes, release count and approximate public or unlisted page loads. A load does not establish a unique player or a completed play session.
+- Using a website session or full-access token, `GET /api/projects?project=ID&files=1` lists files for the latest approved release. Use `&file=PATH` instead of `&files=1` for a sandboxed attachment. Both accept `&version=ID`. The `&stats=1` endpoint returns stored bytes, release count and approximate public or unlisted page loads. A load does not establish a unique player or a completed play session.
 - Anonymous `GET /api/catalog` returns featured entries followed by public listings. Follow `cursor` with another request until absent. A page may contain fewer than 50 records or be empty if old listings were withdrawn. Use `?scope=public` for the public directory alone or `?scope=featured` for curated entries alone.
 
 ## Operator setup
@@ -59,11 +62,13 @@ Use a **private** Vercel Blob store with a server-only `BLOB_READ_WRITE_TOKEN`. 
 
 Optionally set `OPENVR_JAMS` to a JSON array of events with `id`, `title`, `endsAt` and optional `startsAt` using ISO dates. No events appear when this configuration is absent. Cover, banner and sharing images accept PNG, JPEG and WebP up to 2 MiB each. Only public listings expose those images through the catalog.
 
-The private store holds account records under `accounts/`, project metadata and lookup indexes under `projects/v1/`, and immutable file packs and manifests under `releases/`. Each authorization decision reads the current project record directly. The [Blob SDK conditional write](https://vercel.com/docs/vercel-blob/using-blob-sdk) uses the same record's ETag so a concurrent permission change prevents a stale publish. Index entries can lag writes and confer no permissions. A failed cleanup can leave inaccessible blobs. Before removing any such blobs, verify that the exact version is absent from the owning project and that no upload is still in progress. Keep anonymous releases separate.
+Private Supabase Postgres stores account, project, release and permission records. Private Vercel Blob stores the playable file packs, manifests, original ZIPs and presentation images. Follow the [storage setup and migration guide](storage.md) for configuration.
+
+Authorization checks read the current project record. Conditional writes prevent stale permissions from authorizing a publication. Directory entries confer no permissions. A failed storage cleanup can leave inaccessible objects. Before removing any such objects, verify that the version is absent from the project and that no upload is still in progress. Keep anonymous releases separate.
 
 ### Feature a reviewed release
 
-Run the operator tool in an authorized server environment with the private store token. Supply JSON through standard input. The tool is separate from the deployed functions. Adding or updating a listing does not require a Git commit or a launcher deployment.
+Run the operator tool in an authorized server environment with both stores configured. Supply JSON through standard input. The tool is separate from the deployed functions. Adding or updating a listing does not require a Git commit or a launcher deployment.
 
 ```sh
 node library/server/curate.mjs < /private/path/to/reviewed-release.json
@@ -93,10 +98,10 @@ To withdraw an entry from the picker, submit `{"id":"practice","action":"unfeatu
 ## Verify locally
 
 ```sh
-node --test test/projects.test.mjs test/publish.test.mjs test/deployments.test.mjs test/cli.test.mjs
+node --test test/archive.test.mjs test/projects.test.mjs test/publish.test.mjs test/deployments.test.mjs test/cli.test.mjs
 node test/upload-ui.mjs
 node test/project-preview.mjs
 node test/publish-browser.mjs
 ```
 
-The browser tests use Chromium, loopback HTTPS and temporary certificates generated with OpenSSL. The dashboard test uses a fixture account and an in-memory Blob implementation. Confirm signed-out access, sign-in and terminal authorization, a private upload and preview, withdrawal and both headset controls on the deployed service before announcing it.
+The browser tests use Chromium, loopback HTTPS and temporary certificates generated with OpenSSL. The dashboard test uses a fixture account and an in-memory store. It does not exercise a production database, live Blob permissions or a full-size 4 GiB transfer. Confirm signed-out access, sign-in and terminal authorization, a private upload and preview, withdrawal and both headset controls on the deployed service before announcing it.

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { limits, scanExport, scanText, suggestions, validateEntries } from '../../cli/review.mjs'
+import { saveArchivePart, validHashes } from './archive.mjs'
 import { libraryHost, newId, openRange, readManifest, reserveBuild, savePart } from './releases.mjs'
 
 export class ProjectError extends Error {
@@ -44,7 +45,8 @@ function makeDeployment(project, build, input, now) {
 function preview(project, deployment) {
   const { releaseId: id, createdAt, total: bytes, update } = deployment
   const number = releaseNumber(project.versions, update.type)
-  project.versions.unshift({ id, bytes, createdAt, number, update, review: 'pending' })
+  project.versions.unshift({ id, bytes, ...(deployment.archiveBytes && { archiveBytes: deployment.archiveBytes }),
+    createdAt, number, update, review: 'pending' })
   deployment.stage = 'preview'
   deployment.previewUrl = base + 'preview/' + deployment.id
 }
@@ -81,8 +83,7 @@ export function scanFiles(files) {
 export async function begin(store, project, user, input, now) {
   const { entries, hashes } = input
   const size = validateEntries(entries)
-  if (!Array.isArray(hashes) || hashes.length !== Math.ceil(size / limits.chunk) ||
-      hashes.some(value => typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value))) {
+  if (!validHashes(hashes, size)) {
     reject(400, 'Invalid upload fingerprints.', 'bad_parts', 'Use the latest OpenVR uploader and select the build again.')
   }
   let assets = false
@@ -90,19 +91,34 @@ export async function begin(store, project, user, input, now) {
     if (!scanText(name)) assets = true
     else if (assets) reject(400, 'Place HTML, scripts and styles before assets in the pack.')
   }
-  const fingerprint = sha(JSON.stringify([entries, hashes]))
+  let archive
+  if (input.archive !== undefined) {
+    const bytes = input.archive?.bytes
+    if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > limits.zip) {
+      reject(413, 'The original ZIP must be between 1 byte and 4 GB.', 'zip_size', 'Choose a smaller ZIP or upload a built folder instead.')
+    }
+    if (!validHashes(input.archive.hashes, bytes)) reject(400, 'Invalid ZIP fingerprints.', 'bad_archive_parts')
+    // Only these fields are stored. No client-supplied storage paths or keys.
+    archive = { bytes, hashes: input.archive.hashes }
+  }
+  const fingerprint = sha(JSON.stringify(archive ? [entries, hashes, archive] : [entries, hashes]))
   if (project.upload) {
     if (project.upload.author === user.id && project.upload.fingerprint === fingerprint) return null
     reject(409, 'An upload for this game is already in progress.', 'upload_busy', 'Resume the same build or discard the incomplete upload first.')
   }
   if (project.revision !== input.revision) conflict()
-  checkSpace(project, size)
+  checkSpace(project, size + (archive?.bytes || 0))
   updateInfo(input.update)
-  const build = await reserveBuild(store, project.id, entries)
+  const build = await reserveBuild(store, project.id, entries, archive)
   const deployment = makeDeployment(project, build, input, now)
+  if (archive) {
+    deployment.archiveBytes = archive.bytes
+    deployment.total += archive.bytes
+  }
   deployment.uploader = user.id
   ;(project.deployments ??= []).unshift(deployment)
-  project.upload = { deployment: deployment.id, author: user.id, hashes, fingerprint }
+  project.upload = { deployment: deployment.id, author: user.id, hashes, fingerprint,
+    ...(archive && { archiveHashes: archive.hashes }) }
   return build
 }
 
@@ -117,24 +133,30 @@ export function inProgress(project, user, input) {
 
 export async function receive(store, project, user, input, bytes) {
   const deployment = inProgress(project, user, input)
-  const { part } = input
-  const { loaded, total } = deployment
+  const { part, archive } = input
+  const { loaded, total, archiveBytes = 0 } = deployment
+  const playable = total - archiveBytes
+  const offset = (archive ? playable : 0) + part * limits.chunk
+  const length = archive ? archiveBytes : playable
+  const expected = archive ? project.upload?.archiveHashes : project.upload?.hashes
   if (!Number.isSafeInteger(part) || part < 0 || deployment.stage !== 'uploading' ||
-      project.upload?.deployment !== deployment.id || part * limits.chunk > loaded) {
+      project.upload?.deployment !== deployment.id || !expected || part >= expected.length || offset > loaded) {
     reject(409, 'Unexpected upload part.', 'part_order', 'Choose the same build again to resume.')
   }
-  if (bytes.length !== Math.min(total - part * limits.chunk, limits.chunk) || sha(bytes) !== project.upload.hashes[part]) {
+  if (bytes.length !== Math.min(length - part * limits.chunk, limits.chunk) || sha(bytes) !== expected[part]) {
     reject(422, 'Upload bytes did not match the selected build.', 'part_changed', 'Check that files have not changed or start a fresh deployment.')
   }
-  if (part * limits.chunk < loaded) return false
-  await savePart(store, deployment.releaseId, part, bytes)
+  if (offset < loaded) return false
+  if (archive) await saveArchivePart(store, deployment.releaseId, part, bytes)
+  else await savePart(store, deployment.releaseId, part, bytes)
   deployment.loaded += bytes.length
   return true
 }
 
 async function loadBuild(store, project, deployment) {
   const manifest = await readManifest(store, deployment.releaseId)
-  if (!manifest || manifest.project !== project.id || manifest.size !== deployment.total) throw new Error('Missing upload index')
+  if (!manifest || manifest.project !== project.id || (manifest.archiveBytes || 0) !== (deployment.archiveBytes || 0) ||
+      manifest.size + (deployment.archiveBytes || 0) !== deployment.total) throw new Error('Missing upload index')
   const entries = Array.from(manifest.files, ([name, part]) => [name, part.length])
   if (validateEntries(entries) !== manifest.size) throw new Error('Invalid upload index')
   return { manifest, entries }
@@ -171,6 +193,7 @@ export async function advance(store, project, user, input) {
       if (deployment.loaded !== deployment.total) reject(409, 'Upload incomplete.', 'upload_incomplete', 'Select the same build to resume.')
       deployment.stage = 'checking'
       deployment.validation.push('All upload parts verified')
+      if (deployment.archiveBytes) deployment.validation.push('Original ZIP verified and retained privately')
       break
     case 'checking': {
       const { entries } = await loadBuild(store, project, deployment)

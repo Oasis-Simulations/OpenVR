@@ -63,7 +63,15 @@ try {
   assert.equal(await id('signin').isVisible(), !local)
   assert.equal(await id('signin').getAttribute('href'), '#creator')
   assert.doesNotMatch(await page.locator('body').innerText(), /oasis/i)
-  assert.match(await page.locator('h1').evaluate(el => getComputedStyle(el).fontFamily), /^Inter/)
+  assert(await page.evaluate(async () => (await document.fonts.load('490 24px "Space Grotesk"')).length > 0))
+  for (const selector of ['.brand','header nav','#deck h1','#deck p','#enter-picker','#start','#details','#shelf-heading','#browse']) {
+    const [family, weight] = await page.locator(selector).evaluate(el => {
+      const style = getComputedStyle(el)
+      return [style.fontFamily, style.fontWeight]
+    })
+    assert.match(family, /^"Space Grotesk"/, selector)
+    assert.equal(weight, '490', selector)
+  }
   if (games.length === 1) {
     assert.equal(await page.locator('.port-game').getAttribute('href'), '#port')
     assert.equal(await page.locator('.build-game').getAttribute('href'), '#agent')
@@ -79,6 +87,13 @@ try {
   assert.equal(await id('next').isHidden(), games.length === 1)
   for (const [width, height] of [[1440,900],[768,1024],[390,844],[320,568],[844,390]]) {
     await page.setViewportSize({ width, height })
+    if (width === 1440) {
+      const dimensions = await id('home').evaluate(el => [
+        parseFloat(getComputedStyle(el).fontSize), el.querySelector('svg').getBoundingClientRect().width,
+        parseFloat(getComputedStyle(el).columnGap),
+      ].map(Math.round))
+      assert.deepEqual(dimensions, [25, 23, 7])
+    }
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     for (const name of ['home','port','enter-picker','start',...local ? [] : ['signin']]) {
       const box = await id(name).boundingBox()

@@ -33,3 +33,14 @@ test-results/
 *.tsbuildinfo
 /uploads/
 /recordings/
+
+# Local creator links, Supabase CLI state and database exports
+.openvr/
+/supabase/.temp/
+/supabase/.branches/
+/supabase/seed.sql
+/backups/
+*.dump
+*.sql.gz
+*.pgpass
+.pgpass

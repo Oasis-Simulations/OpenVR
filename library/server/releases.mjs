@@ -1,5 +1,7 @@
+import { hostingStore } from './metadata.mjs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { limits } from '../../cli/review.mjs'
+import { removeArchive } from './archive.mjs'
 import { attr, readTags } from '../../porter/html.mjs'
 import { safePath, zipLimits } from './zip.mjs'
 
@@ -144,7 +146,7 @@ export function saveBuild(store, files, project) {
 }
 
 const partPath = (id, part) => `releases/${id}/parts/${part}`
-export async function reserveBuild(store, project, entries) {
+export async function reserveBuild(store, project, entries, archive) {
   const id = newId()
   let size = 0
   const files = entries.map(([name, length]) => {
@@ -153,7 +155,7 @@ export async function reserveBuild(store, project, entries) {
     size += length
     return [name, start, length]
   })
-  const data = { version: 3, project, size, files, chunk: limits.chunk }
+  const data = { version: 3, project, size, files, chunk: limits.chunk, archive }
   await store.put(manifestPath(id), Buffer.from(JSON.stringify(data)), 'application/json')
   return { id, size }
 }
@@ -171,6 +173,7 @@ export async function savePart(store, id, part, bytes) {
 export async function removeBuild(store, id) {
   const manifest = await readManifest(store, id)
   if (manifest?.chunk) {
+    await removeArchive(store, id, manifest.archiveBytes, manifest.chunk)
     const count = Math.ceil(manifest.size / manifest.chunk)
     for (let first = 0; first < count; first += 100) {
       const keys = Array.from({ length: Math.min(100, count - first) }, (_, i) => partPath(id, first + i))
@@ -189,7 +192,8 @@ export async function readManifest(store, id) {
   if (manifest.version === 1) return { size: manifest.size, deleteHash: manifest.deleteHash, files }
   if (manifest.version === 2 && validId(manifest.project)) return { size: manifest.size, project: manifest.project, files }
   if (manifest.version === 3 && validId(manifest.project) && manifest.chunk > 0) {
-    return { size: manifest.size, project: manifest.project, chunk: manifest.chunk, files }
+    return { size: manifest.size, project: manifest.project, chunk: manifest.chunk, files,
+      archiveBytes: manifest.archive?.bytes || 0 }
   }
   throw new Error('Unknown manifest version')
 }
@@ -299,7 +303,13 @@ export function blobStore({ put, get, del, list, BlobPreconditionFailedError }, 
   }
 }
 
-export async function openStore() {
+export async function openObjects() {
   const token = process.env.BLOB_READ_WRITE_TOKEN
-  return token ? blobStore(await import('@vercel/blob'), token) : null
+  if (!token) return null
+  return blobStore(await import('@vercel/blob'), token)
+}
+
+export async function openStore() {
+  const objects = await openObjects()
+  return objects && hostingStore(objects)
 }

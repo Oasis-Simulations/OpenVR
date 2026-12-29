@@ -2,7 +2,7 @@
 
 This guide uses the official hosted domain. For a self-hosted build, [set your own hostname](releasing.md#host-the-services) and substitute it throughout. Commands marked `--production` target openvr.dev.
 
-A creator can publish a converted game to an unlisted link such as `https://<id>.play.openvr.dev/` without signing in. The response includes a deletion token, and only its holder can remove the game through this API. [Creator projects](publishers.md) support private previews, teams, version changes and a public directory through a separate API.
+A creator can publish a converted game to an unlisted link such as `https://<id>.play.openvr.dev/` without signing in. The response includes a deletion token, and only its holder can remove the game through this API. Signing in later does not associate this release with a project. [Creator projects](publishers.md) support private previews, teams, version changes and a public directory through a separate API.
 
 ## API
 
@@ -33,8 +33,8 @@ Failures return `{ error }` with a message to show as plain text.
 
 ## Limits
 
-- 4 MB per ZIP (4,194,304 bytes). Vercel rejects request bodies over 4.5 MB.
-- 1,024 files, 16 MB per unpacked file and 48 MB in total, checked before and after conversion.
+- 4 MiB per ZIP (4,194,304 bytes). This endpoint accepts a single request. For larger exports, see [Creator Drop](publishers.md#prepare-a-static-build).
+- 1,024 entries, 16 MiB per unpacked file and 48 MiB in total, checked before and after conversion.
 - 10 publication attempts and 30 removals per network every ten minutes, and 60 publication attempts in total. Failed attempts count. An IPv6 network is a /64.
 - Two conversions at a time per function instance.
 - Browser game formats only. The list is `contentType` in [releases.mjs](../library/server/releases.mjs). Hidden files and unknown extensions are refused.
@@ -48,7 +48,7 @@ Each game has its own 128-bit random hostname and a distinct browser origin. `pl
 
 [vercel.json](../library/vercel.json) sends every path on `play.openvr.dev` and its subdomains to `/api/play`. This is a `routes` entry on purpose. Vercel checks static files before `rewrites`, so a rewrite would serve the library's home page and assets from game hosts.
 
-Game hosts and the library share a registrable domain. The release and project APIs require an exact library `Origin` for writes and send no CORS headers. The account and preview cookies use the [`__Host-` prefix](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes), Secure, HttpOnly and a root path with no Domain attribute. Never trust domain-wide cookies. A game can still set unrelated parent-domain cookies or try to disrupt the browser's cookie storage. A separately registered domain for game hosts would provide a stronger site boundary.
+Game hosts and the library share a registrable domain. The anonymous publication API and cookie-authorized project writes require the exact library `Origin`. A separately authenticated terminal can call the project API without an Origin header. Neither API grants cross-origin script access. The account and preview cookies use the [`__Host-` prefix](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes), Secure, HttpOnly and a root path with no Domain attribute. Never trust domain-wide cookies. A game can still set unrelated parent-domain cookies or try to disrupt the browser's cookie storage. A separately registered domain for game hosts would provide a stronger site boundary.
 
 The headers on each game response enforce the following restrictions.
 
@@ -63,19 +63,19 @@ These headers do not make an untrusted game safe in every respect. A game can na
 
 ## Storage
 
-Each anonymous game uses two private blobs under `releases/<id>/`. The `pack` blob holds the converted files end to end, and `manifest.json` lists names and offsets with the token hash. The manifest is written last. The original ZIP, conversion report, title and publisher address are not stored. The rate limiter keeps a keyed hash of the network for about ten minutes. Vercel's own request logs are separate.
+Each anonymous game uses two private blobs under `releases/<id>/`. The `pack` blob holds the converted files end to end, and `manifest.json` lists names and offsets with the token hash. The manifest is written last. The service discards the original ZIP and conversion report. It does not create an account or save separate publisher metadata. The playable files themselves can contain a title and author information. The publishing browser keeps the local title, release link and deletion key in local storage, or only in memory if storage is blocked. The rate limiter keeps a keyed hash of the network for about ten minutes. Vercel's own request logs are separate.
 
-Links do not expire. Anyone with the link can play the game and copy its files, and the hostname is visible to DNS. A removed game stops loading for new visitors within about a minute. A browser that already has it may reuse assets for up to an hour.
+Links do not expire automatically. Anyone with the link can play and copy the files, and the hostname is visible to DNS. Removing the local key does not remove the game. After server deletion a fresh page request checks storage again. Anonymous asset lookups can reuse a cached manifest for about a minute. Previously cached assets may remain in browsers for up to an hour. Downloaded copies cannot be recalled.
 
-For an authorized takedown of an anonymous game, confirm its manifest has `version: 1` and the correct release ID, then remove both blobs under `releases/<id>/` in the Vercel dashboard. A version 2 manifest belongs to a [creator project](publishers.md). Manage those builds through the project's controls. Interrupted uploads can leave inaccessible files. Before cleanup, verify the upload has finished and the files are orphaned.
+For an authorized takedown of an anonymous game, confirm its manifest has `version: 1` and the correct release ID, then remove both blobs under `releases/<id>/` in the Vercel dashboard. Version 2 and 3 manifests belong to [creator projects](publishers.md). Manage those releases through the project's controls. In particular, Creator Drop retains the original ZIP privately as separate archive parts. Neither a public game link nor a creator file pull grants access to that archive. See [files and deletion](storage.md#files-and-deletion). Interrupted uploads can leave inaccessible files. Before cleanup, verify the upload has finished and the files are orphaned.
 
 ## Deployment
 
-1. Create a **private** Blob store in `iad1`, next to the functions. Connect it to the production environment with a read-write token, so `BLOB_READ_WRITE_TOKEN` is set. The code uses only that token. Leave preview deployments without it.
-2. Add `*.play.openvr.dev` to the same project. A wildcard certificate needs Vercel to manage the domain's nameservers.
+1. Follow the [storage configuration](storage.md#configuration-and-verification) for the hosted application, including private Supabase Postgres and a **private** Vercel Blob store. Configure the production functions with `BLOB_READ_WRITE_TOKEN`. The anonymous route uses Blob directly. Its storage, links and deletion credentials remain independent of the creator database. Keep production secrets out of preview deployments.
+2. Add `*.play.openvr.dev` to the same project. Verify wildcard DNS and TLS before accepting real games.
 3. Build with `npm run build:library`. The build must stage `api/release.mjs`, `api/play.mjs` and `public/openvr-adapter.js`, because `vercel.json` names all three.
 
-Without the token both endpoints return `503`. Publishing works only from `https://openvr.dev`, so preview deployments cannot publish.
+Storage failures can return `503`. The hosted release API checks the configured library origin. Keep the test deployment and storage separate from production.
 
 After deploying, verify these checks with a real game.
 

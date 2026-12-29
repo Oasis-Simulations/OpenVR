@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { inspectZip, safePath, ZipError, zipLimits } from '../server/zip.mjs'
-import { libraryHost, openStore, publish, ReleaseError, requestHost, unpublish, validId } from '../server/releases.mjs'
+import { libraryHost, openObjects, publish, ReleaseError, requestHost, unpublish, validId } from '../server/releases.mjs'
 
 const unavailable = 'Publishing is temporarily unavailable. Please try again later.'
 const window = 600_000
@@ -166,7 +166,7 @@ const handle = createRelease(async () => {
   const secret = process.env.BLOB_READ_WRITE_TOKEN
   if (!secret) return
   const [store, adapter, { getCache }, { convertGame }] = await Promise.all([
-    openStore(),
+    openObjects(),
     readFile(process.cwd() + '/public/openvr-adapter.js'),
     import('@vercel/functions'),
     import('../../porter/convert.mjs'),

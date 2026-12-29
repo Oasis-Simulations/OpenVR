@@ -1,10 +1,14 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { sessionValid } from './auth.mjs'
+import { readRecord, sessionPath } from './auth.mjs'
 import { libraryHost, validId } from './releases.mjs'
-import { available, member, projectRecord, validAccount } from './projects.mjs'
+import { available, member, projectRecord, ProjectError, validAccount } from './projects.mjs'
 
 const name = '__Host-OpenVRPreview'
 const duration = 600
+const sessionDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+// Browser sessions issued before scopes were introduced have no scope field.
+// A terminal is never a browser session, even when it can publish a release.
+const browser = user => user && !user.terminal && (user.scope === undefined || user.scope === 'full')
 
 // The library can authorize one specific build. Neither credential contains
 // the account's sign-in cookie. POST keeps the ticket out of browser history,
@@ -18,6 +22,9 @@ function sign(secret, purpose, id, user, revision, expires) {
 }
 
 export function ticket(secret, id, user, revision, now) {
+  if (!browser(user) || !validAccount(user.id) || !sessionDigest(user.session)) {
+    throw new ProjectError(403, 'Sign in on the website to preview this build.')
+  }
   return sign(secret, 'ticket', id, user, revision, now + 30_000)
 }
 
@@ -27,20 +34,26 @@ async function verify(store, secret, purpose, token, project, id, now) {
   if (parts.length !== 6) return
   const [build, user, session, revision, expires, auth] = parts
   if (build !== id || revision !== String(project.revision) || !/^\d+$/.test(expires) || Number(expires) <= now ||
-      !validAccount(user) || !member(project, user) || !/^[\w-]{43}$/.test(auth)) return
-  if (timingSafeEqual(signature(secret, purpose, parts.slice(0, 5).join('.')), Buffer.from(auth, 'base64url')) &&
-      await sessionValid(store, session, user)) return { id: user, session }
+      !sessionDigest(session) || !member(project, user) || !/^[\w-]{43}$/.test(auth)) return
+  if (!timingSafeEqual(signature(secret, purpose, parts.slice(0, 5).join('.')), Buffer.from(auth, 'base64url'))) return
+  // Recheck the original login for the form POST and every private asset.
+  // Matching a creator ID by itself does not grant a terminal preview access.
+  const current = await readRecord(store, sessionPath(session))
+  if (browser(current) && current.id === user && current.expires > now) return { id: user, session }
 }
 
 export function acceptsTicket(request) {
-  return request.method === 'POST' && new URL(request.url).pathname === '/' &&
+  const url = new URL(request.url)
+  return request.method === 'POST' && url.pathname === '/' && !url.search && !request.headers.has('authorization') &&
     request.headers.get('origin') === 'https://' + libraryHost &&
     request.headers.get('content-type')?.split(';')[0] === 'application/x-www-form-urlencoded'
 }
 
 export async function checkAccess(store, request, projectId, id, secret, now) {
   const project = (await projectRecord(store, projectId))?.data
-  if (!project || !validId(id) || !project.versions.some(version => version.id === id)) return false
+  if (!project || project.external || !validId(id)) return false
+  const version = project.versions.find(version => version.id === id)
+  if (!version) return false
   if (request.method === 'POST') {
     if (!acceptsTicket(request) || Number(request.headers.get('content-length')) > 256) return false
     let body = ''
@@ -48,12 +61,20 @@ export async function checkAccess(store, request, projectId, id, secret, now) {
       if (body.length + bytes.length > 256) return false
       body += Buffer.from(bytes).toString('latin1')
     }
-    const user = await verify(store, secret, 'ticket', new URLSearchParams(body).get('token'), project, id, now)
+    const form = new URLSearchParams(body)
+    if (form.size !== 1) return false
+    const user = await verify(store, secret, 'ticket', form.get('token'), project, id, now)
     if (!user) return false
     const proof = sign(secret, 'cookie', id, user, project.revision, now + duration * 1000)
     return name + '=' + proof + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + duration
   }
-  if (available(project, id)) return 'live'
+  if (available(project, id) && (version.review === undefined || version.review === 'passed')) return 'live'
+  // Game origins are siblings. SameSite by itself cannot distinguish a
+  // game fetching its own private assets from another game making a request.
+  const origin = request.headers.get('origin')
+  const site = request.headers.get('sec-fetch-site')
+  if (request.headers.has('authorization') || (origin && origin !== new URL(request.url).origin) ||
+      (site && site !== 'same-origin' && site !== 'none' && request.headers.get('sec-fetch-dest') !== 'document')) return false
   const cookies = request.headers.get('cookie')?.split(/;\s*/).filter(item => item.startsWith(name + '='))
   return cookies?.length === 1 && !!await verify(store, secret, 'cookie', cookies[0].slice(name.length + 1), project, id, now)
 }

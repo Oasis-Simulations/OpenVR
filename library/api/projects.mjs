@@ -42,6 +42,9 @@ function dashboard(projects, user, now) {
 }
 
 async function readProject(store, user, query) {
+  if (user.scope === 'deploy' && (query.has('files') || query.has('file'))) {
+    return fail(403, 'A deploy-only token cannot download private game files.', 'deploy_only')
+  }
   const { data: project } = await authorizedRecord(store, user, { action: 'read', project: query.get('project') })
   if (query.has('stats')) return ok({ stats: await stats(store, project) })
   const version = query.get('version') || project.versions.find(v => !v.review || v.review === 'passed')?.id
@@ -65,7 +68,9 @@ async function parseInput(request, query) {
   let input
   if (type === 'application/zip') input = { action: 'upload', project, revision: Number(query.get('revision')) }
   else if (type === 'application/octet-stream' && /^\d+$/.test(query.get('part'))) {
-    input = { action: 'part', project, deployment: query.get('deployment'), part: Number(query.get('part')) }
+    if (query.has('archive') && query.get('archive') !== '1') throw new ProjectError(400, 'Invalid ZIP part parameter.')
+    input = { action: 'part', project, deployment: query.get('deployment'), part: Number(query.get('part')),
+      archive: query.get('archive') === '1' }
   } else if (type === 'application/json') {
     const bytes = await read(request, 4_300_000)
     try { input = JSON.parse(bytes.toString('utf8')) } catch { throw new ProjectError(400, 'Invalid JSON.') }

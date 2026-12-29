@@ -24,6 +24,10 @@ export async function handleAction(store, user, input) {
   const available = !reserved.has(name.toLowerCase()) && (!row?.data?.id || row.data.id === user.id)
   if (input.action === 'available') return { available }
   if (!available) reject('That handle is already taken.', 409)
+  if (store.claimHandle) {
+    if (!await store.claimHandle(user.id, name)) reject('That handle is already taken.', 409)
+    return { handle: name }
+  }
   const profile = await store.record(profilePath(user.id))
   const old = profile?.data?.handle
   const claim = randomBytes(16).toString('hex')

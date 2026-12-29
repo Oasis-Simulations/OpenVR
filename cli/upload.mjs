@@ -102,7 +102,21 @@ async function pack(list, signal, part, scan) {
   }
   if (cursor) await part(index, buffer.subarray(0, cursor))
 }
-async function prepare(options, next) {
+// Keep the actual selected file. Repacking extracted entries would lose ZIP
+// metadata, ordering, comments and the optional openvr.json manifest.
+async function archiveParts(zip, signal, offset, part) {
+  for (let i = Math.ceil(offset / limits.chunk); i * limits.chunk < zip.size; i++) {
+    signal?.throwIfAborted()
+    const start = i * limits.chunk
+    let bytes
+    try { bytes = new Uint8Array(await zip.slice(start, start + limits.chunk).arrayBuffer()) }
+    catch { throw new BuildError('read_error', 'Could not read the original ZIP.', 'Choose the same ZIP again to resume.') }
+    signal?.throwIfAborted()
+    await part(i, bytes)
+  }
+}
+
+async function prepare(options, next, retain = false) {
   const { signal, onProgress } = options
   signal?.throwIfAborted()
   onProgress?.({ stage: 'validating', loaded: 0, total: 0 })
@@ -112,15 +126,21 @@ async function prepare(options, next) {
     const list = source.list.filter(f => f.path !== 'openvr.json')
     const entries = list.map(f => [f.path, f.size])
     const bytes = validateEntries(entries), scan = scanExport(entries), hashes = []
+    const archive = retain && options.zip ? { bytes: options.zip.size, hashes: [] } : undefined
+    const total = bytes + (archive?.bytes || 0)
     let loaded = 0
-    onProgress?.({ stage: 'packaging', loaded, total: bytes })
+    onProgress?.({ stage: 'packaging', loaded, total })
     await pack(list, signal, async (_, chunk) => {
       hashes.push(await fingerprint(chunk))
-      onProgress?.({ stage: 'packaging', loaded: loaded += chunk.length, total: bytes })
+      onProgress?.({ stage: 'packaging', loaded: loaded += chunk.length, total })
     }, scan)
+    if (archive) await archiveParts(options.zip, signal, 0, async (_, chunk) => {
+      archive.hashes.push(await fingerprint(chunk))
+      onProgress?.({ stage: 'packaging', loaded: loaded += chunk.length, total })
+    })
     const report = scan.result()
     const details = { ...report.details, ...manifest, ...suggestions(options.metadata) }
-    return await next({ list, entries, bytes, hashes, report: { ...report, details, files: list.length, bytes } })
+    return await next({ list, entries, bytes, hashes, archive, total, report: { ...report, details, files: list.length, bytes } })
   } finally { await source.close() }
 }
 export function checkGame(options) { return prepare(options, ({ report }) => report) }
@@ -148,20 +168,27 @@ export function uploadGame(options) {
     }
     return body
   }
-  return prepare(options, async ({ list, entries, bytes: total, hashes, report }) => {
+  return prepare(options, async ({ list, entries, bytes: playable, total, archive, hashes, report }) => {
     const project = options.project || await options.resolveProject(report)
     const started = await send({ action: 'begin', project: project.id, revision: project.revision,
-      entries, hashes, metadata: report.details, update: options.update })
+      entries, hashes, archive, metadata: report.details, update: options.update })
     let deployment = started.deployment
+    if (deployment.total !== total || deployment.archiveBytes !== archive?.bytes) {
+      throw new BuildError('incompatible_upload', 'The server did not confirm the requested storage.', 'Check the active deployment before retrying.')
+    }
     const emit = (stage, loaded) => onProgress?.({ stage, loaded, total, deploymentId: deployment.id,
       projectId: project.id, releaseId: deployment.releaseId })
     const resumed = deployment.loaded
     if (deployment.stage === 'uploading') {
       emit('uploading', resumed)
-      await pack(list, signal, async (index, bytes) => {
+      if (resumed < playable) await pack(list, signal, async (index, bytes) => {
         if (index * limits.chunk < resumed) return
         await send(null, { project: project.id, deployment: deployment.id, part: index }, bytes)
-        emit('uploading', Math.min(total, (index + 1) * limits.chunk))
+        emit('uploading', Math.min(playable, (index + 1) * limits.chunk))
+      })
+      if (archive) await archiveParts(options.zip, signal, Math.max(0, resumed - playable), async (index, bytes) => {
+        await send(null, { project: project.id, deployment: deployment.id, part: index, archive: 1 }, bytes)
+        emit('uploading', playable + index * limits.chunk + bytes.length)
       })
     }
     let result = started
@@ -175,5 +202,5 @@ export function uploadGame(options) {
       emit(deployment.stage, deployment.loaded)
     }
     return result
-  })
+  }, true)
 }
