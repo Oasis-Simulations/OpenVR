@@ -203,8 +203,12 @@ export async function readManifest(store, id) {
 export async function openRange(store, id, manifest, start, length) {
   const { chunk, size } = manifest
   if (!length) return new Response(new Uint8Array()).body
-  if (!chunk) return store.range(packPath(id), start, length, size)
   function next() {
+    if (!chunk) {
+      const bytes = length
+      length = 0
+      return store.range(packPath(id), start, bytes, size)
+    }
     const index = Math.floor(start / chunk)
     const offset = start % chunk
     const bytes = Math.min(length, chunk - offset)
@@ -213,7 +217,9 @@ export async function openRange(store, id, manifest, start, length) {
     return store.range(partPath(id, index), offset, bytes, Math.min(size - index * chunk, chunk))
   }
   let stream = await next()
-  if (!stream || !length) return stream
+  if (!stream) return stream
+  // Take the reader at once. Node cancels the unread body of a fetch when its
+  // response is garbage collected, which can happen before a caller sends it.
   let reader = stream.getReader(), closed = false
   return new ReadableStream({
     async pull(controller) {
