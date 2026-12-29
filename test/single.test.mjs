@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { prompts, starter } from '../library/agent-guide.js'
+import { localPrompts, portHint, prompts, starter } from '../library/agent-guide.js'
 import { PortError, convertGame } from '../porter/convert.mjs'
 import { MAX_HTML, packHTML } from '../porter/single.mjs'
 
@@ -130,4 +130,21 @@ test('prompts work with or without the hosted tools', () => {
   }
   assert.ok(prompts.build.includes('openvr_starter') && prompts.build.includes('https://openvr.dev/openvr-starter.html'))
   assert.match(prompts.port, /permission/)
+})
+
+test('build and port prompts preserve gameplay across views and offer a source path beyond Three.js', () => {
+  for (const guide of [prompts, localPrompts]) {
+    for (const prompt of Object.values(guide)) {
+      assert.match(prompt, /same actions/)
+      assert.match(prompt, /first person.*third person/i)
+    }
+    assert.match(guide.port, /2D games.*collisions/)
+    assert.match(guide.port, /another engine.*authorized source/)
+    assert.match(guide.port, /untouched original/)
+  }
+  assert.match(portHint({ code: 'no-three', engine: 'Phaser' }), /2D gameplay/)
+  assert.match(portHint({ code: 'no-three', engine: 'Unity' }), /editable project/)
+  assert.match(portHint({ code: 'orthographic-camera' }), /play area/)
+  assert.doesNotMatch(portHint({ code: 'no-three', engine: 'untrusted', message: 'untrusted' }), /untrusted/)
+  assert.equal(portHint({ code: 'unsafe-archive' }), undefined)
 })

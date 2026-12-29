@@ -24,7 +24,9 @@ flowchart LR
   K --> B
   B --> C[Parse the code and find the render loop]
   C -->|found| D[Add the OpenVR adapter]
-  C -->|not found| E[Choose bindings]
+  C -->|ambiguous Three.js scene| E[Choose bindings]
+  C -->|unsupported renderer| M[Adapt authorized source by hand or with an agent]
+  M -->|compatible web build| A
   E --> D
   D --> F[Download the converted ZIP]
   D --> G[Publish an unlisted link]
@@ -200,16 +202,17 @@ The older **Use a computer** route is still available. A computer runs the origi
 
 ## Next engines
 
-The order follows how much of the rendering state each engine exposes to a page.
+Follow the [game porting principles](principles.md) across all engines. The following are development targets. Only the supported Three.js path above is automated today.
 
 | Step | Work | Ready when |
 | --- | --- | --- |
 | More Three.js builds | Several cameras, postprocessing, React Three Fiber, common bundler output | A public set of varied builds converts with a measured success rate |
+| Canvas 2D and Phaser | Translate supported drawing operations into spatial layers in an isolated runtime | Representative games keep their original input, timing, collisions and scoring. Clearly label flat fallback views |
 | Interface panels | Show HTML menus and scores inside the scene | Every sample style of menu can be read and used in VR |
 | Hands | Optional grab, throw and aim bindings through the adapter | One sample plays without emulated keyboard input |
 | Babylon.js | Its own WebXR support already manages cameras and input | Two original samples pass the same checks |
 | PlayCanvas | Same approach, with published project exports | Two original samples pass the same checks |
 | Unity and Godot web exports | Compiled code hides the scene, so an engine plugin or export template is the realistic route | A creator can rebuild a project for WebXR without manual setup |
-| Native games | No plan. A browser cannot convert them | |
+| Native games | Work with an authorized source project and an engine-specific export | A creator can produce a headset build and verify the same gameplay loop |
 
 Each engine gets its own detector and adapter behind the same `convertGame` contract. An engine joins the public list after its samples pass on a physical headset, not when a prototype renders.

@@ -1,5 +1,5 @@
 import { supports } from '../src/xr.ts'
-import { localPrompts, prompts } from './agent-guide.js'
+import { localPrompts, portHint, prompts } from './agent-guide.js'
 import { libraryHost, playHost } from './hosts.js'
 import { hosted, localMode } from './services.js'
 import { convertInWorker, packInWorker } from './port-client.js'
@@ -53,7 +53,7 @@ const markup = `
   <ul class="port-list" id="port-prompts">
     <li><strong>Build a new game</strong><p>Start from an idea.</p>
       <button type="button" class="pill solid" data-prompt="build" aria-label="Copy prompt to build a new game">Copy prompt</button></li>
-    <li><strong>Port a game you have</strong><p>Give your agent the game’s code too.</p>
+    <li><strong>Port a game you have</strong><p>Start with your 2D or 3D game’s source.</p>
       <button type="button" class="pill solid" data-prompt="port" aria-label="Copy prompt to port a game you have">Copy prompt</button></li>
   </ul>
   <div id="port-prompt" hidden>
@@ -108,7 +108,18 @@ const markup = `
 </section>
 <section data-view="failed" hidden>
   <p id="port-failure" role="alert"></p>
-  <div class="row"><button type="button" class="pill solid" data-act="retry">Try again</button>
+  <div class="port-note" id="port-adapt" hidden>
+    <strong>Adapt the source with your agent</strong>
+    <p id="port-hint"></p>
+    <p>Paste the prompt into your coding agent with your game’s source. Only the instructions are copied.</p>
+    <button type="button" class="pill solid" data-act="copy-port">Copy port prompt</button>
+    <span class="sr-only" id="port-copy-status" role="status"></span>
+    <div id="port-manual" hidden>
+      <label for="port-manual-text">Select and copy these instructions.</label>
+      <textarea id="port-manual-text" rows="5" readonly></textarea>
+    </div>
+  </div>
+  <div class="row" id="port-retry"><button type="button" class="pill solid" data-act="retry">Try again</button>
     <button type="button" class="pill glass" data-act="settings">Change settings</button></div>
   <div class="port-note" id="port-ai" data-hosted hidden>
     <strong>Let AI look for the camera</strong>
@@ -185,6 +196,7 @@ export function createPorter(root, { find, computer }) {
   const $ = selector => root.querySelector(selector)
   const title = $('#port-title'), error = $('#port-error'), note = $('#port-note'), link = $('#link')
   let view, source, settings, bindings, result, release, task, again, published = false
+  let adaptation
   $('#port-limit').textContent = 'or drop it anywhere. ZIP up to ' + formatSize(maxImport) + ', HTML up to ' + formatSize(maxPage)
 
   function refresh() {
@@ -404,6 +416,11 @@ export function createPorter(root, { find, computer }) {
       if (signal.aborted) return
       bindings = undefined // Try the next conversion without a suggestion that didn't work.
       $('#port-failure').textContent = failure?.message || 'Something went wrong. Try again.'
+      adaptation = failure?.assistable && !localMode ? undefined : portHint(failure ?? {})
+      $('#port-hint').textContent = adaptation ?? ''
+      $('#port-adapt').hidden = !adaptation
+      $('#port-retry').hidden = !!adaptation
+      $('#port-manual').hidden = true
       if (!localMode) $('#port-ai').hidden = !failure?.assistable
       show('failed')
     }
@@ -530,20 +547,25 @@ export function createPorter(root, { find, computer }) {
     $('#port-prompt').hidden = true
     show('agent')
   }
-  for (const button of root.querySelectorAll('[data-prompt]')) button.onclick = () => {
-    const text = (localMode ? localPrompts : prompts)[button.dataset.prompt], box = $('#port-prompt-text')
-    $('#port-prompt').hidden = true
-    void copyText(button, text, $('#port-agent-status'), 'Prompt copied. Paste it into your agent.', () => {
+  const instructions = localMode ? localPrompts : prompts
+  function copyPrompt(button, text, target, status) {
+    const box = $(target + '-text')
+    $(target).hidden = true
+    void copyText(button, text, $(status), 'Prompt copied. Paste it into your agent.', () => {
       box.value = text
-      $('#port-prompt').hidden = false
+      $(target).hidden = false
       box.focus()
       box.select()
       box.scrollTop = 0
     })
   }
+  for (const button of root.querySelectorAll('[data-prompt]')) button.onclick = () => {
+    copyPrompt(button, instructions[button.dataset.prompt], '#port-prompt', '#port-agent-status')
+  }
 
   const actions = {
     agent: openAgent,
+    'copy-port': () => copyPrompt($('[data-act=copy-port]'), instructions.port + '\n\n' + adaptation, '#port-manual', '#port-copy-status'),
     again: () => again?.(),
     resume: () => show(result ? 'done' : 'ready'),
     choose: () => $('#port-file').click(),

@@ -6,6 +6,12 @@ Any coding agent can prepare a game for OpenVR. It does not need this repository
 
 Only build original games, or port games you made or have permission to change.
 
+## When automatic conversion stops
+
+For a recognized compatibility issue, choose **Copy port prompt** on the error screen. Paste the instructions into your chosen agent and supply the source you want it to work on. Copying sends nothing and excludes filenames, code and raw diagnostics. If you have a source project rather than a finished web build, start directly with **Use an AI agent → Port a game you have**.
+
+For a 2D game, the prompt asks the agent to preserve the simulation and add a spatial view. For another engine, it asks the agent to check what can be reused and explain any need for a rebuild. The resulting Three.js HTML or ZIP goes through the same converter as any other upload. See [porting principles](principles.md) for how to check the result.
+
 ## Without the hosted MCP server
 
 1. Give the agent the build or port prompt from [openvr.dev](https://openvr.dev/#agent). The same text is in [llms.txt](https://openvr.dev/llms.txt) for agents that can open links. An agent working in this repository can read `prompts` in [agent-guide.js](../library/agent-guide.js).

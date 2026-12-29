@@ -5,6 +5,8 @@ const rules = `Rules for a game that converts well
 - Three.js with one WebGLRenderer, one Scene and one PerspectiveCamera, created once at the top level. Import it with: import * as THREE from 'three'
 - Call renderer.render(scene, camera) once per frame, from renderer.setAnimationLoop. No postprocessing, orthographic camera, WebGPU or worker rendering.
 - Do not write WebXR code. OpenVR adds Enter VR, the headset cameras and controller input.
+- Keep game rules and state separate from rendering. Map desktop and headset inputs to the same actions. Advance the game once per frame, even with two eyes.
+- In first person put the player at eye level inside the world. In third person keep the original framing and a stable view of the character or board. Use real depth. Label a flat panel as a viewer.
 - One unit is one metre and the eyes are about 1.65 m up. Keep the horizon level and avoid camera shake or forced turns.
 - Use keyboard and mouse events. Quest controllers send: left stick WASD, right trigger left mouse button, left trigger right mouse button, A Space, B KeyC, X KeyR, right grip KeyE, left grip ShiftLeft. In first person the right controller aims through mouse movement, so use pointer lock and movementX/movementY. In third person the right stick sends mouse movement.
 - Players must be able to start, play and restart with only those inputs. No typing, hover or small click targets.
@@ -38,13 +40,17 @@ ${rules}
 
 ${deliver}`,
 
-    port: `Prepare my existing browser game for Meta Quest through OpenVR.
+    port: `Adapt my existing game for standalone Meta Quest through OpenVR.
 
 If I have not attached the game, ask me for its files or finished web build, then wait. Confirm that I made it or have permission to change it. A link to a play page is not permission, and do not extract a game from someone else's site.
 
-${local ? '' : `Read https://${host}/llms.txt if you can open links. `}Look through the code before changing it. Tell me early if it is not a Three.js game drawn with WebGLRenderer and a PerspectiveCamera, because OpenVR cannot convert other engines directly.
+${local ? '' : `Read https://${host}/llms.txt if you can open links. `}Identify the engine, camera, rules and controls. Keep an untouched original. Only compatible Three.js builds convert automatically. Choose the smallest faithful change.
 
-Preserve the mechanics, levels, balance, art, saves, credits and licences. Change only what the headset needs: inputs that Quest controllers cannot reach, text that exists only in HTML, remote files that should be local, and rendering that breaks the rules below. Keep the Three.js version the game uses unless it is older than r152. Check that the desktop game still plays the same, then list what you changed.
+- For compatible Three.js, reuse the scene, renderer and camera. Keep the game's version unless an upgrade is necessary.
+- For 2D games, reuse the simulation. Map sprites, tiles or canvas shapes to objects in a layered 3D scene. Keep collisions, timing, coordinates and the play area intact. Use a third-person view for a board or side view.
+- For another engine, work from authorized source or an export. Reuse logic and assets in a Three.js web build where feasible. If a native plugin, missing source or a rewrite is needed, explain what's missing and ask before changing scope. A binary or screen recording alone cannot supply the game.
+
+Preserve mechanics, levels, balance, art, saves, credits and licences. Compare the same play sequence on desktop and in VR, including scoring, losing and restarting where applicable. List changes and untested behavior. Never substitute a different game or claim a flat screen is an immersive port.
 
 ${rules}
 
@@ -59,6 +65,25 @@ ${deliver}`,
 export const hostedPrompts = host => makePrompts(host)
 export const prompts = hostedPrompts(typeof __OPENVR_HOST__ === 'undefined' ? 'openvr.dev' : __OPENVR_HOST__)
 export const localPrompts = makePrompts(null)
+
+// Only fixed instructions go to the clipboard. A game's title, code, file paths
+// and the converter's diagnostic text are all untrusted.
+export function portHint({ code, engine }) {
+  if (code === 'no-three') {
+    if (['2D canvas', 'Phaser', 'PixiJS', 'p5.js', 'Construct'].includes(engine)) {
+      return 'Keep the 2D gameplay and give the board, characters and scenery depth in a Three.js view.'
+    }
+    if (engine === 'Unity' || engine === 'Godot') {
+      return 'Start from the editable project. Check which game rules and assets can carry over to a Three.js web build.'
+    }
+    return 'Check the original engine and adapt the rendering to Three.js while preserving gameplay.'
+  }
+  if (code === 'orthographic-camera') return 'Add a perspective view that keeps the original play area visible and leaves collision rules unchanged.'
+  if (code === 'webgpu') return 'Check that the materials and effects work with a Three.js WebGLRenderer.'
+  if (['worker-renderer', 'no-frame-loop', 'no-render-call', 'old-three', 'ambiguous'].includes(code)) {
+    return 'Expose the main Three.js scene and camera in one page render loop. Preserve the timing of the game.'
+  }
+}
 
 /** A complete original game in one file. Drop it on openvr.dev as it is, or build on it. */
 export const starter = `<!doctype html>

@@ -26,7 +26,7 @@ self.onmessage = async ({ data: { html, three, bytes, useAI, options } }) => {
     self.postMessage({ bytes: converted.bytes, report: converted.report }, [converted.bytes.buffer])
   } catch (error) {
     // Cloning an Error drops its extra fields, so send the ones the page needs.
-    const { message, code, file, line, assistable = false } = error ?? {}
-    self.postMessage({ failure: { message, code, file, line, assistable: !!asking || assistable } })
+    const { message, code, engine, file, line, assistable = false } = error ?? {}
+    self.postMessage({ failure: { message, code, engine, file, line, assistable: !!asking || assistable } })
   }
 }

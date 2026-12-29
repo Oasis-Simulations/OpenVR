@@ -74,6 +74,21 @@ const drag = (types, files, target = 'body') => page.evaluate(([types, files, ta
 }, [types, files.map(([name, bytes]) => [name, [...bytes]]), target])
 const drop = (name, bytes, target) => drag(['dragover', 'drop'], [[name, bytes]], target)
 const small = strToU8(starter), zip = packed
+const flat = strToU8('<html><head><title>Private Board</title></head><body><canvas></canvas><script>window.hacked = true; document.querySelector("canvas").getContext("2d")</script></body></html>')
+
+async function requestPort(name, bytes) {
+  const start = requests.length
+  await drop(name, bytes)
+  await titled('Set up VR')
+  await page.getByRole('button', { name: 'Convert to VR' }).click()
+  await titled('Couldn’t convert it')
+  await says('#port-failure', '2D canvas')
+  assert(await id('port-ai').isHidden())
+  assert(await act('retry').isHidden())
+  await act('copy-port').click()
+  assert(!requests.slice(start).some(r => r.method !== 'GET' || r.path.startsWith('/api/')))
+  assert.equal(await page.evaluate(() => window.hacked), undefined)
+}
 
 async function fits(label) {
   for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1280, 900], [844, 390]]) {
@@ -317,6 +332,15 @@ try {
   await page.getByText('Connect with MCP').click()
   await act('mcp').click()
   assert.equal(await id('port-mcp').evaluate(el => document.activeElement === el && el.value.slice(el.selectionStart, el.selectionEnd)), 'https://openvr.dev/mcp')
+  await requestPort('private.html', flat)
+  const manual = await id('port-manual-text').evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))
+  assert(manual.startsWith(prompts.port))
+  assert.match(manual, /Keep the 2D gameplay/)
+  assert.doesNotMatch(manual, /private\.html|Private Board|window\.hacked/i)
+  await fits('source-port')
+  await page.locator('[data-act=back]').click()
+  await titled('Set up VR')
+  assert.equal(await id('port-name').innerText(), 'private.html')
 
   for (const tab of [main, page]) assert.equal(await tab.evaluate(() => window.hacked), undefined)
   assert(!requests.some(request => !request.url.startsWith(origin)), 'Nothing contacts another website')
@@ -387,6 +411,12 @@ try {
   await titled('Couldn’t convert it')
   assert.match(await id('port-failure').innerText(), /two different scenes/)
   assert(await id('port-ai').isHidden())
+  await requestPort('private.zip', zipSync({ 'index.html': flat }))
+  await says('[data-act=copy-port]', 'Copied')
+  const copied = await clipboard()
+  assert(copied.startsWith(localPrompts.port))
+  assert.match(copied, /Keep the 2D gameplay/)
+  assert.doesNotMatch(copied, /private\.zip|Private Board|window\.hacked|openvr\.dev|openvr_prepare_game/i)
   assert(requests.every(({ url, method, path }) => new URL(url).origin === local && method === 'GET' && !path.startsWith('/api/')))
   assert.deepEqual(errors, [])
   console.log('Drop, conversion, retry, prompts, clipboard fallback, drafts, layout, custom host and local-only checks passed.')

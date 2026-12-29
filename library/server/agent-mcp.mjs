@@ -14,7 +14,7 @@ export const quota = { perNetwork: 20, total: 120 }
 
 const instructions = `OpenVR turns a Three.js browser game into a WebXR game for Meta Quest.
 1. Call openvr_starter for a working single-file game and the build and port instructions.
-2. Write or adapt one HTML file with inline scripts that import from bare 'three'. OpenVR supplies Three.js.
+2. Keep the original gameplay and perspective. For other engines or 2D games, adapt authorized source to Three.js first. Only submit compatible single-file builds with inline scripts that import from bare 'three'. Give multi-file builds to the creator as a ZIP.
 3. Ask permission before sending the full HTML to OpenVR. Anyone with the link can read it for up to 30 minutes. If the user agrees, call openvr_prepare_game. Otherwise give them the file to drop at https://${libraryHost}/#port.
 4. Give the user the returned link to review settings, convert the game and choose whether to download or publish it.
 Only send a game the user made or has permission to adapt.`
@@ -107,7 +107,7 @@ export function createMcp(guide, setup, { now = Date.now, log = console.error, w
     }, input => prepare(input, address))
     for (const [name, title, description] of [
       ['build', 'Build a VR game', 'Instructions for building a new Three.js game for OpenVR.'],
-      ['port', 'Port a game to VR', 'Instructions for adapting an existing Three.js game for OpenVR.'],
+      ['port', 'Port a game to VR', 'Adapt authorized 2D or 3D game source to a Three.js build for OpenVR.'],
     ]) {
       server.registerPrompt('openvr_' + name, { title, description }, () => ({
         messages: [{ role: 'user', content: text(guide.prompts[name]) }],

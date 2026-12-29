@@ -2,6 +2,8 @@
 
 Turn a Three.js web game into a standalone Quest game, or bring an interactive part of a web page into WebXR. OpenVR includes the browser launcher, converter, viewer, original games and the services behind [openvr.dev](https://openvr.dev).
 
+Our goal is to help anyone **build a new game or bring an existing game into VR**, whatever engine it started in. The [porting principles](docs/principles.md) explain how to preserve the rules, controls and viewpoint. Automatic conversion currently supports compatible Three.js games. For other engines and 2D games, the [port prompt](https://openvr.dev/#agent) helps a coding agent work from your source.
+
 **[Port a game](https://openvr.dev/#port)** · [Play the starter](https://openvr.dev/starter/) · [Build with an agent](https://openvr.dev/#agent) · [Quest controls](docs/game.md) · [Contribute](CONTRIBUTING.md)
 
 ## Run locally
