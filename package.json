@@ -1,0 +1,58 @@
+{
+  "name": "@oasis-simulations/openvr",
+  "version": "0.1.1",
+  "private": true,
+  "license": "MIT",
+  "repository": "github:Oasis-Simulations/openvr-toolkit",
+  "homepage": "https://openvr.dev",
+  "type": "module",
+  "description": "WebXR panels, a Three.js headset adapter and a local game converter",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./openvr.js": "./dist/openvr.js",
+    "./openvr-adapter.js": "./dist/openvr-adapter.js",
+    "./convert": "./porter/convert.mjs",
+    "./single": "./porter/single.mjs"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "porter/*.mjs",
+    "docs/*.md"
+  ],
+  "scripts": {
+    "build": "tsc && node scripts/build.mjs",
+    "prepare": "npm run build",
+    "start": "node scripts/serve.mjs",
+    "convert": "node scripts/convert-ports.mjs",
+    "build:ports": "node scripts/build-ports.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:browser": "node test/browser.mjs",
+    "test:porter": "node test/importer-browser.mjs && node test/adapter-browser.mjs && node test/single-browser.mjs",
+    "test:samples": "node test/samples.mjs",
+    "test:ports": "npm run build:ports && node test/ports.mjs"
+  },
+  "peerDependencies": {
+    "three": "^0.185.1"
+  },
+  "dependencies": {
+    "@types/three": "^0.185.4",
+    "acorn": "8.19.2",
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "@types/webxr": "^0.5.22",
+    "esbuild": "^0.28.2",
+    "iwer": "2.10.0",
+    "mime": "^4.1.0",
+    "playwright": "1.61.1",
+    "three": "0.185.1",
+    "typescript": "~5.9.3"
+  }
+}

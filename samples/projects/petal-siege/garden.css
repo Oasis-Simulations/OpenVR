@@ -1,0 +1,2 @@
+body { margin: 0; overflow: hidden; background: #cfeedd; font-family: system-ui, sans-serif; }
+footer { position: absolute; bottom: 0; width: 100%; padding: 10px 0; text-align: center; color: #2f5a45; font-size: 14px; pointer-events: none; }
