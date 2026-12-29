@@ -4,7 +4,7 @@ Run `npm ci` and `npm run dev` at the repository root. The static launcher start
 
 ## Browser and headset picker
 
-[app.js](app.js) loads [catalog.js](catalog.js) once. The [carousel](picker.js), search and [immersive gallery](gallery.js) use the same list and selection. The hosted site requests `GET /api/catalog` anonymously. The static build reads `/catalog.json` from its own output directory. A failed or empty catalog still leaves file import available.
+[app.js](app.js) loads [catalog.js](catalog.js) once. The [game picker](picker.js), search and [immersive gallery](gallery.js) use the same list and selection. The hosted site requests `GET /api/catalog` anonymously. The static build reads `/catalog.json` from its own output directory. A failed or empty catalog still leaves file import available.
 
 Use `/?game=<id>` to select a title. Opening a game requires a player action. A featured title can supply an approved, cross-origin live preview. The launcher sends it an `openvr-preview` message with a `paused` flag when the page is hidden, a dialog opens or the headset picker starts. The preview must handle this message to pause its own rendering.
 
@@ -16,7 +16,7 @@ Use `/?game=<id>` to select a title. Opening a game requires a player action. A 
 - [port-client.js](port-client.js) starts [the worker](port-worker.js) on demand. The worker packages single files and runs [the converter](../porter/convert.mjs). Closing or canceling ends the worker. Imported code never executes in the launcher.
 - [agent-guide.js](agent-guide.js) supplies the prompts and empty Three.js template. [MCP](../docs/mcp.md) can prepare a temporary review link with permission. Optional [AI assistance](../docs/assist.md) sends a description of candidate bindings only after consent.
 - [port-releases.js](port-releases.js) creates anonymous unlisted links. The deletion key lives in the publishing browser. Clearing its storage loses that key.
-- [creator.js](creator.js) manages passkey sign-in, private uploads, team access and versions. **Add to a project** passes the converted ZIP to the dashboard. The creator confirms rights before uploading.
+- [creator.js](creator.js) manages Google and password sign-in, private uploads, team access and versions. **Add to a project** passes the converted ZIP to the dashboard. The creator confirms rights before uploading.
 
 ## Hosting and checks
 
@@ -24,4 +24,4 @@ For the hosted build, install dependencies with `npm --prefix library ci`. Follo
 
 Use `npm run test:local` for the static launcher, `npm run test:library` for the hosted interface and immersive picker, and `npm run test:porter` for conversions, drafts and isolation checks. [Headset verification](../docs/architecture.md#verification) covers the real device.
 
-Inter, Instrument Serif and Azeret Mono are distributed with their licenses in [assets](assets/).
+Inter is distributed with its license in [assets](assets/).

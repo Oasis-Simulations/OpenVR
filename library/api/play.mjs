@@ -1,4 +1,5 @@
 import { contentType, openRange, openStore, readManifest, releaseId, requestHost } from '../server/releases.mjs'
+import { recordPlay } from '../server/presentation.mjs'
 import { acceptsTicket, checkAccess } from '../server/preview.mjs'
 
 // Applies to every response from a game host. The author controls the scripts,
@@ -67,7 +68,7 @@ export function createPlay(open, { now = Date.now, log = console.error, ttl = 60
     if (!refresh && cached && cached.expires > now()) return cached.value
     const value = readManifest(store, id)
     manifests.delete(id)
-    if (manifests.size >= 500) manifests.delete(manifests.keys().next().value)
+    if (manifests.size >= 24) manifests.delete(manifests.keys().next().value)
     const entry = { value, expires: now() + ttl }
     manifests.set(id, entry)
     value.catch(() => { if (manifests.get(id) === entry) manifests.delete(id) })
@@ -96,8 +97,10 @@ export function createPlay(open, { now = Date.now, log = console.error, ttl = 60
       if (!release) return fail(404, 'This game is not available. It may have been removed by its publisher.')
       // Only the immutable pack layout is cached. Re-check the current ACL for
       // every managed file before looking up a path, range or conditional GET.
+      let live = false
       if (release.project) {
         const access = await checkAccess(store, request, release.project, id, secret, now())
+        live = access === 'live'
         if (!access) return fail(404, 'This game is not available. It may have been removed by its publisher.')
         if (request.method === 'POST') {
           return new Response(null, { status: 303, headers: {
@@ -142,6 +145,9 @@ export function createPlay(open, { now = Date.now, log = console.error, ttl = 60
           manifests.delete(id)
           return fail(404, 'This game is not available. It may have been removed by its publisher.')
         }
+      }
+      if (live && path === 'index.html' && body && !range) {
+        await recordPlay(store, release.project).catch(() => {})
       }
       return new Response(body, { status: range ? 206 : 200, headers })
     } catch (error) {

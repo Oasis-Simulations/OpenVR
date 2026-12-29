@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { limits } from '../../cli/review.mjs'
 import { attr, readTags } from '../../porter/html.mjs'
 import { safePath, zipLimits } from './zip.mjs'
 
@@ -49,10 +50,11 @@ const types = {
   glb: 'model/gltf-binary', gltf: 'model/gltf+json',
   mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav',
   m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', weba: 'audio/webm',
-  mp4: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg',
+  midi: 'audio/midi', mid: 'audio/midi', vtt: 'text/vtt', webvtt: 'text/vtt',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg',
   woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
 }
-for (const ext of ['bin', 'data', 'buf', 'drc', 'fbx', 'stl', 'ply', 'hdr', 'exr', 'ktx', 'dds', 'tga', 'basis', 'vox', 'vrm', 'cube', 'splat']) {
+for (const ext of ['bin', 'data', 'buf', 'drc', 'fbx', 'stl', 'ply', 'hdr', 'exr', 'ktx', 'dds', 'tga', 'basis', 'vox', 'vrm', 'cube', 'splat', 'pck', 'rpgmvp', 'bytes', 'unityweb', 'ske', 'skel', 'anim', 'pack', 'tilemap', 'shader', 'spv', 'cap', 'cbor']) {
   types[ext] = 'application/octet-stream'
 }
 export function contentType(path) {
@@ -141,8 +143,41 @@ export function saveBuild(store, files, project) {
   return savePack(store, files, { version: 2, project })
 }
 
+const partPath = (id, part) => `releases/${id}/parts/${part}`
+export async function reserveBuild(store, project, entries) {
+  const id = newId()
+  let size = 0
+  const files = entries.map(([name, length]) => {
+    if (!contentType(name)) throw new ReleaseError('Unsupported file type in ' + name)
+    const start = size
+    size += length
+    return [name, start, length]
+  })
+  const data = { version: 3, project, size, files, chunk: limits.chunk }
+  await store.put(manifestPath(id), Buffer.from(JSON.stringify(data)), 'application/json')
+  return { id, size }
+}
+
+export async function savePart(store, id, part, bytes) {
+  const path = partPath(id, part)
+  try { await store.put(path, bytes, 'application/octet-stream') }
+  catch (error) {
+    // Retrying a committed part after a lost response is safe only if the
+    // existing immutable object contains exactly the verified bytes.
+    const saved = await store.read(path)
+    if (!saved || !Buffer.from(saved).equals(bytes)) throw error
+  }
+}
 export async function removeBuild(store, id) {
-  await store.remove(packPath(id))
+  const manifest = await readManifest(store, id)
+  if (manifest?.chunk) {
+    const count = Math.ceil(manifest.size / manifest.chunk)
+    for (let first = 0; first < count; first += 100) {
+      const keys = Array.from({ length: Math.min(100, count - first) }, (_, i) => partPath(id, first + i))
+      if (store.removeMany) await store.removeMany(keys)
+      else await Promise.all(keys.map(key => store.remove(key)))
+    }
+  } else await store.remove(packPath(id))
   await store.remove(manifestPath(id))
 }
 
@@ -153,10 +188,45 @@ export async function readManifest(store, id) {
   const files = new Map(manifest.files.map(([name, start, length]) => [name, { start, length }]))
   if (manifest.version === 1) return { size: manifest.size, deleteHash: manifest.deleteHash, files }
   if (manifest.version === 2 && validId(manifest.project)) return { size: manifest.size, project: manifest.project, files }
+  if (manifest.version === 3 && validId(manifest.project) && manifest.chunk > 0) {
+    return { size: manifest.size, project: manifest.project, chunk: manifest.chunk, files }
+  }
   throw new Error('Unknown manifest version')
 }
 
-export const openRange = (store, id, manifest, start, length) => store.range(packPath(id), start, length, manifest.size)
+// Each read is limited to the requested file range, even when it crosses
+// parts. Only one storage stream is open at a time, respecting backpressure.
+export async function openRange(store, id, manifest, start, length) {
+  const { chunk, size } = manifest
+  if (!length) return new Response(new Uint8Array()).body
+  if (!chunk) return store.range(packPath(id), start, length, size)
+  function next() {
+    const index = Math.floor(start / chunk)
+    const offset = start % chunk
+    const bytes = Math.min(length, chunk - offset)
+    start += bytes
+    length -= bytes
+    return store.range(partPath(id, index), offset, bytes, Math.min(size - index * chunk, chunk))
+  }
+  let stream = await next()
+  if (!stream || !length) return stream
+  let reader = stream.getReader(), closed = false
+  return new ReadableStream({
+    async pull(controller) {
+      while (!closed) {
+        const { done, value } = await reader.read()
+        if (closed) return
+        if (!done) { controller.enqueue(value); return }
+        if (!length) { controller.close(); return }
+        stream = await next()
+        if (!stream) throw new Error('Missing part')
+        if (closed) { await stream.cancel(); return }
+        reader = stream.getReader()
+      }
+    },
+    cancel() { closed = true; return reader.cancel() },
+  })
+}
 
 export async function unpublish(store, id, token) {
   const manifest = await readManifest(store, id)
@@ -173,9 +243,12 @@ export function blobStore({ put, get, del, list, BlobPreconditionFailedError }, 
   const options = () => ({ token, abortSignal: AbortSignal.timeout(45_000) })
   return {
     async record(path) {
-      const result = await get(path, { ...options(), access: 'private', useCache: false })
+      // Compressed responses can carry a weak ETag (W/...), which cannot
+      // satisfy Blob's conditional write. Request the original representation.
+      const result = await get(path, { ...options(), access: 'private', useCache: false,
+        headers: { 'Accept-Encoding': 'identity' } })
       if (!result) return null
-      if (!result.blob.etag) throw new Error('Missing revision')
+      if (!result.blob.etag || result.blob.etag.startsWith('W/')) throw new Error('Missing strong revision')
       return { data: await new Response(result.stream).json(), etag: result.blob.etag }
     },
     async save(path, data, etag) {
@@ -208,7 +281,7 @@ export function blobStore({ put, get, del, list, BlobPreconditionFailedError }, 
     },
     async range(path, start, length, size) {
       const range = { Range: `bytes=${start}-${start + length - 1}` }
-      const result = await get(path, { token, access: 'private', headers: range })
+      const result = await get(path, { token, access: 'private', headers: range, useCache: false })
       if (!result) return null
       const returned = result.headers.get('content-range')
       if (returned === `bytes ${start}-${start + length - 1}/${size}`) return result.stream
@@ -222,6 +295,7 @@ export function blobStore({ put, get, del, list, BlobPreconditionFailedError }, 
       return new Response(pack.subarray(start, start + length)).body
     },
     remove: path => del(path, options()),
+    removeMany: paths => del(paths, options()),
   }
 }
 

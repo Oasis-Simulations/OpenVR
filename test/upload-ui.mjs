@@ -1,0 +1,132 @@
+// Exercise the dashboard's real packer and upload service in Chromium with
+// production script restrictions and no external network access.
+import assert from 'node:assert/strict'
+import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium } from 'playwright'
+import { build } from 'esbuild'
+import { fixture, game, origin } from './project-fixture.mjs'
+import { uploadGame } from '../cli/upload.mjs'
+
+const { account, projects } = await fixture()
+const a = await account('a')
+const script = await build({
+  stdin: { resolveDir:process.cwd(), contents:`
+    import { uploadScreen } from './library/upload.js'
+    const request = async body => {
+      const res = await fetch('/api/projects', body ? { method:'POST', body:JSON.stringify(body), headers:{ 'content-type':'application/json' } } : {})
+      const data = await res.json()
+      if (!res.ok) throw Object.assign(new Error(data.error), data)
+      return data
+    }
+    const root = document.querySelector('#workspace')
+    const data = await request()
+    const signal = new AbortController().signal
+    uploadScreen({root,request,account:{id:'${a.id}',handle:'dev'},data,signal,navigate: page => location.hash=page})
+    document.querySelector('dialog').showModal()
+  ` },
+  bundle:true, write:false, format:'esm',
+})
+const css = (await Promise.all(['style','creator','upload'].map(name => readFile('library/' + name + '.css','utf8')))).join('\n')
+const config = JSON.parse(await readFile('library/vercel.json','utf8'))
+const headers = Object.fromEntries(config.headers.find(rule => rule.source === '/(.*)').headers.map(({key,value}) => [key,value]))
+const browser = await chromium.launch()
+try {
+  const page = await browser.newPage({ viewport:{width:1200,height:920} })
+  const errors = []
+  page.setDefaultTimeout(5500)
+  page.on('pageerror', error => errors.push(error.message))
+  await page.context().grantPermissions(['clipboard-read','clipboard-write'])
+  await page.context().addCookies([{ name:a.cookie.split('=')[0], value:a.cookie.split('=')[1], url:origin }])
+  await page.route('**/*', async route => {
+    const r = route.request()
+    const path = new URL(r.url()).pathname
+    if (path === '/') return route.fulfill({ headers, contentType:'text/html',body:`<!doctype html><link rel="stylesheet" href="/a.css"><dialog id="creator"><div class="inner"><h2 id="creator-heading">Upload or build a game</h2><div id="workspace"></div></div></dialog><script type="module" src="/run.js"></script>` })
+    if (path === '/run.js') return route.fulfill({ contentType:'text/javascript', body:script.outputFiles[0].text })
+    if (path === '/a.css') return route.fulfill({ contentType:'text/css', body:css })
+    if (path === '/assets/inter.woff2') return route.fulfill({ contentType:'font/woff2', body:await readFile('library/assets/inter.woff2') })
+    if (path !== '/api/projects') return route.abort()
+    const response = await projects(new Request(r.url(),{ headers: await r.allHeaders(), method:r.method(), body:r.postDataBuffer() }))
+    await route.fulfill({ status:response.status,headers:Object.fromEntries(response.headers),body:await response.text() })
+  })
+  const click = name => page.getByRole('button',{ name,exact:true }).click()
+  const prompt = async () => {
+    await click('Copy prompt')
+    return page.evaluate(() => navigator.clipboard.readText())
+  }
+  await page.goto(origin,{waitUntil:'commit'})
+  assert.match(await prompt(), /Deploy the game/)
+  await click('Copy openvr login')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'openvr login')
+  for (const width of [1200,768,390,320]) {
+    await page.setViewportSize({ width,height:800 })
+    assert(await page.locator('#creator').evaluate(el => el.clientWidth >= el.scrollWidth), 'horizontal overflow at ' + width)
+    if (process.env.OPENVR_UPLOAD_SHOT && [1200,390].includes(width)) {
+      await page.locator('#creator').evaluate(el => { el.scrollTop = 0 })
+      await page.screenshot({ path: process.env.OPENVR_UPLOAD_SHOT + '-' + width + '.png' })
+    }
+  }
+  await click('Build')
+  assert.match(await prompt(), /ask for my game idea/)
+  const project = await a.create()
+  const deployed = await uploadGame({project,zip:new Blob([game()]),fetch:(url,init)=>projects(new Request(origin+url,{
+    ...init,headers:{...init.headers,origin,cookie:a.cookie},
+  }))})
+  const tracked = page.getByRole('link',{ name:'Track deployment' })
+  await tracked.waitFor()
+  assert.equal(await tracked.getAttribute('href'),'#deployment/'+deployed.deployment.id)
+  await click('Upload')
+  await click('Drop')
+  await page.getByText('Ask an agent to prepare your files').click()
+  assert.match(await prompt(), /do not deploy/)
+  const chooser = page.getByLabel('Choose a .zip')
+  await chooser.setInputFiles({name:'bad.zip',mimeType:'application/zip',buffer:Buffer.from('invalid')})
+  await page.getByRole('checkbox').check()
+  await click('Upload privately')
+  await page.getByText(/Could not read the ZIP/).waitFor()
+  assert.equal((await a.read()).projects.length,1)
+  await chooser.setInputFiles({name:'demo.zip',mimeType:'application/zip',buffer:Buffer.from(game())})
+  await page.getByRole('checkbox').check()
+  await click('Upload privately')
+  await page.waitForURL(/#deployment\//)
+  const updated = await a.read()
+  assert.equal(updated.projects.length,2)
+  const p = updated.projects.find(p => p.id !== project.id)
+  assert.equal(p.deployments[0].stage,'ready')
+  assert.equal(p.active,null)
+  const dir = await mkdtemp(join(tmpdir(), 'openvr-export-'))
+  try {
+    await writeFile(join(dir,'index.html'),'<title>Folder</title><script src="./main.js"></script>')
+    await writeFile(join(dir,'main.js'),'let frame = 0')
+    await page.goto(origin, {waitUntil:'commit'})
+    await click('Drop')
+    await page.getByLabel('Choose folder').setInputFiles(dir)
+    await page.getByRole('checkbox').check()
+    await click('Upload privately')
+    await page.waitForURL(/#deployment\//)
+    assert.equal((await a.read()).projects.find(p => p.title === 'Folder').deployments[0].review,'passed')
+  } finally { await rm(dir, { recursive:true, force:true }) }
+
+  await page.goto(origin, {waitUntil:'commit'})
+  await page.locator('.up-screen').evaluate(root => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([''],'export'))
+    const file = (name, text) => ({ name, isFile:true, file: done => done(new File([text],name)) })
+    const folder = (name, batches) => ({
+      name, isDirectory:true, createReader: () => ({ readEntries: done => done(batches.shift() || []) }),
+    })
+    const entry = folder('export', [
+      [file('index.html', '<title>Drag</title><script src="./assets/main.js"></script>')],
+      [folder('assets', [[file('main.js', 'let x=2')]])],
+    ])
+    Object.defineProperty(transfer, 'items', { value: [{ kind: 'file', webkitGetAsEntry: () => entry }] })
+    root.dispatchEvent(new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer:transfer}))
+  })
+  await page.getByRole('checkbox').check()
+  await click('Upload privately')
+  await page.waitForURL(/#deployment\//)
+  assert.equal((await a.read()).projects.find(p => p.title === 'Drag').deployments[0].review,'passed')
+  assert.deepEqual(errors,[])
+  console.log('Upload tabs, clipboard, waiting for real uploads, retry, ZIP, folder, directory drag and mobile layouts passed.')
+} finally { await browser.close() }

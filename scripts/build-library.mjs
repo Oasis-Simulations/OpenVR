@@ -1,5 +1,8 @@
 import { build } from 'esbuild'
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { zipSync, strToU8 } from 'fflate'
 import { openvrLicense } from './license.mjs'
@@ -36,7 +39,6 @@ const notices = {
 // Serve only these files. Local credentials, source files and extra artwork stay out.
 const assets = [
   'icon.svg', 'Inter-LICENSE.txt', 'inter.woff2', 'twilight.webp',
-  'instrument-serif.woff2', 'instrument-serif-LICENSE.txt', 'azeret-mono.woff2', 'azeret-mono-LICENSE.txt',
 ]
 const html = await readFile('library/index.html', 'utf8')
 const staticFiles = await Promise.all(['style.css', ...assets.map(name => 'assets/' + name)]
@@ -46,6 +48,8 @@ await writeFiles(site, {
   ...Object.fromEntries(staticFiles),
   'index.html': local ? html.replaceAll('https://openvr.dev', '').replaceAll('openvr.dev', 'the game library')
     : html.replaceAll('openvr.dev', config.host),
+  'creator.css': local ? '' : (await Promise.all(['creator.css', 'upload.css'].map(name =>
+    readFile('library/' + name, 'utf8')))).join('\n'),
   LICENSE: openvrLicense,
 })
 for (const file of [...library.outputFiles, ...worker.outputFiles]) {
@@ -67,6 +71,15 @@ async function stageServices() {
   await writeFile(out + '/vercel.json', JSON.stringify(routes, null, 2) + '\n')
   await writeFiles(out + '/api', functions)
   await writeFile(site + '/OpenVR-Helper.zip', await buildHelper(config.host))
+  for (const page of ['terms.html', 'privacy.html']) await cp('library/' + page, site + '/' + page)
+  await cp('library/assets/google.svg', site + '/assets/google.svg')
+  await cp('cli/AGENTS.md', site + '/agents.md')
+  const temp = await mkdtemp(join(tmpdir(), 'openvr-cli-'))
+  try {
+    const name = execFileSync('npm', ['pack', './cli', '--ignore-scripts', '--silent', '--pack-destination', temp],
+      { encoding: 'utf8' }).trim()
+    await cp(join(temp, basename(name)), site + '/cli.tgz')
+  } finally { await rm(temp, { recursive: true, force: true }) }
 }
 
 // Ship only the computer-side code needed for one game session.

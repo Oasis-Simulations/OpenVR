@@ -1,185 +1,302 @@
-import { startRegistration, startAuthentication } from '@simplewebauthn/browser'
+import { gamesScreen } from './creator-games.js'
 
-// No creator-supplied string is HTML. All build execution happens on an
-// isolated host, including previews of files that haven't been published yet.
-const element = (tag, text, attrs = {}) => Object.assign(document.createElement(tag), { textContent: text }, attrs)
-const input = (name, size) => {
-  const field = element('input', '', { placeholder: name, maxLength: size })
-  field.setAttribute('aria-label', name)
-  return field
+// All values supplied by publishers, archives and the server are rendered as
+// text. The launcher never injects a creator's HTML, even for private previews.
+const el = (tag, text = '', props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props)
+const box = (className, ...items) => {
+  const group = el('div', '', { className })
+  group.append(...items)
+  return group
 }
-const row = (...children) => {
-  const box = element('div', '', { className: 'row' })
-  box.append(...children)
-  return box
+const link = (text, href, className = '', outside = false) =>
+  el('a', text, { href, className, ...(outside ? { target: '_blank', rel: 'noopener noreferrer' } : {}) })
+const field = (parent, title, props = {}, tag = 'input') => {
+  const label = el('label', title)
+  const input = el(tag, '', props)
+  label.append(input)
+  parent.append(label)
+  return input
 }
-async function request(path, data, zip) {
-  const res = await fetch('/api/' + path, data || zip ? {
-    method: 'POST', headers: zip ? { 'Content-Type': 'application/zip', 'X-OpenVR-Rights': 'confirmed' }
-      : { 'Content-Type': 'application/json' }, body: zip || JSON.stringify(data),
-  } : { cache: 'no-store' })
-  const body = await res.json()
-  if (!res.ok) throw Error(body.error || 'Please try again.')
-  return body
-}
-
-let generation = 0
-export async function show(root, pending) {
-  const current = ++generation
-  let user, projects = [], selected, busy = false
-  const status = element('p', '', { role: 'status' })
-  const body = element('div')
-  root.replaceChildren(status, body)
-
-  async function run(task) {
-    if (busy || current !== generation) return
-    busy = body.inert = true
-    status.textContent = 'Working…'
-    try {
-      await task()
-      status.textContent = ''
-    } catch (error) {
-      status.textContent = error.name === 'NotAllowedError' ? 'Passkey cancelled or unavailable. Try again on a device with a passkey.' : error.message
-    } finally { busy = body.inert = false }
-  }
-  function button(label, action, primary = false) {
-    const button = element('button', label, { type: 'button', className: 'pill ' + (primary ? 'solid' : 'glass') })
-    button.onclick = () => run(action)
-    return button
-  }
-  const link = (label, href) => element('a', label, { className: 'pill glass', href, target: '_blank', rel: 'noopener' })
-  const add = (...nodes) => body.append(...nodes)
-  const copy = text => add(element('p', text))
-  const heading = text => add(element('h3', text))
-  const accounts = (action, args) => request('accounts', action && { action, ...args })
-
-  async function refresh(data, zip) {
-    const query = zip ? '?' + new URLSearchParams(data) : ''
-    const response = await request('projects' + query, data, zip)
-    projects = response.projects
-    if (zip) pending = null
-    selected = response.project || selected
-    render()
-  }
-  async function authenticate(name) {
-    const { options } = name === undefined ? await accounts('login') : await accounts('register', { name })
-    const start = name === undefined ? startAuthentication : startRegistration
-    const response = await start({ optionsJSON: options })
-    user = (await accounts('verify', { response })).user
-    await refresh()
-  }
-  function render() {
+let view, waitingFile
+export async function show(root, file) {
+  const dialog = root.closest('dialog')
+  const heading = dialog.querySelector('#creator-heading')
+  view?.abort()
+  view = new AbortController()
+  const { signal } = view
+  if (file) waitingFile = file
+  const [page, id] = location.hash.slice(1).split('/')
+  const profile = !page && location.pathname.startsWith('/@')
+  let user
+  const notice = el('p', '', { className: 'notice' })
+  notice.setAttribute('role', 'alert')
+  const body = el('div')
+  root.replaceChildren(body, notice)
+  dialog.addEventListener('close', () => { view.abort(); waitingFile = null }, { once: true, signal })
+  function screen(title, small = false) {
+    if (signal.aborted) return
+    heading.textContent = title
+    dialog.toggleAttribute('data-small', small)
+    dialog.scrollTop = 0
+    notice.textContent = ''
     body.replaceChildren()
-    if (pending) copy('Ready to upload · ' + pending.name)
-    if (!user) {
-      copy('Sign in with a passkey to manage games and invite collaborators. Playing and converting files are free to use without an account.')
-      add(button('Sign in with passkey', () => authenticate(), true))
-      heading('New creator')
-      const name = input('Display name', 48)
-      add(name, button('Create a passkey', () => authenticate(name.value)))
-      copy('Your display name appears on published games. Save your passkey somewhere you can recover it. It’s your only way back into this account.')
-      return
+  }
+  const showError = error => {
+    if (signal.aborted) return
+    notice.textContent = [error.message, error.fix].filter(Boolean).join(' ')
+    notice.scrollIntoView({ block: 'nearest' })
+  }
+  function navigate(path, replace = false) {
+    if (signal.aborted) return
+    if (replace || location.hash === '#' + path || location.pathname !== '/') {
+      history[replace ? 'replaceState' : 'pushState'](null, '', '/#' + path)
+      void show(root)
+    } else location.hash = path
+  }
+  function button(text, action, className = '') {
+    const control = el('button', text, { type: 'button', className })
+    control.onclick = async () => {
+      if (control.disabled) return
+      notice.textContent = ''
+      control.disabled = true
+      try { await action() } catch (e) { showError(e) }
+      finally { control.disabled = control.dataset.blocked === 'true' }
     }
-    add(row(element('strong', user.name), button('Refresh', () => refresh()), button('Sign out', async () => {
-      await accounts('logout')
-      user = selected = null
-      projects = []
-      render()
-    })))
-    const code = element('code', user.id)
-    add(element('p', 'Share this account ID with a project owner to join their team.'), code)
-    heading('Projects')
-    const menu = element('select')
-    menu.setAttribute('aria-label', 'Select project')
-    for (const project of projects) menu.add(new Option(project.title, project.id))
-    menu.add(new Option('New project', ''))
-    const project = projects.find(p => p.id === selected) || (!selected && selected !== '' && projects[0])
-    menu.value = project?.id || ''
-    menu.onchange = () => { selected = menu.value; render() }
-    add(menu)
-    if (!project) {
-      const title = input('Project name', 80), genre = input('Genre', 32), description = input('Description', 400)
-      if (pending) title.value = pending.name.replace(/\.zip$/i, '').slice(0, 80)
-      add(title, genre, description, button('Create private project', () => refresh({
-        action: 'create', title: title.value, genre: genre.value, description: description.value,
-      }), true))
-      return
-    }
-    const owner = project.owner === user.id
-    const ref = { project: project.id, revision: project.revision }
-    const update = (action, params) => refresh({ ...ref, action, ...params })
-    if (project.external) {
-      copy('Managed on a separate deployment.')
-      add(link('Open game', project.url))
-      return
-    }
-    heading('Upload a build')
-    copy('Use a finished WebXR ZIP up to 4 MB, including one from an agent. Put index.html at the root. Anyone who plays can inspect client files. Keep secrets and private logic on a server.')
-    const file = element('input', '', { type: 'file', accept: '.zip' })
-    file.setAttribute('aria-label', 'WebXR ZIP')
-    const rights = element('input', '', { type: 'checkbox' })
-    const permission = element('label')
-    permission.append(rights, ' I have permission to upload and publish this build.')
-    add(file, permission, button('Upload privately', () => {
-      const build = file.files[0] || pending
-      if (!build || !/\.zip$/i.test(build.name)) throw Error('Choose a ZIP first.')
-      if (build.size > 4 * 1024 * 1024) throw Error('Builds must be 4 MB or smaller.')
-      if (!rights.checked) throw Error('Confirm that you have permission to publish this game.')
-      return refresh(ref, build)
-    }, true))
-    if (project.versions.length) {
-      heading('Versions')
-      copy('Private builds are for your team. Anyone with an unlisted link can play. Public games appear in the public catalog. The home carousel is curated separately.')
-      if (project.url && project.visibility !== 'private') {
-        const url = element('input', '', { readOnly: true, value: project.url })
-        url.setAttribute('aria-label', 'Game link')
-        url.onfocus = () => url.select()
-        add(url, link('Play current version', project.url))
+    return control
+  }
+  const actions = (...items) => box('actions', ...items)
+  const panel = (...items) => box('panel', ...items)
+  function form() {
+    const node = el('form')
+    node.onkeydown = e => {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) {
+        e.preventDefault()
+        node.querySelector('button.primary')?.click()
       }
     }
-    for (const [i, version] of project.versions.entries()) {
-      const active = project.active === version.id
-      const box = element('section')
-      const visibility = element('select')
-      for (const v of ['private', 'unlisted', 'public']) visibility.add(new Option(v, v))
-      visibility.value = active ? project.visibility : 'private'
-      visibility.setAttribute('aria-label', 'Visibility')
-      const versionInfo = { version: version.id }
-      const title = version.id.slice(0, 7) + ' · ' + new Date(version.createdAt).toLocaleString()
-      box.append(element('strong', title), element('p', active ? 'Current · ' + project.visibility : 'Private draft'))
-      const preview = button('Preview', async () => {
-        const { token, url } = await request('projects', { ...ref, ...versionInfo, action: 'preview' })
-        const form = element('form', '', { action: url, method: 'post', target: '_blank', rel: 'noopener' })
-        form.append(element('input', '', { type: 'hidden', name: 'token', value: token }))
-        body.append(form)
-        form.submit()
-        form.remove()
-      })
-      const publish = button(active ? 'Change visibility' : i > project.versions.findIndex(v => v.id === project.active) && project.active ? 'Roll back' : 'Publish', () =>
-        update('publish', { ...versionInfo, visibility: visibility.value }), true)
-      const tools = row(visibility, publish, preview)
-      if (owner) tools.append(button('Remove', () => {
-        if (confirm('Permanently remove this version?')) return update('remove', versionInfo)
-      }))
-      box.append(tools)
-      add(box)
-    }
-    if (!owner) return
-    heading('Team')
-    copy('Team members can preview, upload and publish builds. Only the owner can remove versions or change membership.')
-    for (const member of project.members) add(row(element('code', member), button('Revoke', () => update('revoke', { member }))))
-    const member = input('Account ID', 32)
-    add(member, row(button('Add member', () => update('grant', { member: member.value.trim() })),
-      button('Delete project', async () => {
-        if (confirm('Delete this project and every version permanently?')) {
-          selected = ''
-          await update('delete')
-        }
-      })))
+    node.onsubmit = event => { event.preventDefault(); node.querySelector('button.primary')?.click() }
+    return node
   }
-  await run(async () => {
-    user = (await accounts()).user
-    if (user) await refresh()
-    else render()
+  async function api(path, payload) {
+    const res = await fetch('/api/' + path, { cache: 'no-store', signal,
+      ...(payload ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {}) })
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !data) throw Object.assign(Error(data?.error || 'Couldn’t connect to OpenVR. Try again.'), { fix: data?.fix })
+    return data
+  }
+  const accounts = (action, input) => api('accounts', action && { action, ...input })
+  const request = data => api('projects', data)
+  function session(current) {
+    user = current
+    const signin = document.querySelector('#signin')
+    if (signin) signin.textContent = user ? 'Your games' : 'Sign in'
+    try {
+      if (user) localStorage.setItem('openvr.account', '1')
+      else localStorage.removeItem('openvr.account')
+    } catch { /* Private browsing can disable storage. */ }
+  }
+  const logout = () => button('Sign out', async () => {
+    await accounts('logout')
+    waitingFile = null
+    session(null)
+    navigate('creator', true)
   })
+  function signIn() {
+    screen('Sign in or create an account.', true)
+    const google = button('Continue with Google', async () => {
+      // A local conversion can be over 100 MB. Keep its File in this tab's
+      // memory throughout OAuth instead of persisting it or uploading early.
+      if (!waitingFile) {
+        const { url } = await accounts('google', { to: location.hash })
+        location.assign(url)
+        return
+      }
+      const flow = crypto.randomUUID()
+      const channel = new BroadcastChannel('openvr-signin-' + flow)
+      const popup = window.open('about:blank', '_blank', 'popup,width=560,height=740')
+      if (!popup) {
+        channel.close()
+        throw Error('Allow the Google sign-in window to keep this game open, or use email and password.')
+      }
+      popup.opener = null
+      let timer
+      const cancel = button('Cancel Google sign-in', () => end())
+      const end = () => {
+        clearTimeout(timer)
+        channel.close()
+        cancel.remove()
+        popup.close()
+        google.hidden = false
+      }
+      google.hidden = true
+      google.after(cancel)
+      signal.addEventListener('abort', end, { once: true })
+      // The provider can sever the popup's window reference. Only a completion
+      // message crosses tabs. Verify the new session with our server.
+      channel.onmessage = async () => {
+        end()
+        try { await signedIn((await accounts()).user) } catch (error) { showError(error) }
+      }
+      timer = setTimeout(end, 600000)
+      try {
+        const { url } = await accounts('google', { to: '#return-upload/' + flow })
+        if (!signal.aborted && cancel.isConnected) popup.location.replace(url)
+      } catch (error) {
+        end()
+        throw error
+      }
+    }, 'google wide')
+    // System authentication and browser autofill work without any external scripts.
+    const mark = el('img', '', { src: '/assets/google.svg', alt: '', width: 20, height: 20 })
+    mark.setAttribute('aria-hidden', 'true')
+    google.prepend(mark)
+    if (waitingFile) body.append(el('p', 'Ready to upload · ' + waitingFile.name))
+    const login = form()
+    const email = field(login, 'Email address', { type: 'email', name: 'email', autocomplete: 'username',
+      placeholder: 'you@example.com', required: true, maxLength: 254 })
+    const password = field(login, 'Password', { type: 'password', name: 'password', autocomplete: 'current-password',
+      placeholder: 'At least 10 characters', minLength: 10, required: true })
+    login.append(button('Continue with email', async () => {
+      if (!login.reportValidity()) return
+      const result = await accounts('password', { email: email.value, password: password.value })
+      password.value = ''
+      await signedIn(result.user)
+    }, 'primary wide'))
+    const terms = el('p', '', { className: 'fine' })
+    terms.append('Use the same method each time. Google and password accounts are separate. By continuing you agree to the ',
+      link('Terms', '/terms', '', true), ' and ', link('Privacy Policy', '/privacy', '', true), '.')
+    body.append(google, box('or', 'or'), login, terms)
+    if (page === 'signin-error') notice.textContent = 'Google sign-in was cancelled or expired. Please try again.'
+  }
+  function handleSetup(settings = false) {
+    screen(settings ? 'Account settings' : 'Claim your handle', !settings)
+    const claim = form()
+    const handle = field(claim, 'Handle', { placeholder: 'Your handle', autocomplete: 'off', spellcheck: false,
+      autocapitalize: 'off', maxLength: 20, value: user.handle || '' })
+    const feedback = el('p', '', { className: 'fine' })
+    feedback.setAttribute('role', 'status')
+    const address = el('code')
+    const submit = button(settings ? 'Change handle' : 'Claim handle', async () => {
+      handle.readOnly = true
+      let result
+      try { result = await accounts('claim', { handle: handle.value }) }
+      catch (error) {
+        handle.readOnly = false
+        handle.oninput()
+        throw error
+      }
+      session({ ...user, handle: result.handle })
+      navigate(settings ? 'settings' : page === 'signin-error' ? 'creator' : location.hash.slice(1) || 'creator', true)
+    }, 'primary wide')
+    claim.append(address, feedback, submit)
+    let timer
+    handle.oninput = () => {
+      const name = handle.value
+      clearTimeout(timer)
+      submit.disabled = true
+      submit.dataset.blocked = 'true'
+      address.textContent = location.host + '/@' + (name || 'your-handle')
+      feedback.className = 'fine'
+      if (name === user.handle) { feedback.textContent = 'Your current public address'; return }
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,19}$/.test(name)) {
+        feedback.textContent = 'Use 3–20 letters, numbers, hyphens or underscores. Start with a letter or number.'
+        return
+      }
+      feedback.textContent = 'Checking availability…'
+      timer = setTimeout(async () => {
+        try {
+          const { available } = await accounts('available', { handle: name })
+          if (handle.value !== name) return
+          feedback.className = available ? 'fine tag' : 'fine error'
+          feedback.textContent = available ? 'Available' : 'That handle is taken.'
+          submit.disabled = !available
+          submit.dataset.blocked = String(!available)
+        } catch (error) { if (handle.value === name) feedback.textContent = error.message }
+      }, 250)
+    }
+    handle.oninput()
+    if (settings) body.append(actions(link('Your games', '#creator'), link('View public profile', '/@' + user.handle, '', true)))
+    body.append(el('p', user.email || user.name), claim, logout())
+    if (!settings) { handle.focus(); return }
+    const tokens = panel(el('h3', 'Authorized terminals'))
+    body.append(panel(el('h3', 'Your account ID'), el('p', 'Share this ID with an owner to join their project.'), el('code', user.id)), tokens)
+    void accounts('tokens').then(({ tokens: items }) => {
+      if (!items.length) tokens.append(el('p', 'No active tokens'))
+      for (const token of items) tokens.append(actions(el('span', token.name + ' · ' + token.scope),
+        button('Revoke', async () => {
+          await accounts('token-revoke', { id: token.id })
+          navigate('settings', true)
+        })))
+    }).catch(showError)
+  }
+  async function device() {
+    screen('Authorize a terminal', true)
+    const result = await accounts('device-info', { userCode: id })
+    const state = status => {
+      const info = { expired: 'This code expired. Run openvr login again to get a new one.', denied: 'Access denied.',
+        approved: 'Access approved. Return to your terminal to finish signing in.', completed: 'The terminal is signed in.' }
+      body.replaceChildren(el('p', info[status] || 'This request is unavailable.'), link('Your games', '#creator', 'button'))
+    }
+    if (result.status !== 'pending') return state(result.status)
+    const confirm = el('label', 'I ran openvr login and the codes match.')
+    const check = el('input', '', { type: 'checkbox' })
+    confirm.prepend(check)
+    const decide = async action => {
+      const decision = await accounts('device-' + action, { userCode: id })
+      clearTimeout(timer)
+      state(decision.status)
+    }
+    const allow = button('Allow access', () => decide('approve'), 'primary')
+    allow.disabled = true
+    check.onchange = () => { allow.disabled = !check.checked; allow.dataset.blocked = String(!check.checked) }
+    body.append(el('strong', '@' + user.handle), el('p', user.email || user.id),
+      el('p', result.scope === 'deploy' ? 'Deploy-only access can upload private builds. It cannot publish.'
+        : 'Full access lets this terminal upload, publish and delete games and manage tokens.'),
+      box('device', id), el('small', 'Expires at ' + new Date(result.expiresAt).toLocaleTimeString()), confirm,
+      actions(allow, button('Deny', () => decide('deny'))), logout())
+    const timer = setTimeout(() => state('expired'), Math.max(0, Date.parse(result.expiresAt) - Date.now()))
+    signal.addEventListener('abort', () => clearTimeout(timer))
+  }
+  async function signedIn(current) {
+    if (signal.aborted) return
+    session(current)
+    if (!user) return signIn()
+    if (page === 'return-upload' && id) {
+      const channel = new BroadcastChannel('openvr-signin-' + id)
+      channel.postMessage('signed-in')
+      channel.close()
+      screen('Signed in', true)
+      body.append(el('p', 'Return to your original tab to continue with your game.'))
+      window.close()
+      return
+    }
+    if (!user.handle) return handleSetup()
+    if (page === 'settings') return handleSetup(true)
+    if (page === 'device') return device()
+    screen('Your games')
+    body.append(el('p', 'Loading games…'))
+    const data = await request()
+    if (signal.aborted) return
+    const file = waitingFile
+    waitingFile = null
+    await gamesScreen({ user, data, page, id, file, signal, reopen: selected => show(root, selected), request, body, screen, button, navigate,
+      logout, el, actions, panel, link, field, showError, form, box })
+  }
+  screen('OpenVR', true)
+  body.append(el('p', 'Connecting…'))
+  try {
+    if (profile) {
+      const name = location.pathname.slice(2).split('/')[0]
+      const data = await api('accounts?profile=' + encodeURIComponent(name))
+      screen('@' + data.handle)
+      if (!data.games.length) body.append(el('p', 'No public games yet'))
+      for (const game of data.games) body.append(panel(el('h3', game.title), el('p', game.description), link('Play in browser', game.url, 'button primary', true)))
+      body.append(actions(link('Back to OpenVR', '/')))
+    } else await signedIn((await accounts()).user)
+  } catch (e) {
+    if (signal.aborted) return
+    screen('OpenVR', true)
+    body.append(actions(button('Try again', () => show(root, file)), link('Your games', '/#creator')))
+    showError(e)
+  }
 }

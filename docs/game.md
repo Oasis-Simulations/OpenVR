@@ -27,7 +27,7 @@ Converting a local file keeps it on your device. If you use MCP to prepare a dra
 
 **Publish and play** uploads the original ZIP, including any files OpenVR packaged with an HTML game. Anyone with the resulting link can play the game and copy its files. The key that deletes a published game is kept in the browser you used. If you clear that browser's data, you can no longer delete the game yourself.
 
-For a private preview or a release with version history, choose **Add to a project**. The [creator dashboard](publishers.md) uses a passkey and uploads the converted ZIP after you approve.
+For a private preview or a release with version history, choose **Add to a project**. The [creator dashboard](publishers.md) asks you to sign in and uploads the converted ZIP after you approve.
 
 If the converter can't find the game's camera, AI can suggest which variables to use. It sends identifiers and code structure only after you agree. [How ports work](architecture.md) covers other fixes, supported games and hosting.
 

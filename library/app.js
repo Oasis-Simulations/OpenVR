@@ -8,19 +8,27 @@ const detail = $('#detail'), porter = $('#porter'), catalog = $('#all')
 let picker
 const preview = () => picker?.updatePreview()
 const dashboard = $('#creator')
+const creatorRoute = /^#(?:creator|upload|settings|return-upload|signin-error|device|game|deployment|preview)(?:\/|$)/
+const profileRoute = () => !location.hash && /^\/@[a-zA-Z0-9_-]+\/?$/.test(location.pathname)
+const signIn = $('#signin')
+if (signIn) {
+  signIn.hidden = localMode
+  try { if (!localMode && localStorage.getItem('openvr.account')) signIn.textContent = 'Your games' } catch {}
+}
 async function openDashboard(file) {
   if (localMode) return
-  porter.close()
-  dashboard.showModal()
+  if (file) history.pushState(null, '', '/#upload')
+  for (const modal of [porter, detail, catalog, $('#vr-help')]) modal.close()
+  if (!dashboard.open) dashboard.showModal()
   preview()
   try {
     const { show } = typeof __OPENVR_LOCAL__ !== 'undefined' && __OPENVR_LOCAL__ ? {} : await import('./creator.js')
-    await show($('#workspace'), file)
+    if (dashboard.open) await show($('#workspace'), file)
   } catch {
     $('#workspace').textContent = 'The dashboard is unavailable. Close this window and try again.'
   }
 }
-dashboard.addEventListener('close', () => { if (location.hash === '#creator') clearHash() })
+dashboard.addEventListener('close', () => { if (creatorRoute.test(location.hash) || profileRoute()) history.replaceState(null, '', '/') })
 
 const portHelp = $('#port-help').textContent
 function findGame(link) {
@@ -39,7 +47,7 @@ function chooseRoute() {
   } catch { /* The user may still be entering the URL. */ }
   $('#direct').hidden = !native
   $('#pairing').hidden = $('#pair-code').disabled = !!native
-  $('#port-help').textContent = native ? native.title + ' runs directly on your headset. Open it in Quest Browser to play.' : portHelp
+  $('#port-help').textContent = native?.webxr === false ? native.title + ' opens in your browser.' : native ? native.title + ' runs directly on your headset. Open it in Quest Browser to play.' : portHelp
   if (native) $('#direct').href = native.url
   $('#status').textContent = ''
 }
@@ -98,7 +106,7 @@ $('#to-importer').onclick = () => leaveComputer()
 const clearHash = () => history.replaceState(history.state, '', location.pathname + location.search)
 function route() {
   const { hash } = location, draft = hash.startsWith('#draft=')
-  if (!localMode && hash === '#creator') return void openDashboard()
+  if (!localMode && (creatorRoute.test(hash) || profileRoute())) return void openDashboard()
   dashboard.close()
   if (draft) clearHash()
   else if (hash !== '#port' && hash !== '#agent') {
@@ -126,6 +134,7 @@ addEventListener('dragover', event => {
     return
   }
   event.preventDefault()
+  if (dashboard.open) return
   clearTimeout(leaving)
   // Never interrupt a game that is playing from the computer.
   const busy = porter.open && !$('#player').hidden
@@ -142,7 +151,7 @@ addEventListener('drop', event => {
   hideDrop()
   if (!event.dataTransfer.types.includes('Files')) return
   event.preventDefault()
-  if (porter.open && !$('#player').hidden) return
+  if (dashboard.open || (porter.open && !$('#player').hidden)) return
   let drop
   try { drop = droppedFile(event.dataTransfer) } catch (problem) { drop = problem }
   detail.close()
@@ -155,10 +164,11 @@ function showGame(index) {
   picker.select(index)
   $('#cover').src = art(game)
   $('#game-name').textContent = game.title
-  $('#credit').textContent = [game.by, game.genre, mode(game)].join(' · ')
+  $('#credit').textContent = [game.by, game.genre, mode(game)].filter(Boolean).join(' · ')
   $('#about').textContent = game.summary
   $('#how').textContent = game.how
   $('#detail-play').onclick = () => { detail.close(); picker.browser() }
+  $('#detail-enter').hidden = game.webxr === false
   $('#detail-enter').onclick = () => { detail.close(); void picker.enter() }
   detail.showModal()
   preview()

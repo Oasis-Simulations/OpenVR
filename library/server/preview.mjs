@@ -53,7 +53,7 @@ export async function checkAccess(store, request, projectId, id, secret, now) {
     const proof = sign(secret, 'cookie', id, user, project.revision, now + duration * 1000)
     return name + '=' + proof + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + duration
   }
-  if (available(project, id)) return true
+  if (available(project, id)) return 'live'
   const cookies = request.headers.get('cookie')?.split(/;\s*/).filter(item => item.startsWith(name + '='))
   return cookies?.length === 1 && !!await verify(store, secret, 'cookie', cookies[0].slice(name.length + 1), project, id, now)
 }

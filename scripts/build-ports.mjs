@@ -48,6 +48,7 @@ export async function buildAgentFiles(adapter, { local = false, host = 'openvr.d
       'The agent setup page is https://openvr.dev/#agent. The Streamable HTTP MCP endpoint is https://openvr.dev/mcp.',
       'Use openvr_starter to get an example. With permission to send the HTML, use openvr_prepare_game for a 30-minute review link. The user chooses whether to publish.',
       'For an HTML example, read https://openvr.dev/openvr-starter.html.',
+      'For a creator project, read https://openvr.dev/agents.md and the CLI package AGENTS.md. The CLI is at https://openvr.dev/cli.tgz. Confirm the account and game, ask before authorization, each deployment and each publication. A private upload still needs review and a separate publish action.',
     ].map(line => line.replaceAll('openvr.dev', host))),
     '## Build a game', prompts.build, '## Port a game', prompts.port,
   ]

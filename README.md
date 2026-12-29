@@ -6,9 +6,15 @@ OpenVR is an open-source WebXR launcher, viewer and game converter. Use it to bu
 
 ## Play
 
-[OpenVR](https://openvr.dev) features **Hands-On Practice** from Oasis. Choose **Play in browser** to open the workshop directly. On Quest 3, choose **Enter VR** to open the picker, point at the cover and select **Play in VR**. The picker closes and opens the publisher’s site. Choose **Enter VR** there to start the game’s own session. [Quest guide](docs/game.md)
+[OpenVR](https://openvr.dev) features **Hands-On Practice**. Choose **Play in browser** to open the workshop directly. On Quest 3, choose **Enter VR** to open the picker, point at the cover and select **Play in VR**. The picker closes and opens the publisher’s site. Choose **Enter VR** there to start the game’s own session. [Quest guide](docs/game.md)
 
 Playing public games and converting files require no account. The publisher hosts the workshop separately. Cloning this repository gives you the platform and tools. Each publisher keeps their own project, assets and deployment.
+
+## Upload or build a game
+
+[Sign in](https://openvr.dev/#creator) with Google or an email and password. Claim a handle and choose **Upload your game**. Use **Drop** for a built folder or ZIP, **CLI** for a local checkout, or **Build** for an agent prompt. Every upload starts private. Test it and review the findings before publishing.
+
+Install the [OpenVR CLI](cli/README.md) with `npm i -g https://openvr.dev/cli.tgz`. The [agent guide](cli/AGENTS.md) describes terminal authorization, deployment and publication. The viewer SDK and the CLI are independent packages.
 
 ## Run locally
 
@@ -55,7 +61,7 @@ Agents that support [MCP](docs/mcp.md) can use `https://openvr.dev/mcp`. With yo
 | --- | --- |
 | Host your own build | Download the ZIP and use your own HTTPS host. Keep confidential logic on your server. |
 | Share a one-off port | **Publish and play** creates an [unlisted link](docs/publishing.md) without an account. The deletion key stays in the publishing browser. |
-| Manage builds with a team | **Add to a project** or open the [creator dashboard](https://openvr.dev/#creator). Use a passkey to preview private builds, publish a version, change its visibility or roll back. |
+| Manage builds with a team | **Add to a project** or open the [creator dashboard](https://openvr.dev/#creator). Sign in to preview private builds, publish a version, change its visibility or roll back. |
 
 Anyone with an unlisted link can play. Private project previews require project access. Public versions appear in the public directory. The browser and headset pickers share a curated feed that updates without rebuilding the site. Browser-delivered files can be inspected by players. Keep source projects, private assets and credentials out of public builds and Git.
 

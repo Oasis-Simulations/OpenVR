@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#081832">
-  <meta name="description" content="Choose a game in a panoramic WebXR gallery, play in your browser or port a Three.js game for Quest.">
+  <meta name="theme-color" content="#101113">
+  <meta name="description" content="Explore games on your headset or in your browser. Build a new game or bring one you already made to VR.">
   <meta property="og:title" content="OpenVR — Play in VR">
   <title>OpenVR — Play in VR</title>
-  <link rel="icon" href="/assets/icon.svg">
+  <link rel="icon" href="/assets/icon.svg?cube">
   <link rel="preload" as="font" type="font/woff2" href="/assets/inter.woff2" crossorigin>
-  <link rel="preload" as="font" type="font/woff2" href="/assets/instrument-serif.woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/creator.css">
   <script type="module" src="/library.js"></script>
 </head>
 <body>
@@ -32,46 +32,98 @@
     <symbol id="hand" viewBox="0 0 24 24"><path d="M7 12V5a1.6 1.6 0 0 1 3.2 0v5-7a1.6 1.6 0 0 1 3.2 0v7-5.5a1.6 1.6 0 0 1 3.2 0v6.7-4a1.6 1.6 0 0 1 3.2 0V14c0 5-2.2 8-6.8 8-3.5 0-5.6-1.9-7-4l-3-4.7c-1.3-2.2 1.2-3.5 2.6-2L7 13"/></symbol>
   </svg>
   <header>
-    <a id="home" href="#featured" class="brand" aria-label="OpenVR home">
-      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="564 503 74 73" style="stroke:none"><g><path transform="matrix(1,0,0,-1,0,1080)" d="M613.2893 554.2896C610.3943 557.5256 600.5643 561.6686 590.9503 551.3896 582.4143 542.2626 589.4993 527.8876 575.5623 521.4596 561.5443 514.9946 555.0593 558.2176 590.0893 572.0276 600.9063 576.2916 618.9003 575.1966 628.5743 564.1616 640.5333 550.5206 635.7533 526.9286 621.4013 514.9226 613.9043 508.6516 607.3253 505.4016 597.1133 505.6776 589.5443 505.8816 584.7663 509.7766 584.6943 515.1986 584.6233 520.5246 587.5363 528.7896 604.2893 532.7246 614.9773 535.2356 619.9593 546.8346 613.2893 554.2896" fill="currentColor"/></g></svg>OpenVR
+    <a id="home" href="/" class="brand" aria-label="OpenVR home">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m20 2 16 9v18l-16 9-16-9V11zM4 11l16 9 16-9M20 20v18"/><path d="m12 15.5 8-4.5 8 4.5v9L20 29l-8-4.5z" stroke-width="2"/></svg>OpenVR
     </a>
     <nav aria-label="OpenVR">
-      <a class="pill glass repo" href="https://github.com/Oasis-Simulations/OpenVR" target="_blank" rel="noopener" aria-label="View open-source repo on GitHub">
+      <a class="repo" href="https://github.com/Oasis-Simulations/OpenVR" target="_blank" rel="noopener" aria-label="View open-source repo on GitHub">
         <svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none" aria-hidden="true"><path d="M12 .7a11.6 11.6 0 0 0-3.7 22.6c.58.11.8-.25.8-.56v-2.12c-3.25.7-3.93-1.38-3.93-1.38-.54-1.34-1.3-1.7-1.3-1.7-1.06-.73.08-.72.08-.72 1.18.09 1.8 1.21 1.8 1.21 1.04 1.79 2.74 1.28 3.4.98.1-.76.41-1.28.75-1.57-2.59-.3-5.32-1.3-5.32-5.77 0-1.27.46-2.32 1.2-3.13-.12-.3-.52-1.49.12-3.1 0 0 .98-.32 3.22 1.19a11.11 11.11 0 0 1 5.84 0C17.2 5.12 18.18 5.44 18.18 5.44c.64 1.61.24 2.8.12 3.1a4.58 4.58 0 0 1 1.2 3.13c0 4.49-2.73 5.47-5.33 5.77.42.36.8 1.08.8 2.17v3.13c0 .31.21.68.81.56A11.6 11.6 0 0 0 12 .7Z"/></svg>
-        <span>Open-source repo</span>
+        <span>GitHub</span>
       </a>
-      <button class="pill solid" id="port"><svg aria-hidden="true"><use href="#plus"/></svg>Port game</button>
+      <button id="port"><svg aria-hidden="true"><use href="#plus"/></svg>Port game</button>
+      <a id="signin" href="#creator" aria-haspopup="dialog">Sign in</a>
     </nav>
   </header>
-  <main id="featured" aria-label="Choose a game">
-    <div id="landscape" aria-hidden="true"></div>
-    <div id="status-card" role="status">Loading games…</div>
-    <div id="previewbar" hidden>
-      <button class="pill glass" id="return"><svg aria-hidden="true"><use href="#grid"/></svg>Back to games</button>
-      <button class="round glass" id="pause-live" aria-label="Pause scene"><svg><use href="#pause"/></svg></button>
-    </div>
-    <div id="deck" hidden>
-      <div class="carousel" aria-roledescription="carousel" role="region" aria-label="Games">
-        <div id="rail" role="group" aria-label="Game covers"></div>
-        <div class="controls">
-          <button id="motion" class="round glass" aria-label="Play preview" title="Play preview"><svg><use href="#triangle"/></svg></button>
-          <button id="details" class="round glass" aria-label="Game details" title="Game details"><svg><use href="#info"/></svg></button>
+  <main>
+    <section id="featured" aria-label="Featured game">
+      <div id="landscape" aria-hidden="true"></div>
+      <div id="deck" hidden>
+        <h1>Anything you want.<br>In VR.</h1>
+        <p>Play on your headset or in your browser. Create a new world or bring your own game to VR.</p>
+        <div class="actions">
+          <button class="pill solid" id="enter-picker"><svg aria-hidden="true"><use href="#headset"/></svg><span>Enter VR</span></button>
+          <button class="pill glass" id="start"><svg aria-hidden="true"><use href="#triangle"/></svg>Play in browser</button>
         </div>
-        <button class="round glass turn" id="previous" aria-label="Previous game"><svg><use href="#arrow"/></svg></button>
-        <button class="round glass turn" id="next" aria-label="Next game"><svg><use href="#arrow"/></svg></button>
       </div>
-      <div id="dots" role="group" aria-label="Jump to game"></div>
-      <div class="actions">
-        <button class="pill solid" id="enter-picker" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#headset"/></svg><span>Enter VR</span></button>
-        <button class="pill glass" id="start"><svg aria-hidden="true"><use href="#triangle"/></svg>Play in browser</button>
+      <div id="status-card" role="status">Loading games…</div>
+      <div id="previewbar" hidden>
+        <button class="pill glass" id="return" hidden><svg aria-hidden="true"><use href="#arrow"/></svg>Back to games</button>
+        <button id="details" aria-haspopup="dialog"><span id="selection" aria-live="polite" aria-atomic="true"></span><svg aria-hidden="true"><use href="#info"/></svg></button>
+        <button class="round glass" id="pause-live" aria-label="Pause scene"><svg aria-hidden="true"><use href="#pause"/></svg></button>
+        <button class="round glass" id="motion" aria-label="Expand scene"><svg aria-hidden="true"><use href="#expand"/></svg></button>
       </div>
-      <h1 id="selection" class="sr-only" aria-live="polite" aria-atomic="true"></h1>
-    </div>
-    <div class="tools" hidden>
-      <button class="tool" id="browse" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#grid"/></svg>All games</button>
-      <span id="hint"><svg aria-hidden="true"><use href="#hand"/></svg><span>Drag</span><span>Swipe</span> to browse</span>
-      <button class="tool" id="fullscreen" hidden><svg aria-hidden="true"><use href="#expand"/></svg><span>Fullscreen</span></button>
-    </div>
+    </section>
+    <section class="tools" hidden aria-labelledby="shelf-heading">
+      <div class="shelf-head">
+        <h2 id="shelf-heading">Games</h2>
+        <button id="browse" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#search-icon"/></svg>All games</button>
+        <button class="round glass" id="previous" aria-label="Previous game"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button class="round glass" id="next" aria-label="Next game"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      </div>
+      <div class="shelf">
+        <div id="rail" role="group" aria-label="Game covers"></div>
+        <a class="shortcut port-game" href="#port" hidden>
+          <div class="art">
+            <svg viewBox="0 0 480 270" aria-hidden="true">
+              <defs>
+                <linearGradient id="plate" x2="1" y2="1">
+                  <stop stop-color="#a7ebff"/><stop offset=".5" stop-color="#5cafff"/><stop offset="1" stop-color="#2266ff"/>
+                </linearGradient>
+                <pattern id="wire-grid" width="80" height="40" patternUnits="userSpaceOnUse">
+                  <path d="M0 20 40 0 80 20 40 40Z" stroke="#a0d4ff" stroke-width="1"/>
+                </pattern>
+              </defs>
+              <path d="M0 0H480V270H0Z" opacity=".25" stroke="none" fill="url(#wire-grid)"/>
+              <g stroke="#9be3ff" stroke-linejoin="round" stroke-width="2.5">
+                <path d="M116 180 240 118 364 180 240 242Z" fill="#75baff" opacity=".38"/>
+                <path d="M116 139 240 77 364 139 240 201Z" fill="#3477ff"/>
+                <path d="M116 98 240 36 364 98 240 160Z" fill="url(#plate)"/>
+                <path d="M116 98V180M364 98V180M240 160V242" stroke-dasharray="3 7"/>
+                <path d="M240 116V42M211 70 240 41 269 70" stroke="white" stroke-width="9"/>
+              </g>
+            </svg>
+          </div>
+          <strong>Port a game</strong>
+          <small>Convert an HTML file or ZIP</small>
+        </a>
+        <a class="shortcut build-game" href="#agent" hidden>
+          <div class="art">
+            <svg viewBox="0 0 480 270" aria-hidden="true">
+              <defs>
+                <pattern id="dots" width="21" height="21" patternUnits="userSpaceOnUse">
+                  <circle cx="10" cy="10" r="1.5" stroke="none" fill="#d7b7ff"/>
+                </pattern>
+                <linearGradient id="terminal" x2="1" y2="1">
+                  <stop stop-color="#964fff"/><stop offset="1" stop-color="#4d29bd"/>
+                </linearGradient>
+              </defs>
+              <path d="M0 0H480V270H0Z" opacity=".32" stroke="none" fill="url(#dots)"/>
+              <g stroke="#d7bbff" stroke-width="2.5">
+                <rect x="140" y="42" width="224" height="156" rx="18" transform="rotate(8 252 120)" fill="#8647ff"/>
+                <g transform="rotate(-6 226 145)">
+                  <rect x="114" y="65" width="224" height="156" rx="18" fill="url(#terminal)"/>
+                  <path d="M114 101H338"/>
+                  <path d="M136 83h.1m13 0h.1m13 0h.1" stroke-width="6"/>
+                  <path d="m195 139-25 23 25 22m61-45 25 23-25 22m-22-54-18 63" stroke="white" stroke-width="8"/>
+                </g>
+              </g>
+            </svg>
+          </div>
+          <strong>Build with an agent</strong>
+          <small>Start with an idea and your favorite AI</small>
+        </a>
+      </div>
+    </section>
   </main>
   <dialog id="creator" class="glass" aria-labelledby="creator-heading">
     <button class="round glass dismiss" aria-label="Close dashboard"><svg><use href="#cross"/></svg></button>

@@ -28,11 +28,11 @@ try {
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict'
     import { readFile } from 'node:fs/promises'
-    import { mount, attachOpenVR } from '@oasis-simulations/openvr'
-    import { convertGame } from '@oasis-simulations/openvr/convert'
-    import { packHTML } from '@oasis-simulations/openvr/single'
+    import { mount, attachOpenVR } from '@openvr-dev/sdk'
+    import { convertGame } from '@openvr-dev/sdk/convert'
+    import { packHTML } from '@openvr-dev/sdk/single'
     assert([mount, attachOpenVR, packHTML].every(f => typeof f === 'function'))
-    const adapter = await readFile(new URL(import.meta.resolve('@oasis-simulations/openvr/openvr-adapter.js')))
+    const adapter = await readFile(new URL(import.meta.resolve('@openvr-dev/sdk/openvr-adapter.js')))
     const { report } = await convertGame(await readFile(process.argv[1]), { adapter })
     assert.equal(report.title, 'OpenVR Starter')
   `, starter], { cwd: app, stdio: 'inherit' })

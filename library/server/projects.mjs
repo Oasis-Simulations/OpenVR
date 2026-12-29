@@ -1,4 +1,9 @@
 import { newId, playHost, validId, saveBuild, removeBuild } from './releases.mjs'
+import { limits, suggestions } from '../../cli/review.mjs'
+import { publicHandle } from './auth.mjs'
+import { advance, begin, checkSpace, conflict, inProgress, receive, recordLegacy, reject, resubmit, scanFiles, updateInfo } from './deployments.mjs'
+import { achievements, activeJams, mediaURLs, saveMedia, statsKey } from './presentation.mjs'
+export { ProjectError } from './deployments.mjs'
 import { inspectZip, zipLimits } from './zip.mjs'
 
 // One authoritative object per project. Every change, including an ACL
@@ -13,12 +18,6 @@ export const member = (project, user) => validAccount(user) && (project.owner ==
 export const available = (project, version) => project.active === version &&
   ['public', 'unlisted'].includes(project.visibility)
 export const versionURL = id => 'https://' + id + '.' + playHost + '/'
-
-export class ProjectError extends Error {
-  constructor(status, message) { super(message); this.status = status }
-}
-function reject(status, message) { throw new ProjectError(status, message) }
-const conflict = () => reject(409, 'This project has changed. Refresh your projects and try again.')
 
 export async function projectRecord(store, id) {
   if (!slug(id)) return null
@@ -36,16 +35,32 @@ function titleText(value, size, label) {
 }
 function details(input) {
   return {
+    controls: '', players: '',
+    ...suggestions({ controls: input.controls, players: input.players }),
     title: titleText(input.title, 80, 'a title'),
-    genre: titleText(input.genre || 'WebXR', 32, 'a genre'),
+    genre: titleText(input.genre || 'Game', 32, 'a genre'),
     description: input.description ? titleText(input.description, 400, 'a description') : '',
   }
 }
 
-function view(project) {
+function editDetails(project, patch) {
+  const next = { ...project, ...suggestions(patch) }
+  for (const key of ['description', 'controls', 'players', 'genre']) {
+    if (patch?.[key] === '') next[key] = ''
+  }
+  return details(next)
+}
+
+export function view(project) {
   const { id, title, genre, description, publisher, owner, members, visibility, revision, active, versions, external } = project
   return {
     id, title, genre, description, publisher, owner, members, visibility, revision, active, external: !!external,
+    controls: project.controls || '', players: project.players || '', media: mediaURLs(project),
+    achievements: project.achievements || [], related: project.related || [], jam: project.jam ?? null,
+    deployments: (project.deployments || []).map(deployment => {
+      const live = available(project, deployment.releaseId)
+      return { ...deployment, ...(live ? { publishedUrl: versionURL(deployment.releaseId), stage: 'published' } : {}) }
+    }),
     versions: versions.map(version => ({ ...version, url: external?.url ?? versionURL(version.id) })),
     url: active ? external?.url ?? versionURL(active) : null,
   }
@@ -82,28 +97,83 @@ export function myProjects(store, id) {
   return lookupAll(store, account(id), project => member(project, id) && view(project))
 }
 
-export async function catalog(store, community = false, cursor) {
-  const select = project => {
-    const { id, title, genre, description, publisher, visibility, active, external } = project
-    if (visibility !== 'public' || !active || !project.versions.some(version => version.id === active)) return
-    if (!community && project.featured !== active) return
-    const links = external || { url: versionURL(active) }
-    return { id, title, genre, description, publisher, ...links }
+function publicItem(project) {
+  const { id, title, genre, description, publisher, visibility, active, external } = project
+  if (visibility !== 'public' || !active || !project.versions.some(version => version.id === active)) return
+  const current = project.versions.find(v => v.id === active)
+  const links = external || { url: versionURL(active), webxr: current.webxr ?? true, ...mediaURLs(project) }
+  const extra = {}
+  for (const key of ['controls', 'players', 'jam', 'achievements']) if (project[key]?.length) extra[key] = project[key]
+  return { id, title, genre, description, publisher, ...extra, ...links }
+}
+async function display(store, records) {
+  const handles = new Map(), related = new Map()
+  return Promise.all(records.map(async p => {
+    const item = publicItem(p)
+    if (!p.external && p.owner) {
+      if (!handles.has(p.owner)) handles.set(p.owner, publicHandle(store, p.owner))
+      const handle = await handles.get(p.owner)
+      if (handle) item.publisher = handle
+    }
+    if (p.related?.length) {
+      const references = await Promise.all(p.related.map(id => {
+        if (!related.has(id)) related.set(id, projectRecord(store, id))
+        return related.get(id)
+      }))
+      item.related = references.filter(row => row && publicItem(row.data)).map(row => row.data.id)
+    }
+    return item
+  }))
+}
+export async function publicGames(store, owner) {
+  if (!validAccount(owner)) return []
+  const records = await lookupAll(store, account(owner), p => p.owner === owner && publicItem(p) && p)
+  return display(store, records)
+}
+export async function catalog(store, scope = 'all', cursor) {
+  const picks = scope === 'public' || cursor ? [] :
+    await lookupAll(store, featured, p => p.featured === p.active && publicItem(p) && p)
+  if (scope === 'featured') return { games: await display(store, picks) }
+  const page = await lookupPage(store, directory, p => (scope === 'public' || p.featured !== p.active) && publicItem(p) && p, cursor)
+  return { games: await display(store, [...picks, ...page.results]), cursor: page.cursor }
+}
+
+// Listing an account's pointers alone is not a quota lock. A short
+// reservation guards the gap between project allocation and Blob listing,
+// with a single ETag check for simultaneous creates. Old reservations are
+// reconciled against authoritative records, including deletion tombstones.
+async function reserveSlot(store, owner, id) {
+  const key = 'projects/v1/quotas/' + owner + '.json'
+  const revision = await store.record(key)
+  const known = new Set((await myProjects(store, owner)).filter(p => p.owner === owner).map(p => p.id))
+  const reserved = revision?.data.reserved || []
+  const missing = reserved.filter(r => !known.has(r.id))
+  const records = await Promise.all(missing.map(r => store.record(path(r.id))))
+  const now = Date.now()
+  for (const [i, row] of records.entries()) {
+    if (row ? !row.data.removed && row.data.owner === owner : missing[i].until > now) known.add(missing[i].id)
   }
-  if (!community) return { games: await lookupAll(store, featured, select) }
-  const page = await lookupPage(store, directory, select, cursor)
-  return { games: page.results, cursor: page.cursor }
+  if (known.size >= limits.projects) {
+    reject(409, 'Remove a project before adding another. You can own 12 projects.', 'project_limit')
+  }
+  const slots = [...known].map(value => ({ id: value, until: reserved.find(r => r.id === value)?.until || 0 }))
+  slots.push({ id, until: now + 10 * 60_000 })
+  try {
+    if (!await store.save(key, { reserved: slots }, revision?.etag)) conflict()
+  } catch (error) {
+    // A concurrent first writer may already own the initially empty object.
+    if (!revision && await store.record(key)) conflict()
+    throw error
+  }
 }
 
 export async function createProject(store, user, input) {
   if (!validAccount(user.id)) reject(401, 'Sign in to manage projects.')
   const project = {
-    ...details(input), id: newId(), owner: user.id, publisher: titleText(user.name, 80, 'a publisher'),
+    ...details(input), id: newId(), owner: user.id, publisher: titleText(user.handle || user.name, 80, 'a publisher'),
     members: [], revision: 1, visibility: 'private', active: null, versions: [],
   }
-  if ((await myProjects(store, user.id)).filter(row => row.owner === user.id).length >= 12) {
-    reject(409, 'Remove a project before adding another. You can own 12 projects.')
-  }
+  await reserveSlot(store, user.id, project.id)
   await store.point(account(user.id) + project.id)
   if (!await store.save(path(project.id), project)) conflict()
   return view(project)
@@ -112,7 +182,7 @@ export async function createProject(store, user, input) {
 export async function authorizedRecord(store, user, input) {
   const record = await projectRecord(store, input.project)
   if (!record || !member(record.data, user.id)) reject(404, 'Project not found.')
-  if (record.data.revision !== input.revision) conflict()
+  if (!['begin','part','advance','read'].includes(input.action) && record.data.revision !== input.revision) conflict()
   return record
 }
 
@@ -144,33 +214,124 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
   const own = project.owner === user.id
   const { id, members, versions } = project
   const retire = []
-  let created
+  let created, image
+  const prune = []
+  if (user.scope === 'deploy' && !['begin','part','advance','upload','submit','discard'].includes(action)) {
+    reject(403, 'This authorization only allows deployments.', 'deploy_only', 'Use the dashboard to approve changes or authorize a full-access terminal.')
+  }
   if (['grant', 'revoke', 'delete', 'remove'].includes(action) && !own) reject(403, 'Only the owner can do that.')
   if (project.external && !['delete', 'grant', 'revoke'].includes(action)) {
     reject(403, 'Manage this separate deployment on its own host.')
   }
 
   switch (action) {
-    case 'upload': {
-      if (!bytes) reject(400, 'Choose a ZIP file.')
-      if (versions.length >= 12) reject(409, 'Remove an older version before uploading another. The limit is 12.')
-      const files = staticFiles(bytes)
-      const total = versions.reduce((n, v) => n + v.bytes, 0) + Object.values(files).reduce((n, data) => n + data.length, 0)
-      if (total > 96 * 1024 * 1024) reject(413, 'Your builds exceed 96 MB. Remove an older version.')
-      created = await saveBuild(store, files, id)
-      versions.unshift({ id: created.id, bytes: created.size, createdAt: new Date(now()).toISOString() })
+    case 'begin':
+      created = await begin(store, project, user, input, now)
+      if (!created) return view(project)
+      break
+    case 'part':
+      if (!await receive(store, project, user, input, bytes)) return view(project)
+      break
+    case 'advance':
+      if (!await advance(store, project, user, input)) return view(project)
+      break
+    case 'discard': {
+      const item = inProgress(project, user, input)
+      if (project.upload?.deployment !== item.id || item.review !== 'pending' ||
+          (user.scope === 'deploy' && project.upload.author !== user.id)) reject(409, 'Only an incomplete upload can be discarded.')
+      retire.push(item.releaseId)
+      project.versions = versions.filter(v => v.id !== item.releaseId)
+      project.deployments = project.deployments.filter(d => d.id !== item.id)
+      delete project.upload
       break
     }
+    case 'submit': await resubmit(store, project, version); break
+    case 'upload': {
+      if (!bytes) reject(400, 'Choose a ZIP file.')
+      if (project.upload) reject(409, 'Complete the current upload before sending another build.')
+      const files = staticFiles(bytes)
+      const report = scanFiles(files)
+      if (!report.valid) reject(422, report.findings[0].message, 'failed_review', report.findings[0].fix)
+      checkSpace(project, Object.values(files).reduce((n, data) => n + data.length, 0))
+      created = await saveBuild(store, files, id)
+      recordLegacy(project, created, report, now)
+      break
+    }
+    case 'details': {
+      const metadata = editDetails(project, input.details)
+      Object.assign(project, metadata)
+      break
+    }
+    case 'notes': {
+      const release = versions.find(v => v.id === version)
+      if (!release) reject(404, 'Build not found.')
+      release.update = updateInfo(input.update, release.update)
+      const deployment = project.deployments?.find(d => d.releaseId === version)
+      if (deployment) deployment.update = release.update
+      break
+    }
+    case 'media': {
+      const previous = project.images?.[input.kind]?.path
+      image = await saveMedia(store, project, input)
+      if (previous) prune.push(previous)
+      break
+    }
+    case 'achievements': project.achievements = achievements(input.achievements); break
+    case 'related': {
+      const ids = input.related
+      if (!Array.isArray(ids) || ids.length > 8 || new Set(ids).size !== ids.length || ids.includes(id)) {
+        reject(400, 'Provide up to eight distinct related games.')
+      }
+      for (const value of ids) {
+        const row = await projectRecord(store, value)
+        if (!row || !publicItem(row.data)) reject(400, 'Choose published public games for related titles.')
+      }
+      project.related = ids
+      break
+    }
+    case 'unpublish': {
+      if (!project.active || project.visibility === 'private') reject(409, 'This game is already private.')
+      project.restore = { version: project.active, visibility: project.visibility }
+      project.visibility = 'private'
+      break
+    }
+    case 'restore':
+    case 'listing':
+    case 'rollback':
     case 'publish': {
-      if (!versions.some(v => v.id === version)) reject(404, 'Build not found.')
-      if (!['public', 'unlisted', 'private'].includes(visibility)) reject(400, 'Choose a visibility.')
-      if (visibility === 'public' && project.visibility !== 'public') await store.point(directory + id)
-      project.visibility = visibility
-      project.active = version
+      if (action === 'restore' && !project.restore) reject(409, 'There is no unpublished listing to restore.')
+      const selected = action === 'restore' ? project.restore.version : action === 'listing' ? project.active : version
+      const release = versions.find(v => v.id === selected)
+      if (!release) reject(404, 'Build not found.')
+      // No managed build with a failed or pending review may become public.
+      // Pre-review V2 releases already went through the older ZIP checks.
+      if (release.review && release.review !== 'passed') {
+        reject(409, 'This release has not passed review.', 'needs_review', 'Complete review or fix findings and upload another release.')
+      }
+      const target = action === 'restore' ? project.restore.visibility :
+        action === 'rollback' && !visibility ? project.visibility : visibility
+      if (!['public', 'unlisted', 'private'].includes(target)) reject(400, 'Choose a visibility.')
+      if (action === 'publish' && input.details) {
+        Object.assign(project, editDetails(project, input.details))
+      }
+      if (action === 'publish' && input.jam !== undefined) {
+        if (input.jam && (target !== 'public' || !activeJams(now).some(j => j.id === input.jam))) {
+          reject(400, 'Select an open event and public visibility, or publish without an event.')
+        }
+        project.jam = input.jam || null
+      }
+      if (target === 'public' && project.visibility !== 'public') await store.point(directory + id)
+      project.visibility = target
+      project.active = selected
+      delete project.restore
       break
     }
     case 'remove': {
       if (!versions.some(v => v.id === version)) reject(404, 'Build not found.')
+      const item = project.deployments?.find(d => d.releaseId === version)
+      if (item && project.upload?.deployment === item.id) delete project.upload
+      if (project.restore?.version === version) delete project.restore
+      project.deployments = (project.deployments || []).filter(d => d.releaseId !== version)
       project.versions = versions.filter(v => v.id !== version)
       if (version === project.active) {
         project.visibility = 'private'
@@ -194,19 +355,26 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
       break
     }
     case 'delete':
-      if (!project.external) retire.push(...versions.map(v => v.id))
+      if (!project.external) {
+        retire.push(...new Set([...versions.map(v => v.id), ...(project.deployments || []).map(d => d.releaseId)]))
+        prune.push(...Object.values(project.images || {}).map(i => i.path), statsKey(id))
+      }
       break
     default: reject(400, 'Unknown project action.')
   }
 
-  project.revision++
+  // The ACL and metadata revision stays stable during a streaming upload.
+  // Every single state transition still compares the authoritative ETag.
+  if (!['part', 'advance'].includes(action)) project.revision++
   const removing = action === 'delete'
   const next = removing ? { id, removed: true, revision: project.revision } : project
   if (!await store.save(path(id), next, record.etag)) {
     if (created) await cleanup(store, [created.id])
+    if (image) await store.remove(image).catch(() => {})
     conflict()
   }
   await cleanup(store, retire)
+  await Promise.allSettled(prune.map(key => store.remove(key)))
   if (removing) {
     await Promise.allSettled([account(project.owner), ...members.map(account), featured, directory].map(prefix => store.remove(prefix + id)))
   }

@@ -9,7 +9,7 @@ Use it with games you own or are authorized to modify.
 const vr = OpenVRAdapter.attachOpenVR({ renderer, scene, camera })
 ```
 
-As a module, import it from the package: `import { attachOpenVR } from '@oasis-simulations/openvr'`. For a script tag, bundle `src/adapter.ts` with esbuild as an IIFE with the global name `OpenVRAdapter`. That file is about 31 KB minified. It contains no Three.js, because it takes the classes it needs from the game's own copy.
+As a module, import it from the package: `import { attachOpenVR } from '@openvr-dev/sdk'`. For a script tag, bundle `src/adapter.ts` with esbuild as an IIFE with the global name `OpenVRAdapter`. That file is about 31 KB minified. It contains no Three.js, because it takes the classes it needs from the game's own copy.
 
 ## Options
 

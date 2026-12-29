@@ -1,5 +1,5 @@
 {
-  "name": "@oasis-simulations/openvr",
+  "name": "@openvr-dev/sdk",
   "version": "0.1.1",
   "private": true,
   "type": "module",
@@ -41,7 +41,7 @@
     "build:ports": "node scripts/build-ports.mjs",
     "convert": "node scripts/convert-ports.mjs",
     "test:library": "npm run build:library && node test/library.mjs && node test/picker-xr.mjs && node test/creator.mjs",
-    "test:porter": "node test/importer-browser.mjs && node test/adapter-browser.mjs && node test/port-worker.mjs && node test/port-ui.mjs && node test/publish-browser.mjs && node test/project-preview.mjs && npm run test:agents",
+    "test:porter": "node test/importer-browser.mjs && node test/adapter-browser.mjs && node test/port-worker.mjs && node test/port-ui.mjs && node test/publish-browser.mjs && node test/upload-ui.mjs && node test/project-preview.mjs && npm run test:agents",
     "test:agents": "node test/agent-ui.mjs && node test/single-browser.mjs",
     "build:local": "node scripts/build-library.mjs --local",
     "dev": "npm run build:local && node scripts/dev.mjs",
@@ -55,6 +55,7 @@
     "@modelcontextprotocol/sdk": "1.32.3",
     "@types/webxr": "^0.5.22",
     "@vercel/functions": "4.0.8",
+    "@zip.js/zip.js": "2.31.0",
     "esbuild": "^0.28.2",
     "iwer": "2.10.0",
     "mime": "^4.1.0",

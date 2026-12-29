@@ -4,8 +4,6 @@
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
-    "@simplewebauthn/browser": "14.2.0",
-    "@simplewebauthn/server": "14.2.1",
     "@vercel/blob": "3.0.1",
     "@vercel/functions": "4.0.8",
     "zod": "4.6.7"

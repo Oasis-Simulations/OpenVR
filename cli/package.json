@@ -1,0 +1,14 @@
+{
+  "name": "openvr-dev",
+  "version": "1.0.0",
+  "description": "Build, preview and publish browser games on OpenVR",
+  "homepage": "https://openvr.dev",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "openvr": "./openvr.mjs" },
+  "engines": { "node": ">=22.13" },
+  "files": ["*.mjs", "AGENTS.md", "SKILL.md", "README.md", "LICENSE"],
+  "dependencies": {
+    "@zip.js/zip.js": "2.31.0"
+  }
+}

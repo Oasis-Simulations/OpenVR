@@ -1,0 +1,73 @@
+#workspace .up-screen {position:relative;container-type:inline-size}
+#workspace :is(.up-mode,.up-tabs,.up-choices,.up-summary,.up-command) {display:flex;align-items:center;gap:12px}
+#workspace .up-mode {justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+#workspace .up-tabs {gap:26px}
+#workspace .up-tabs button {
+  min-height:54px;padding:0 2px;color:var(--muted);font-size:16px;border:0;border-radius:0;background:none;
+  border-bottom:3px solid transparent;margin-bottom:-1px
+}
+#workspace .up-tabs button:hover {color:white}
+#workspace .up-tabs button[aria-pressed=true] {color:white;border-color:var(--accent)}
+#workspace .up-choices {background:#0e0f13;padding:4px;gap:3px;border-radius:11px}
+#workspace .up-choices button {min-height:32px;padding:6px 13px;color:var(--muted);border:0;background:none;border-radius:8px}
+#workspace .up-choices button:is(:hover,[aria-pressed=true]) {background:#2d3039;color:white}
+#workspace .up-choices span {color:#a6bcff;font-size:12px;font-weight:540}
+#workspace .up-summary {font-size:13px;gap:5px 12px;margin:14px 0 24px;flex-wrap:wrap}
+#workspace .up-summary p {margin:0}
+#workspace .up-body {display:grid;grid-template-columns:minmax(0,1.85fr) minmax(225px,1fr);gap:26px;align-items:start}
+#workspace .up-body.up-one {display:block}
+#workspace .up-column {min-width:0}
+#workspace .up-column>p {font-size:14px;margin-bottom:8px}
+#workspace .up-column>h3 {font-size:20px}
+#workspace .up-prompt {margin:10px 0 12px;padding:18px;background:var(--surface);border-radius:14px}
+#workspace .up-prompt p {font-size:14px;color:#e7eaf3;line-height:1.55;margin-bottom:16px}
+#workspace .up-side {position:sticky;top:22px;font-size:14px}
+#workspace .up-wait {padding:19px 20px;margin-bottom:14px;border-radius:14px;border:1px solid var(--line)}
+#workspace .up-wait p:last-of-type {margin-bottom:0}
+#workspace .up-wait a {display:inline-block;margin:12px 0 0}
+#workspace .up-wait .up-listening {color:#bccdff;font-weight:560;display:flex;gap:10px;align-items:center}
+#workspace .up-listening::before {content:'';background:#6a8dff;border-radius:50%;width:7px;height:7px;box-shadow:0 0 0 4px #3964ff24;flex:none}
+#workspace .up-column .up-manual {margin-top:30px}
+#workspace .up-commands {margin-top:20px}
+#workspace .up-command {justify-content:space-between;gap:18px;border-top:1px solid var(--line);padding:14px 0}
+#workspace .up-command .up-copy {font-size:13px;min-height:36px;padding:7px 12px;flex:none}
+#workspace .up-command code {font-size:14px}
+#workspace .up-command p {font-size:13px;margin:4px 0 0}
+#workspace .up-zone {padding:38px 20px 28px;text-align:center;border-radius:16px;border:1.5px dashed #7684ab;margin-bottom:18px;background:#3964ff09}
+#workspace .up-zone h3 {font-size:22px}
+#workspace .up-zone p {max-width:43ch;margin:0 auto;font-size:14px}
+#workspace .up-zone .actions {justify-content:center;margin:20px 0 0}
+#workspace .up-column .up-helper {border-top:1px solid var(--line);margin-top:22px;padding-top:16px}
+#workspace .up-helper summary {color:#e2e8ff;font-weight:580}
+#workspace .up-fields {display:grid;grid-template-columns:1fr 2.5fr;gap:14px}
+#workspace .up-fields+label {margin-top:0}
+#workspace .up-details .up-consent {display:flex;align-items:center;cursor:pointer;line-height:1.5}
+#workspace .up-details .up-consent input {flex:none}
+#workspace .up-activity {margin:20px 0}
+#workspace .up-activity progress {width:100%;accent-color:var(--accent);height:9px}
+#workspace .up-over::after {
+  content:'Drop your game folder or ZIP';position:absolute;inset:0;z-index:2;display:grid;text-align:center;
+  align-items:start;padding:68px 20px 0;pointer-events:none;font-size:22px;font-weight:640;
+  border:2px dashed #a4b8ff;border-radius:17px;background:#171f38ed
+}
+@container (max-width: 640px) {
+  #workspace .up-body {display:flex;flex-direction:column;gap:20px}
+  #workspace :is(.up-side,.up-column) {width:100%}
+  #workspace .up-side {order:-1;position:static}
+  #workspace .up-side>p {margin-bottom:0}
+  #workspace .up-wait {padding:16px;margin-bottom:9px}
+  #workspace .up-wait h3 {font-size:16px}
+  #workspace .up-wait p {margin-bottom:4px}
+}
+@container (max-width: 450px) {
+  #workspace .up-mode {gap:8px;padding-bottom:12px}
+  #workspace .up-tabs {width:100%}
+  #workspace .up-tabs button {min-height:40px}
+  #workspace .up-choices {width:100%}
+  #workspace .up-choices button {flex:auto}
+  #workspace .up-zone {padding:25px 15px}
+  #workspace .up-zone button {width:100%}
+  #workspace .up-fields {display:block}
+  #workspace .up-prompt {padding:15px}
+  #workspace .up-summary {margin:12px 0 20px}
+}

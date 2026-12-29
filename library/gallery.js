@@ -4,7 +4,6 @@ import * as T from 'three'
 
 const radius = 2.96
 const white = '#f7fbff'
-const ink = '#09192d'
 const font = (weight, size) => weight + ' ' + size + 'px Inter, sans-serif'
 
 function surface(w, h, paint, image, signal) {
@@ -52,7 +51,7 @@ function coverImage(game, image, signal) {
     ctx.fillStyle = white
     ctx.font = font(550, 33)
     ctx.fillText(game.genre, 58, h - 167)
-    ctx.font = '80px Instrument, Georgia, serif'
+    ctx.font = font(750, 77)
     ctx.fillText(game.title, 54, h - 66, w - 108)
   }, image, signal)
 }
@@ -62,24 +61,23 @@ function controlImage(text, primary, width) {
   return surface(Math.round(width * 480), h, (ctx, w) => {
     ctx.beginPath()
     ctx.roundRect(3, 3, w - 6, h - 6, 64)
-    ctx.fillStyle = primary ? white : '#0b1b39e6'
+    ctx.fillStyle = primary ? '#2f59ff' : '#0b1b39e6'
     ctx.fill()
     ctx.lineWidth = 3
     ctx.strokeStyle = '#e7f7ff99'
     ctx.stroke()
-    const color = primary ? ink : white
     if (text === 'next' || text === 'previous') {
       const dir = text === 'next' ? 1 : -1
       ctx.beginPath()
       ctx.moveTo(w / 2 - 8 * dir, 43)
       ctx.lineTo(w / 2 + 13 * dir, 64)
       ctx.lineTo(w / 2 - 8 * dir, 85)
-      ctx.strokeStyle = color
+      ctx.strokeStyle = white
       ctx.lineCap = ctx.lineJoin = 'round'
       ctx.lineWidth = 8
       ctx.stroke()
     } else {
-      ctx.fillStyle = color
+      ctx.fillStyle = white
       ctx.font = font(630, 43)
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -137,15 +135,16 @@ export function createGallery(games, selected) {
   const { sky, base } = environment(scene, skyImage, imagesPending.signal)
   scene.add(ring)
   ring.add(toolbar)
-  const step = Math.PI * 2 / games.length
+  // Keep covers readable and GPU memory bounded even for a large catalog.
+  // As the player turns the ring, reuse the farthest poster for the next game.
+  const count = Math.min(8, games.length), step = Math.PI * 2 / count
+  let anchor = selected % count
   const targets = []
-  const posters = games.map((game, index) => {
+  const posters = Array.from({ length: count }, (_, index) => {
     const holder = new T.Group()
     holder.rotation.y = -index * step
-    const mesh = panel(2.19, 2.19 * 9 / 16,
-      coverImage(game, images[index], imagesPending.signal))
+    const mesh = panel(2.19, 2.19 * 9 / 16, null)
     mesh.position.set(0, .09, -radius)
-    mesh.userData.action = index
     holder.add(mesh)
     ring.add(holder)
     targets.push(mesh)
@@ -186,12 +185,27 @@ export function createGallery(games, selected) {
   }
 
   function choose(index, rotate = 0) {
+    const focused = posters.findIndex(p => p.userData.action === index)
+    if (focused >= 0) anchor = focused
     selected = index
     ring.rotation.y += rotate * step
-    toolbar.rotation.y = -selected * step
+    toolbar.rotation.y = -anchor * step
     actions.previous.visible = actions.next.visible = games.length > 1
-    message('Choose Play in VR, then confirm in the game.')
-    for (const [i, poster] of posters.entries()) {
+    const webxr = games[selected].webxr !== false
+    actions.play.visible = webxr
+    actions.browser.position.x = webxr ? .44 : 0
+    message(webxr ? 'Choose Play in VR, then confirm in the game.' : 'This game plays in your browser.')
+    for (const [slot, poster] of posters.entries()) {
+      const half = Math.floor(count / 2)
+      const offset = (slot - anchor + half + count) % count - half
+      const i = (selected + offset + games.length) % games.length
+      if (poster.userData.action !== i) {
+        poster.userData.action = i
+        poster.material.map?.dispose()
+        images[i].loading = 'eager'
+        poster.material.map = coverImage(games[i], images[i], imagesPending.signal)
+        poster.material.needsUpdate = true
+      }
       poster.userData.size = selected === i ? 1 : .78
       poster.material.color.setScalar(selected === i ? 1 : .72)
     }
@@ -200,7 +214,7 @@ export function createGallery(games, selected) {
   function center(pose) {
     const { position: p, orientation: q } = pose.transform
     const facing = new T.Vector3(0, 0, -1).applyQuaternion(q)
-    ring.rotation.y = Math.atan2(-facing.x, -facing.z) + selected * step
+    ring.rotation.y = Math.atan2(-facing.x, -facing.z) + anchor * step
     ring.position.set(p.x, Math.max(1.35, p.y), p.z)
     base.position.set(p.x, .015, p.z)
   }

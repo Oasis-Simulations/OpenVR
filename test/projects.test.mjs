@@ -144,9 +144,10 @@ test('publish, update, roll back, withdraw and remove without leaving old versio
   assert.equal((await get(one)).status, 200)
   assert.deepEqual(await games('?scope=public'), [])
   const pub = await select(unlisted, one, 'public')
-  assert.deepEqual(await games(), [])
+  assert.deepEqual(await games('?scope=featured'), [])
+  assert.deepEqual(await games(), await games('?scope=public'))
   assert.deepEqual(await games('?scope=public'), [{
-    id: p.id, title: p.title, genre: p.genre, description: p.description, publisher: p.publisher, url: one.url,
+    id: p.id, title: p.title, genre: p.genre, description: p.description, publisher: p.publisher, url: one.url, webxr: false,
   }])
   await curate(store, { id: p.id, version: one.id })
   assert.equal((await games())[0].url, one.url)
@@ -155,7 +156,8 @@ test('publish, update, roll back, withdraw and remove without leaving old versio
   assert.equal((await get(two)).status, 404)
   assert.equal((await get(one, 'app.js')).status, 200)
   const changed = await select(uploaded, two, 'public')
-  assert.deepEqual(await games(), [], 'one approval covers only the reviewed version')
+  assert.deepEqual(await games('?scope=featured'), [], 'one approval covers only the reviewed version')
+  assert.equal((await games())[0].url, two.url)
   assert.equal((await get(one, 'app.js')).status, 404)
   assert.equal((await get(two)).status, 200)
   const rollback = await select(changed, one, 'private')
@@ -240,5 +242,6 @@ test('a large community directory paginates without exposing a private entry or 
   assert(first.cursor)
   const second = await games('?scope=public&cursor=' + encodeURIComponent(first.cursor))
   assert.deepEqual([...first.games, ...second].map(g => g.url), expected)
-  assert.deepEqual(await games(), [])
+  assert.deepEqual(await games(), first.games)
+  assert.deepEqual(await games('?scope=featured'), [])
 })

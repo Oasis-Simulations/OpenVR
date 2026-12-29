@@ -13,6 +13,18 @@
     {
       "src": "/mcp/?",
       "dest": "/api/mcp"
+    },
+    {
+      "src": "/@[A-Za-z0-9_-]+/?",
+      "dest": "/index.html"
+    },
+    {
+      "src": "/terms/?",
+      "dest": "/terms.html"
+    },
+    {
+      "src": "/privacy/?",
+      "dest": "/privacy.html"
     }
   ],
   "functions": {
@@ -31,13 +43,13 @@
       "includeFiles": "public/openvr-adapter.js"
     },
     "api/play.mjs": {
-      "maxDuration": 120
+      "maxDuration": 300
     },
     "api/accounts.mjs": {
       "maxDuration": 60
     },
     "api/projects.mjs": {
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/catalog.mjs": {
       "maxDuration": 60

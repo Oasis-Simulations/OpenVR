@@ -32,7 +32,7 @@ In other clients that accept a remote server, add the same address and choose no
 
 A game that cannot be converted returns a tool error with a message the agent can act on. The prompts `openvr_build` and `openvr_port` return the same instructions as `openvr_starter`.
 
-Preparing a game converts it on the server but never runs it. The server does not fetch URLs, call an AI model or publish anything. The person reviewing the draft decides whether to download the ZIP, publish an unlisted link or [add it to a project](publishers.md). Only the dashboard needs a passkey. Never send account or deletion credentials to the agent.
+Preparing a game converts it on the server but never runs it. The server does not fetch URLs, call an AI model or publish anything. The person reviewing the draft decides whether to download the ZIP, publish an unlisted link or [add it to a project](publishers.md). Only the dashboard needs a creator account. Never send account or deletion credentials to the agent.
 
 ## Reviewing a draft
 

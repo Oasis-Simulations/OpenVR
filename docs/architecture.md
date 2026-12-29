@@ -4,11 +4,11 @@ OpenVR keeps the reusable [viewer and adapter](../src/), [converter](../porter/)
 
 ## One catalog for browser and VR
 
-The launcher reads the featured games from `GET /api/catalog`. [The browser picker](../library/picker.js), search and [WebXR gallery](../library/gallery.js) share the result and selection. The separate `GET /api/catalog?scope=public` directory lists public projects. Listing or changing a reviewed release updates data in the private store. The next page load sees the updated feed without a Git commit or site deployment.
+The launcher reads featured titles followed by public releases from `GET /api/catalog`. [The browser picker](../library/picker.js), search and [WebXR gallery](../library/gallery.js) share the result and selection. The separate `GET /api/catalog?scope=public` directory lists public projects. Listing or changing a reviewed release updates data in the private store. The next page load sees the updated feed without a Git commit or site deployment.
 
 A listing supplies a destination, metadata and optional cover and preview URLs. The live scene comes from an approved cross-origin frame. Selecting **Play in browser** opens the game’s own origin. In the headset, **Play in VR** closes the picker session first. Players confirm entry again on the game host.
 
-Oasis publishes **Hands-On Practice** independently and links it through the same catalog. A private project with its own backend can follow that pattern. Everything a browser downloads remains inspectable. Keep proprietary rules, secrets and unreleased assets on the publisher’s server.
+**Hands-On Practice** runs on a separate deployment linked through the same catalog. A private project with its own backend can follow that pattern. Everything a browser downloads remains inspectable. Keep proprietary rules, secrets and unreleased assets on the publisher’s server.
 
 The local launcher reads an empty `catalog.json` by default. See [build modes](releasing.md) and [publisher operations](publishers.md).
 
@@ -52,10 +52,10 @@ HTML menus and scores need explicit headset support. Use `hud`, a custom input h
 | Local conversion | No uploaded game | The creator controls the downloaded ZIP. |
 | [MCP draft](mcp.md) | One HTML file with permission | Anyone with its review link can read it for up to 30 minutes. |
 | [One-off release](publishing.md) | Original ZIP for server-side conversion | Anyone with its unlisted link can play. A separate deletion key stays in the publishing browser. |
-| [Creator project](publishers.md) | Finished WebXR ZIP | Owner and editors can preview and publish versions. Only the owner can change membership, remove versions or delete the project. |
+| [Creator project](publishers.md) | Static web export | Owner and editors can preview and publish versions. Only the owner can change membership, remove versions or delete the project. |
 | External listing | Reviewed metadata and links | The publisher’s service handles gameplay and access. |
 
-The optional dashboard uses passkeys and a host-only session cookie. Public play and local conversion require no sign-in. Private versions require an authorized preview. Unlisted versions are accessible to anyone with the link. An owner or editor can publish a new version or roll back. The featured feed is tied to the reviewed public version.
+The optional dashboard uses Supabase for Google and email/password sign-in and a host-only session cookie. Public play and local conversion require no sign-in. Private versions require an authorized preview. Unlisted versions are accessible to anyone with the link. An owner or editor can publish a new version or roll back. The featured feed is tied to the reviewed public version.
 
 [The game host](../library/api/play.mjs) serves each uploaded version from a distinct subdomain. It checks current project access before serving a managed file, including ranges and conditional requests. A preview uses a short-lived ticket for one version and a separate host-only cookie. Game code never needs the dashboard cookie. Signed-in operations check origin and project membership on the server.
 

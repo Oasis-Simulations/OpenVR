@@ -36,6 +36,14 @@ The default hostname is `openvr.dev`. The build pins the selected host in the cl
 
 Only the public hostname belongs in the browser build. Keep production secrets out of previews and unreviewed builds. To add a game, publish or update the project and use the [catalog operator tool](publishers.md#feature-a-reviewed-release). No launcher build or repository change is needed.
 
+## Configure creator sign-in
+
+Create a dedicated Supabase Auth project. Add its HTTPS URL as `OPENVR_SUPABASE_URL` and its publishable API key as `OPENVR_SUPABASE_KEY` to the production server. No service-role key belongs in this application. Set the site URL to your library origin and allow the exact callback `https://games.example.org/api/accounts?callback=google`.
+
+Enable Google with a web client for your origin and the Supabase provider callback from that project's dashboard. Request only basic identity and email. Set your public audience and verify your branding, contact, terms and privacy links. Enable email/password signups, require at least 10 characters and turn off email confirmation for this immediate signup flow. There is no SMTP dependency or password reset by email. A password login does not prove ownership of a mailbox. OpenVR keeps Google and password workspaces separate even for matching email addresses. Share account IDs, never email addresses, to authorize a collaborator. Use the original sign-in method to return.
+
+Browser sessions last seven days. The terminal needs an independent one-time device approval, expires after 90 days and can be revoked from account settings. The device code expires after ten minutes. Keep the private Blob store together with its identity records and back up the service before changing identity providers. Review the bundled terms and privacy pages for your deployment.
+
 ## Verify a release
 
 Run the [local checks](../README.md#build-and-verify). On the target service, test the [headset and isolation checklist](architecture.md#verification) and [publisher permissions](publishers.md#verify-locally). Commands with `--production` target the official service. For a self-hosted copy, use your own host in the manual checks.

@@ -9,7 +9,10 @@ const live = process.argv.includes('--production'), local = process.argv.include
 const origin = live ? 'https://openvr.dev' : 'http://localhost:1234'
 const root = local ? 'dist/local/public' : 'dist/openvr/public'
 const destination = 'https://workshop.example/'
-const catalog = { games: [{ id: 'workshop', title: 'Workshop', url: destination, genre: 'Training' }] }
+// Exercise more titles than can fit around one ring.
+const catalog = { games: Array.from({ length: 11 }, (_, i) => ({
+  id: 'workshop' + i, title: 'Workshop ' + i, url: i ? destination + i : destination, genre: 'Training', webxr: i !== 1,
+})) }
 let target = destination
 const browser = await chromium.launch({ channel: 'chromium' })
 const errors = [], requests = []
@@ -124,8 +127,29 @@ try {
   }
   console.log('Permission fallback and stereo headset gallery passed.')
 
+  if (!live) {
+    // Select a side poster directly, then turn back to the original one.
+    await aim(0, .09, -Math.PI / 4)
+    await tap()
+    await chosen('Workshop 1')
+    await aim(0, .09)
+    await tap()
+    await chosen(current)
+  }
   await switchGame(1)
-  if (await page.locator('#rail button:enabled').count() > 1) await switchGame(-1)
+  if (!live) {
+    await chosen('Workshop 1')
+    // A browser-only release has no VR launch target.
+    await aim(-.6, -.745)
+    await tap()
+    await page.evaluate(() => after(3))
+    assert(await page.evaluate(() => !!window.session))
+    for (let i = 2; i <= 10; i++) {
+      await switchGame(1)
+      await chosen('Workshop ' + i)
+    }
+    await switchGame(1)
+  } else if (await page.locator('#rail button:enabled').count() > 1) await switchGame(-1)
   await chosen(current)
   await aim(0, -1.12)
   await tap()

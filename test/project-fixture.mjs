@@ -40,7 +40,7 @@ export async function fixture() {
       const blobs = all.slice(first, first + 2).map(pathname => ({ pathname }))
       return { blobs, cursor: first + 2 < all.length ? String(first + 2) : undefined }
     },
-    async del(path) { rows.delete(path) },
+    async del(path) { for (const key of [path].flat()) rows.delete(key) },
   }, secret)
   const now = () => at
   const open = async () => store

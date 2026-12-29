@@ -30,11 +30,23 @@ export async function sessionValid(store, session, id) {
   const record = await lookup(store, session)
   return !!record && record.id === id
 }
-export async function getUser(request, store) {
+export async function getUser(request, store, allowPending = false) {
   if (requestHost(request) !== libraryHost) return null
-  const token = readCookie(request, cookieName)
+  const auth = request.headers.get('authorization')
+  const token = auth === null ? readCookie(request, cookieName) : /^Bearer ([a-f0-9]{64})$/.exec(auth)?.[1]
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null
   const session = hash(token)
-  const user = await lookup(store ?? await openStore(), session)
-  return user && { id: user.id, name: user.name, session }
+  store ??= await openStore()
+  const user = await lookup(store, session)
+  if (!user || Boolean(user.terminal) !== (auth !== null)) return null
+  const handle = await publicHandle(store, user.id)
+  if (user.onboard && !handle && !allowPending) return null
+  return { id: user.id, name: handle || user.name, email: user.email, handle, session,
+    scope: user.scope || 'full', terminal: Boolean(user.terminal) }
+}
+
+export const profilePath = id => 'accounts/profiles/' + id + '.json'
+export async function publicHandle(store, id) {
+  if (!/^[a-f0-9]{32}$/.test(id)) return null
+  return (await readRecord(store, profilePath(id)))?.handle || null
 }

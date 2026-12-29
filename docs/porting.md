@@ -36,7 +36,7 @@ OpenVR copies the panel's common resolved styles and maps texture hits to the or
 From the OpenVR checkout run `npm ci` and `npm pack`. Copy the generated archive into your app. Use the archive filename printed by npm for your version.
 
 ```sh
-npm install ./oasis-simulations-openvr-0.1.1.tgz three@0.185.1
+npm install ./openvr-dev-sdk-0.1.1.tgz three@0.185.1
 ```
 
 The module uses the app's Three.js peer dependency. Choose the module when the app already bundles Three.js. The standalone script includes its own copy.
@@ -45,7 +45,7 @@ For React, attach a ref to the panel. The effect below also works when developme
 
 ```jsx
 import { useEffect, useRef } from 'react'
-import { mount } from '@oasis-simulations/openvr'
+import { mount } from '@openvr-dev/sdk'
 
 export function HeadsetPanel({ children }) {
   const ref = useRef(null)
@@ -79,7 +79,7 @@ An HTML mutation marks the panel dirty. The renderer allows one decode at a time
 `createPanel(element, options?)` accepts the panel options above except `controls`, `distance` and `onXRFrame`. Your app owns the camera, scene and input. Use a single animation loop and perform raycasts against the closest visible interactive surface. Place the plane with the front facing local +Z. Adjust the example transform to match the model.
 
 ```js
-import { createPanel } from '@oasis-simulations/openvr'
+import { createPanel } from '@openvr-dev/sdk'
 
 const panel = createPanel(document.querySelector('#controls'), { width: 0.32 })
 cabinetDoor.add(panel.mesh)
@@ -104,7 +104,7 @@ Three.js UVs use bottom-left as the origin. OpenVR handles the Y flip and maps t
 Use the [working fan example](../examples/three.js) as a reference. Express dimensions in metres, place the model in front of the user, and keep a desktop camera reset for when the session ends. A single `renderer.setAnimationLoop` lets Three.js drive either display. For a custom engine, use its own XR session integration.
 
 ```js
-import { enterXR, supports } from '@oasis-simulations/openvr'
+import { enterXR, supports } from '@openvr-dev/sdk'
 
 button.hidden = !(await supports('immersive-vr'))
 button.onclick = async () => {
