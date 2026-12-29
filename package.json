@@ -22,6 +22,9 @@
     "docs"
   ],
   "scripts": {
+    "dev": "node scripts/race.mjs --serve",
+    "build:race": "node scripts/race.mjs",
+    "test:race": "node --test test/red-light-green-light.test.mjs && node test/race-browser.mjs",
     "build": "tsc && node scripts/build.mjs",
     "prepare": "npm run build",
     "start": "node scripts/serve.mjs",

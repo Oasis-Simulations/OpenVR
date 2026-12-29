@@ -4,6 +4,10 @@ Bring a web app you control into WebXR. Start with a single panel, keep its real
 
 **[Download the demo ZIP](https://github.com/Oasis-Simulations/OpenVR/releases/latest/download/OpenVR-demo.zip)** · **[Download openvr.js](https://github.com/Oasis-Simulations/OpenVR/releases/latest/download/openvr.js)** · [Porting guide](docs/porting.md) · [Lessons from four simulations](docs/principles.md)
 
+## Red Light Green Light
+
+Run `npm ci` and `npm run dev`, then open [localhost:5173](http://localhost:5173/). Race 127 other runners in first person with a gamepad, touch joysticks, keyboard or WebXR controllers. Push the left stick to sprint on green and release it on amber. [Controls, headset setup and offline build](games/red-light-green-light/README.md)
+
 ## Try it without installing anything
 
 Unzip the demo and open `index.html` in desktop Chrome. Choose **Preview in 3D**, change the frequency, then close the preview. The original page shows your change. Try **Live canvas** for animation or **Three.js** for a full 3D scene.
