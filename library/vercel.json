@@ -19,6 +19,10 @@
       "dest": "/index.html"
     },
     {
+      "src": "/about/?",
+      "dest": "/about.html"
+    },
+    {
       "src": "/terms/?",
       "dest": "/terms.html"
     },

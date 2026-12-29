@@ -55,7 +55,13 @@ try {
   await page.goto(origin)
   const policies = page.locator('#policies a')
   assert.deepEqual(await policies.evaluateAll(links => links.map(a => a.href)), local ? [] :
-    ['https://openvr.dev/privacy', 'https://openvr.dev/terms'])
+    ['https://openvr.dev/about', 'https://openvr.dev/privacy', 'https://openvr.dev/terms'])
+  if (!local) {
+    const about = production ? await (await page.request.get(origin + '/about')).text() : await readFile(resolve(root, 'about.html'), 'utf8')
+    assert.match(about, /<h1>.*OpenVR<\/h1>/)
+    assert.match(about, /href="\/privacy">Privacy Policy/)
+    assert.doesNotMatch(about, /<script|<form/)
+  }
   const id = name => page.locator('#' + name)
   if (!production) await page.getByRole('button', { name: 'Try again' }).click()
   await id('deck').waitFor()
