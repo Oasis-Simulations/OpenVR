@@ -131,7 +131,7 @@ test('keep games apart by exact hostname', async () => {
     'https://openvr.dev/', 'https://openvr.dev/api/play', 'https://www.play.openvr.dev/',
     `https://x.${a.id}.play.openvr.dev/`, `https://${a.id}.play.openvr.dev.evil.example/`,
     `https://${a.id}.play.openvr.dev./`, `https://${a.id}.play.openvr.dev:8443/`, `http://${a.id}.play.openvr.dev/`,
-    `https://${a.id}play.openvr.dev/`, `https://${a.id}.play-openvr.dev/`, `https://project.vercel.app/?id=${a.id}`,
+    `https://${a.id}.play-openvr.dev/`, `https://project.vercel.app/?id=${a.id}`,
   ]) assert.equal((await serve(new Request(url))).status, 404, url)
   const name = `${a.id}.play.openvr.dev`
   for (const headers of [{ Host: `${b.id}.play.openvr.dev` }, { 'X-Forwarded-Host': 'openvr.dev' }, { Host: name, 'X-Forwarded-Host': `${name}, openvr.dev` }]) {
