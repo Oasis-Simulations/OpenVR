@@ -10,10 +10,10 @@ Open the standalone `Red-Light-Green-Light.html` in a WebGL 2 browser, or run th
 
 ```sh
 npm ci
-npm run dev
+npm run dev:race
 ```
 
-Open [localhost:5173](http://localhost:5173/). Use `npm run dev -- --port 5801` to choose another port. If the browser blocks gamepad audio, click the sound button once.
+Open [localhost:5173](http://localhost:5173/). Use `npm run dev:race -- --port 5801` to choose another port. If the browser blocks gamepad audio, click the sound button once.
 
 | Input | Move | Look | Pause | Resume or retry |
 | --- | --- | --- | --- | --- |
@@ -28,7 +28,7 @@ Centre the left stick after a pause or retry. Press **X** on a gamepad or the le
 
 Use `npm run build:race` and serve the ZIP’s extracted `index.html` on a trusted HTTPS site. Open the site in a headset browser that supports immersive WebXR and select **Enter VR**. The address `localhost` on a separate headset refers to the headset itself.
 
-For a USB-connected development headset already authorized for Android Debug Bridge, run `npm run dev`, then `adb reverse tcp:5173 tcp:5173` in a second terminal. Open [localhost:5173](http://localhost:5173/) on the headset. Remove the forwarding rule afterward with `adb reverse --remove tcp:5173`.
+For a USB-connected development headset already authorized for Android Debug Bridge, run `npm run dev:race`, then `adb reverse tcp:5173 tcp:5173` in a second terminal. Open [localhost:5173](http://localhost:5173/) on the headset. Remove the forwarding rule afterward with `adb reverse --remove tcp:5173`.
 
 The game uses the controller sticks for travel and your physical eye height for the camera. It keeps head movement under your control during sprints and eliminations. Exit immersive mode through the headset’s system menu.
 

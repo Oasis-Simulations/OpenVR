@@ -1,0 +1,19 @@
+<svg viewBox="0 0 180 190" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Versus">
+  <defs>
+    <linearGradient id="hot" x1="0" y1="0" x2=".2" y2="1">
+      <stop stop-color="#fffda7"/><stop offset=".4" stop-color="#ffdf35"/><stop offset="1" stop-color="#ff8711"/>
+    </linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2=".15" y2="1">
+      <stop stop-color="white"/><stop offset=".5" stop-color="#fff"/><stop offset=".52" stop-color="#bfd5f0"/><stop offset="1" stop-color="white"/>
+    </linearGradient>
+    <path id="vs" d="m19 69 28-3 5 39 26-43 28-3-49 73-26 3zM117 60l48-6-10 19-35 5-4 9 27-3 7 9-14 26-12 6-53 7 11-19 35-5 4-8-26 3-7-10 14-25z"/>
+  </defs>
+  <path fill="#ff9210" d="m143 3-70 84 20 2-57 99 84-95-20 1z"/>
+  <path fill="url(#hot)" d="M146 0 60 86l20 3-44 99 79-106-19 1z"/>
+  <path fill="#ffffc3" d="M146 0 60 86l19-3zM36 188l79-106-15 13z"/>
+  <path fill="#fff55e" d="m54 64-9-25 17 23zm66 66 12 23-21-20zM47 144l-32 9 24-12zm83-98 20-17-10 15z"/>
+  <use href="#vs" stroke="#060f2e" stroke-width="16" stroke-linejoin="round" transform="translate(-2 3)"/>
+  <use href="#vs" stroke="#080f2e" stroke-width="8" stroke-linejoin="round"/>
+  <use href="#vs" fill="#4270b3" transform="translate(-1 5)"/>
+  <use href="#vs" fill="url(#silver)"/>
+</svg>

@@ -1,0 +1,21 @@
+<svg viewBox="0 0 260 79" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Tops" role="img">
+  <defs>
+    <linearGradient id="word" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="white"/><stop offset=".49" stop-color="white"/><stop offset=".5" stop-color="#c9e4ff"/><stop offset="1" stop-color="#f0fcff"/>
+    </linearGradient>
+    <linearGradient id="swoop" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#82faff"/><stop offset=".49" stop-color="#28c0ff"/><stop offset="1" stop-color="#1746f2"/>
+    </linearGradient>
+    <path id="letters" fill-rule="evenodd" d="M81 16h47l-4 12h-15l-11 33H82l11-33H77zM138 16h27l6 7-11 32-9 6h-28l-6-7 11-32zm3 12-7 21h12l7-21zM179 16h35l5 6-7 21-8 5h-20l-5 13h-16zm11 12-3 9h11l3-9zM231 16h27l-4 12h-18l-2 5h14l5 6-5 15-9 7h-33l4-12h23l2-6h-15l-5-5 5-15z"/>
+  </defs>
+  <path d="M64 4 31 12l-5 8-18 8-4 12 7 7 10 10 10 4 7 15 12-17 19-12 7-15 9-14z" fill="#051336" stroke="#051336" stroke-width="5"/>
+  <path d="m22 43 31-5-8 32-10-9-2-7z" fill="#ffb924"/>
+  <path d="m36 56 9 14-1-18z" fill="#ff7321"/>
+  <path d="M19 49c21 1 49-9 54-19 0 14-20 27-51 28l11-5z" fill="url(#swoop)"/>
+  <path d="M48 4h14l5 7C83 10 88 21 69 32 53 42 15 49 5 41-5 32 17 21 30 18 4 32 13 37 33 33 74 26 77 12 56 18l-20 6-13-2 7-7 14-3z" fill="url(#swoop)"/>
+  <path d="m32 16 19-5 13 1-10 4-23 5zM7 39c13 4 44-3 57-11C54 38 23 45 7 39Z" fill="white"/>
+  <path d="m41 22 24-6-7 6-32 7z" fill="#ffdc3c"/>
+  <use href="#letters" stroke="#04112e" stroke-width="10" stroke-linejoin="round" transform="translate(-2 3)"/>
+  <use href="#letters" fill="#1560e8" transform="translate(-1 4)"/>
+  <use href="#letters" fill="url(#word)"/>
+</svg>
