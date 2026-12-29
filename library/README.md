@@ -8,7 +8,7 @@ Run `npm ci` and `npm run dev` at the repository root. The static launcher start
 
 Use `/?game=<id>` to select a title. Opening a game requires a player action. A featured title can supply an approved, cross-origin live preview. The launcher sends it an `openvr-preview` message with a `paused` flag when the page is hidden, a dialog opens or the headset picker starts. The preview must handle this message to pause its own rendering.
 
-[The headset picker](picker-xr.js) supports controllers and hands. **Play in VR** ends the picker session and opens the publisher’s game. The player chooses **Enter VR** again on the destination site. **Play in browser** opens the same game for ordinary browser play. Browser Back returns to the picker.
+[The headset picker](picker-xr.js) supports controllers and hands. It opens from **Browse games in VR** and is never on the way to a game. **Play**, on the page or in the picker, opens the publisher’s site, where the player chooses **Enter VR** once. The picker says so before it ends its own session. Browser Back returns to the picker.
 
 ## Port game
 

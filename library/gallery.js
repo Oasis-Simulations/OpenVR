@@ -162,8 +162,7 @@ export function createGallery(games, selected) {
   }
   control('previous', 'previous', -1.095, -.745, .267)
   control('next', 'next', 1.095, -.745, .267)
-  control('play', 'Play in VR', -.45, -.745, .8, true)
-  control('browser', 'Play in browser', .44, -.745, .9)
+  control('play', 'Play', 0, -.745, .8, true)
   control('exit', 'Exit VR', 0, -1.12, .61)
   const tip = panel(2.54, .207, null)
   tip.position.set(0, .92, -radius)
@@ -191,10 +190,7 @@ export function createGallery(games, selected) {
     ring.rotation.y += rotate * step
     toolbar.rotation.y = -anchor * step
     actions.previous.visible = actions.next.visible = games.length > 1
-    const webxr = games[selected].webxr !== false
-    actions.play.visible = webxr
-    actions.browser.position.x = webxr ? .44 : 0
-    message(webxr ? 'Choose Play in VR, then confirm in the game.' : 'This game plays in your browser.')
+    message(games[selected].webxr !== false ? 'Play opens the game’s page. Choose Enter VR there.' : 'Play opens this game in your browser.')
     for (const [slot, poster] of posters.entries()) {
       const half = Math.floor(count / 2)
       const offset = (slot - anchor + half + count) % count - half

@@ -1,6 +1,9 @@
 import { WebGLRenderer } from 'three'
 import { createGallery } from './gallery.js'
 
+// Long enough to read one line before the headset shows the browser again.
+const notice = 2600
+
 export async function openPicker({ session, games, selected, select }) {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
   const events = new AbortController(), pressed = new Map()
@@ -23,9 +26,15 @@ export async function openPicker({ session, games, selected, select }) {
     if (action === 'next') return choose(selected + 1, 1)
     if (action === 'previous') return choose(selected - 1, -1)
     pressed.clear()
-    if (['exit', 'browser', 'play'].includes(action)) {
+    if (action === 'exit' || action === 'play') {
       leaving = true
       destination = action
+      if (action === 'play') {
+        const { title, webxr } = games[selected]
+        gallery.message(webxr === false ? 'Opening ' + title + ' in your browser.' : 'Opening ' + title + '. Choose Enter VR on its page to play.')
+        await Promise.race([new Promise(done => setTimeout(done, notice)), ended])
+        if (closed) return
+      }
       try { await session.end() }
       catch {
         destination = null

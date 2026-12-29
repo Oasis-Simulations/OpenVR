@@ -86,7 +86,10 @@ header nav>* {display:flex;align-items:center;gap:.52vw;min-height:clamp(42px,2.
   border-radius:clamp(10px,.74vw,17px)
 }
 .actions svg {width:1.31em;height:1.31em}
-#start {min-width:13.04vw;gap:.54vw;background:rgba(68,70,78,.83);box-shadow:none;border:none}
+#enter-picker {min-width:13.04vw;gap:.54vw;background:rgba(68,70,78,.83);box-shadow:none;border:none}
+#start {min-width:0;flex:0 1 auto;max-width:27em}
+#start span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#deck #next-step {margin:14px 0 0;font-size:var(--label);color:#dddee3}
 #start svg {width:1.07em;height:1.07em}
 #previewbar {gap:clamp(8px,.7vw,16px);flex:none;padding-block:clamp(3px,.3vw,8px)}
 #details {gap:max(7px,.63vw);min-height:42px;font-size:var(--label);letter-spacing:-.025em;padding-right:.53vw}
@@ -122,8 +125,9 @@ header nav>* {display:flex;align-items:center;gap:.52vw;min-height:clamp(42px,2.
 .shelf {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
 #rail {position:relative;display:grid;grid-auto-flow:column;gap:var(--gap);align-items:start;min-width:0}
 #rail.single {grid-auto-columns:100%}
+.shelf:has(#rail:not(.single)) {grid-template-columns:repeat(4,minmax(0,1fr))}
 #rail:not(.single) {
-  grid-column:1/-1;grid-auto-columns:calc((100% - 2 * var(--gap)) / 3);
+  grid-column:span 2;grid-auto-columns:calc((100% - var(--gap)) / 2);
   overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#484951 transparent;
   padding:5px 5px 20px;margin:-5px
 }
@@ -153,7 +157,7 @@ kbd {min-width:22px;text-align:center;border:1px solid #ffffff55;border-radius:6
 #games img {display:block;width:100%;object-fit:cover}
 #all #categories {flex-wrap:wrap;row-gap:6px;margin:12px -6px 18px}
 #all #categories button {white-space:nowrap}
-#detail button.wide+#detail-play,#fallback {margin-top:12px}
+#fallback {margin-top:12px}
 .mask {width:52px;height:52px;margin-bottom:16px}
 #copy {overflow-wrap:anywhere;min-height:48px;height:auto;padding:10px 14px}
 
@@ -321,7 +325,7 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   .pill.danger:hover {background:#c93a31}
   .inner .pill.glass:hover,.round:hover,#categories button[aria-pressed=false]:hover {background:#ffffff40}
   .solid:enabled:hover,.solid[href]:hover {background:#476eff}
-  #signin:hover,#start:hover,#previewbar .round:hover {background:#ffffff38}
+  #signin:hover,#enter-picker:hover,#previewbar .round:hover {background:#ffffff38}
   .repo:hover,#port:hover,#details:hover,#browse:hover,.download:hover {text-decoration:underline;text-underline-offset:4px}
   #games button:hover {transform:translateY(-4px)}
   #rail button:hover img,.shortcut:hover svg {transform:scale(1.05)}
@@ -341,11 +345,11 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   #deck h1 {font-size:clamp(40px,6.45vw,52px)}
   #deck p {max-width:365px}
   .actions {gap:8px}
-  #start {gap:8px}
+  #start,#enter-picker {gap:8px}
   .actions .pill {font-size:15px;height:48px;padding-inline:17px;gap:8px}
   #details {padding:0}
   #details svg {display:none}
-  #rail:not(.single) {grid-auto-columns:calc((100% - var(--gap)) / 2)}
+  .shelf:has(#rail:not(.single)) {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}
 }
 @media (max-width:710px) {
   #featured {display:block;align-content:end;min-height:max(500px,79svh);padding-bottom:26px}

@@ -51,9 +51,10 @@
         <h1>Anything you want.<br>In VR.</h1>
         <p>Play on your headset or in your browser. Create a new world or bring your own game to VR.</p>
         <div class="actions">
-          <button class="pill solid" id="enter-picker"><svg aria-hidden="true"><use href="#headset"/></svg><span>Enter VR</span></button>
-          <button class="pill glass" id="start"><svg aria-hidden="true"><use href="#triangle"/></svg>Play in browser</button>
+          <button class="pill solid" id="start"><svg aria-hidden="true"><use href="#triangle"/></svg><span>Play</span></button>
+          <button class="pill glass" id="enter-picker"><svg aria-hidden="true"><use href="#headset"/></svg><span>Browse games in VR</span></button>
         </div>
+        <p id="next-step" hidden>Then choose Enter VR on the game’s page.</p>
       </div>
       <div id="status-card" role="status">
         <span>Loading games…</span>
@@ -156,7 +157,7 @@
       <h2 id="vr-title">Open on your headset</h2>
       <p id="vr-message"></p>
       <button class="pill glass wide" id="copy"><span>Copy game link</span></button>
-      <button class="pill solid wide" id="fallback"><svg aria-hidden="true"><use href="#triangle"/></svg>Play in browser</button>
+      <button class="pill solid wide" id="fallback"><svg aria-hidden="true"><use href="#triangle"/></svg><span>Play</span></button>
     </div>
   </dialog>
   <dialog id="detail" aria-labelledby="game-name" class="glass">
@@ -167,8 +168,7 @@
       <h2 id="game-name"></h2>
       <p id="about"></p>
       <p class="help" id="how"></p>
-      <button class="solid pill wide" id="detail-enter"><svg><use href="#headset"/></svg>Enter VR</button>
-      <button class="glass pill wide" id="detail-play"><svg><use href="#triangle"/></svg>Play in browser</button>
+      <button class="solid pill wide" id="detail-play"><svg><use href="#triangle"/></svg><span>Play</span></button>
     </div>
   </dialog>
   <dialog id="porter" aria-labelledby="port-title" class="glass">

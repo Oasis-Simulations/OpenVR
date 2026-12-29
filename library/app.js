@@ -167,9 +167,7 @@ function showGame(index) {
   $('#credit').textContent = [game.by, game.genre, mode(game)].filter(Boolean).join(' · ')
   $('#about').textContent = game.summary
   $('#how').textContent = game.how
-  $('#detail-play').onclick = () => { detail.close(); picker.browser() }
-  $('#detail-enter').hidden = game.webxr === false
-  $('#detail-enter').onclick = () => { detail.close(); void picker.enter() }
+  $('#detail-play').onclick = () => { detail.close(); picker.play() }
   detail.showModal()
   preview()
 }

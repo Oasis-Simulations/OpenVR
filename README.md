@@ -6,7 +6,7 @@ OpenVR is an open-source WebXR launcher, viewer and game converter. Use it to bu
 
 ## Play
 
-[OpenVR](https://openvr.dev) features **Hands-On Practice**. Choose **Play in browser** to open the workshop directly. On Quest 3, choose **Enter VR** to open the picker, point at the cover and select **Play in VR**. The picker closes and opens the publisher’s site. Choose **Enter VR** there to start the game’s own session. [Quest guide](docs/game.md)
+[OpenVR](https://openvr.dev) features **Hands-On Practice**. Choose a game and select **Play** to open it. On Quest 3, choose **Enter VR** on the game’s page. **Browse games in VR** opens an optional headset gallery. [Quest guide](docs/game.md)
 
 Playing public games and converting files require no account. The publisher hosts the workshop separately. Cloning this repository gives you the platform and tools. OpenVR hosts uploaded games for you. Creators need no GitHub repository, cloud account or database.
 

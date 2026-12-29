@@ -62,12 +62,12 @@ try {
   assert.equal(await id('selection').textContent(), games[0].title)
   assert.equal(await page.locator('#rail button:enabled').count(), games.length)
   assert.equal(await page.locator('#rail button:disabled').count(), 0)
-  assert.equal(await page.locator('.shortcut:visible').count(), games.length === 1 ? 2 : 0)
+  assert.equal(await page.locator('.shortcut:visible').count(), 2)
   assert.equal(await id('signin').isVisible(), !local)
   assert.equal(await id('signin').getAttribute('href'), '#creator')
   assert.doesNotMatch(await page.locator('body').innerText(), /oasis/i)
   assert(await page.evaluate(async () => (await document.fonts.load('490 24px "Space Grotesk"')).length > 0))
-  for (const selector of ['.brand','header nav','#deck h1','#deck p','#enter-picker','#start','#details','#shelf-heading','#browse']) {
+  for (const selector of ['.brand','header nav','#deck h1','#deck p:first-of-type','#next-step','#enter-picker','#start','#details','#shelf-heading','#browse']) {
     const [family, weight] = await page.locator(selector).evaluate(el => {
       const style = getComputedStyle(el)
       return [style.fontFamily, style.fontWeight]
@@ -75,7 +75,7 @@ try {
     assert.match(family, /^"Space Grotesk"/, selector)
     assert.equal(weight, '490', selector)
   }
-  if (games.length === 1) {
+  {
     assert.equal(await page.locator('.port-game').getAttribute('href'), '#port')
     assert.equal(await page.locator('.build-game').getAttribute('href'), '#agent')
   }
@@ -143,13 +143,21 @@ try {
     await id('next').click()
     assert.equal(await id('selection').textContent(), games[1].title)
     assert.equal(await page.locator('#rail button').count(), 2)
-    assert.equal(await page.locator('.shortcut:visible').count(), 0)
+    assert.equal(await page.locator('.shortcut:visible').count(), 2, 'making a game stays on the homepage')
+    for (const width of [1440, 768, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'shelf fits ' + width)
+    }
+    await page.setViewportSize({ width: 1360, height: 840 })
     assert.match(await page.locator('#rail button').nth(1).innerText(), /Browser/)
     assert(await id('pause-live').isHidden())
     assert.equal(await page.locator('#rail strong img').count(), 0)
     assert.equal(await page.locator('#landscape iframe').count(), 0)
+    assert.equal(await id('start').innerText(), 'Play ' + games[1].title)
     await page.keyboard.press('ArrowLeft')
     assert.equal(await id('selection').textContent(), fixture.title)
+    assert.equal(await id('start').innerText(), 'Play ' + fixture.title)
+    assert(await id('next-step').isHidden(), 'no headset hint on a computer')
   }
   assert.deepEqual(errors, [])
   console.log('Launcher, layout, game selection, browser handoff, conversion and retired routes passed.')

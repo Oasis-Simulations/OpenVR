@@ -1,15 +1,14 @@
 # Play a browser game on Meta Quest 3
 
-Open [openvr.dev](https://openvr.dev) in Quest Browser. Playing a public title requires no account or paired computer. Choose **Play in browser** to open the featured game directly.
+Open [openvr.dev](https://openvr.dev) in Quest Browser. Playing a public title requires no account or paired computer. Choose **Play** to open the selected game directly.
 
 ## Pick a game in VR
 
-1. Choose **Enter VR** on the home screen and approve headset access.
-2. Point at the **Hands-On Practice** cover. Pull the trigger or pinch to select it, then choose **Play in VR**.
-3. The picker closes and opens the workshop on the publisher’s site. Choose **Enter VR** there to start a new session. Select **Start here** to try the introductory lesson.
-4. Leave the game’s VR session using the headset controls. Use browser Back to return to the picker.
+1. On the home screen, select a game and choose **Play**. It opens on the publisher’s site.
+2. Choose **Enter VR** there and approve headset access. In **Hands-On Practice**, select **Start here** to try the introductory lesson.
+3. Leave the game’s VR session using the headset controls. Use browser Back to return to the games.
 
-The two **Enter VR** actions belong to separate sites. The workshop supplies its own controls and lessons. To leave the picker without launching anything, choose **Exit VR**. On a computer, **Play in browser** opens the same workshop with mouse controls.
+To look around the games in the headset first, choose **Browse games in VR**. Point at a cover, pull the trigger or pinch to select it, then choose **Play**. The gallery closes and the game’s page opens. Choose **Enter VR** there, because each game runs on its own site and has to start its own session. **Exit VR** leaves without opening anything. On a computer, **Play** opens the same game with mouse controls.
 
 ## Port a game
 

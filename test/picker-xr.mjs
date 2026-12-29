@@ -111,6 +111,14 @@ try {
   await page.locator('#rail button[aria-pressed=true]').waitFor()
   const current = await page.locator('#selection').textContent()
   if (live) target = (await (await page.request.get(origin + '/api/catalog')).json()).games[0].url
+  // The main button opens the game itself. It never starts VR on this site.
+  assert(await page.locator('#next-step').isVisible(), 'headset hint')
+  assert.equal(await page.locator('#start').innerText(), 'Play ' + current)
+  await Promise.all([page.waitForRequest(target), page.locator('#start').click()])
+  assert.equal(await page.evaluate(() => sessions), 0)
+  assert(!requests.some(url => url.endsWith('/picker-xr.js')))
+  requests.length = 0
+  console.log('Play opens the game without entering VR first.')
   await page.evaluate(() => { window.deny = true })
   await page.locator('#enter-picker').click()
   await page.locator('#vr-help').waitFor()
@@ -139,11 +147,6 @@ try {
   await switchGame(1)
   if (!live) {
     await chosen('Workshop 1')
-    // A browser-only release has no VR launch target.
-    await aim(-.6, -.745)
-    await tap()
-    await page.evaluate(() => after(3))
-    assert(await page.evaluate(() => !!window.session))
     for (let i = 2; i <= 10; i++) {
       await switchGame(1)
       await chosen('Workshop ' + i)
@@ -155,7 +158,7 @@ try {
   await tap()
   await ended()
   await enter()
-  await aim(-.45, -.745)
+  await aim(0, -.745)
   await Promise.all([page.waitForRequest(target), tap()])
   await ended()
   assert.equal(await page.evaluate(() => sessions), 2)

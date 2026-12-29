@@ -13,6 +13,8 @@ export function createPicker({ showGame }) {
   const pause = $('#pause-live'), details = $('#details'), back = $('#return')
   let frame, paused = preference.matches, offscreen = false
   const help = $('#vr-help'), copy = $('#copy')
+  const nextStep = $('#next-step')
+  let headset = false
   let selected = -1, backdrop = -1, playing = false, immersive = false
 
   function select(index) {
@@ -31,6 +33,9 @@ export function createPicker({ showGame }) {
     }
     $('#selection').textContent = game.title
     details.setAttribute('aria-label', game.title + ' details')
+    for (const id of ['start', 'fallback']) $('#' + id + ' span').textContent = 'Play ' + game.title
+    $('#start').title = 'Play ' + game.title
+    nextStep.hidden = !headset || !game.webxr
     updatePreview()
     // Back from a different game origin should keep your place. Never put draft tokens in a share link.
     const url = new URL(location.href)
@@ -94,8 +99,9 @@ export function createPicker({ showGame }) {
     offscreen = !entry.isIntersecting
     updatePreview()
   }).observe(landscape)
-  // A separate publisher origin requests its own XR session after navigation.
-  function browser() { location.assign(games[selected].url) }
+  // Every way to play ends here. A game runs on its own origin, which must
+  // request its own XR session, so its page has the Enter VR button.
+  function play() { location.assign(games[selected].url) }
   function explain(title, message) {
     $('#vr-title').textContent = title
     $('#vr-message').textContent = message
@@ -104,10 +110,11 @@ export function createPicker({ showGame }) {
     updatePreview()
   }
 
-  async function enter() {
+  // An optional look around the shelf in VR. It is never on the way to a game.
+  async function browse() {
     if (immersive) return
     if (!navigator.xr?.requestSession || !window.isSecureContext) {
-      explain('Open on your headset', 'Open this link in Quest Browser over HTTPS. Choose Enter VR to look around the games, then point and pull the trigger or pinch to select one.')
+      explain('Open on your headset', 'Open this link in Quest Browser over HTTPS. Choose a game and play it, or choose Browse games in VR to look around first.')
       return
     }
     immersive = true
@@ -125,20 +132,20 @@ export function createPicker({ showGame }) {
       const module = await Promise.race([import(entry), ended.then(() => null)])
       if (!module) return
       const result = await module.openPicker({ session, games, selected, select })
-      if (result === 'play' || result === 'browser') browser()
+      if (result === 'play') play()
     } catch (error) {
       await session?.end().catch(() => {})
       if (error.name === 'NotSupportedError') {
-        explain('Open on your headset', 'This browser can’t start immersive VR. Open the link in Quest Browser, or play the selected game here.')
+        explain('Open on your headset', 'This browser can’t start immersive VR. Open the link in Quest Browser, or play the game here.')
       } else if (error.name === 'SecurityError' || error.name === 'NotAllowedError') {
-        explain('Headset access needed', 'Allow immersive VR for this site in your browser settings, then try Enter VR again.')
+        explain('Headset access needed', 'Allow immersive VR for this site in your browser settings, then try Browse games in VR again.')
       } else if (error.name !== 'AbortError') {
         explain('Couldn’t enter VR', 'Check that your headset is connected and close any other VR session, then try again.')
       }
     } finally {
       immersive = false
       enterButton.disabled = false
-      enterButton.querySelector('span').textContent = 'Enter VR'
+      enterButton.querySelector('span').textContent = 'Browse games in VR'
       updatePreview()
     }
   }
@@ -149,9 +156,9 @@ export function createPicker({ showGame }) {
     try { await navigator.clipboard.writeText(link.href); copy.textContent = 'Link copied' }
     catch { copy.textContent = link.href; getSelection()?.selectAllChildren(copy) }
   }
-  $('#fallback').onclick = () => { help.close(); browser() }
-  $('#start').onclick = browser
-  enterButton.onclick = enter
+  $('#fallback').onclick = () => { help.close(); play() }
+  $('#start').onclick = play
+  enterButton.onclick = browse
   motion.onclick = () => { playing = true; updatePreview(); back.focus() }
   back.onclick = () => { playing = false; updatePreview(); motion.focus() }
   pause.onclick = () => { paused = !paused; updatePreview() }
@@ -186,10 +193,11 @@ export function createPicker({ showGame }) {
     }
     rail.append(tile)
   })
+  // Making a game stays one step away, however many there are to play.
+  for (const link of document.querySelectorAll('.shortcut')) link.hidden = false
   if (single) {
     $('#previous').hidden = $('#next').hidden = true
     $('#shelf-heading').textContent = 'Get started'
-    for (const link of document.querySelectorAll('.shortcut')) link.hidden = false
     rail.classList.add('single')
   }
   const initial = history.state?.game || new URLSearchParams(location.search).get('game')
@@ -212,5 +220,9 @@ export function createPicker({ showGame }) {
       if (rail.contains(e.target)) rail.children[selected].focus({ preventScroll: true })
     }
   })
-  return { select, browser, enter, updatePreview }
+  navigator.xr?.isSessionSupported?.('immersive-vr').then(yes => {
+    headset = yes
+    nextStep.hidden = !yes || !games[selected].webxr
+  }).catch(() => {})
+  return { select, play, updatePreview }
 }
