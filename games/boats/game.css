@@ -235,6 +235,27 @@ button > * {
   height: auto;
   filter: drop-shadow(0 3px 8px #02132868);
 }
+.launcherHome {
+  position: absolute;
+  top: var(--top);
+  left: var(--margin);
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  color: white;
+  pointer-events: auto;
+}
+.launcherHome .brand {
+  position: static;
+}
+.launcherHome .tool {
+  display: grid;
+  place-items: center;
+}
+.launcherHome:hover .tool,
+.launcherHome:focus-visible .tool {
+  color: var(--bolt);
+}
 .tools {
   position: absolute;
   top: var(--top);
@@ -1921,6 +1942,16 @@ body[data-screen='builder'] {
   }
   .brand {
     width: min(41vw, 29vh);
+  }
+  .launcherHome {
+    gap: 1vw;
+  }
+  .launcherHome .brand {
+    width: min(31vw, 24vh);
+  }
+  .launcherHome .tool {
+    width: 8vw;
+    height: 8vw;
   }
   .tools {
     gap: 0.27em;

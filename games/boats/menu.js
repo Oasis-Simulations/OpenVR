@@ -60,7 +60,11 @@ function arena(course, i, active) {
 export function lobby(p, courses, vr = false) {
   const custom = p.venue > 1
   const list = custom ? [0, p.venue] : [0, 1]
-  return `<section class="marina">${logo}${tools(p, vr)}
+  const brand = document.documentElement.dataset.home === '/'
+    ? `<a class="launcherHome" href="/" aria-label="Back to simulations" title="Back to simulations">
+        <span class="tool plate">${icon('back')}</span>${logo}</a>`
+    : logo
+  return `<section class="marina">${brand}${tools(p, vr)}
     <section class="setup">
       ${heading('Select arena', btn('cup', 'Set up a cup', icon('trophy') + 'Cup', 'builder cup') + btn('builder', 'Arena builder', icon('edit') + 'Builder', 'builder editTrack'))}
       <div class="cards">${list.map((i) => arena(courses[i], i, i === p.venue)).join('')}</div>

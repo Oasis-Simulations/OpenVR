@@ -4,6 +4,8 @@ Choose a powerboat, tune it in the workshop and race up to 11 CPU pilots. Palm B
 
 ## Launch
 
+[Play Wake Rush on Oasis](https://oasis-vr.vercel.app/wake-rush/). The hosted build sets `data-home="/"` on the HTML element to link the lobby back to the simulations launcher.
+
 Open `Wake-Rush.html` directly in a WebGL 2 browser, or extract `Wake-Rush.zip` and open `index.html`. Both versions include the game, fonts, music, effects and art. Sound starts after a click, tap or keypress.
 
 To run from source, use Node 22.13 or newer in the repository root.
@@ -86,6 +88,7 @@ Steer with either stick. Use right trigger for throttle, left trigger for brake,
 ## Build and verify
 
 - `npm run build:boats` creates `dist/Wake-Rush.html` and `dist/Wake-Rush.zip`.
+- `npm run build:boats -- --site` creates `dist/wake-rush/` with the game and a cover captured in Palm Bay. Copy this folder into the launcher's public directory to update the hosted game.
 - `npm run test:boats` runs the course, profile, physics and Cup tests and plays the game in Chromium, including touch, gamepad and emulated Quest 3 checks. Install Chromium with `npx playwright install chromium` if needed. Emulation cannot establish comfort or frame rate on a physical headset.
 - `npm run bench:boats` measures how far the bow turns during and after a 300 ms steering input, then times seven repeatable 12-boat runs per circuit. `npm run bench:boats -- --browser` also measures draw calls, CPU time per animation callback and frame spacing at 1920 × 1080 in Chromium. Draw counts include reflections. CPU timings cover submission to WebGL and omit asynchronous GPU work. Compare runs on the same machine and refresh rate.
 - `npm test` builds OpenVR and runs all Node tests in the repository.

@@ -137,7 +137,7 @@ export class Input {
       g.action('resume')
       return
     }
-    if (e.target.matches('button') && ['Enter', 'Space'].includes(k)) return
+    if (e.target.matches('button,a[href]') && ['Enter', 'Space'].includes(k)) return
     if (e.repeat && !k.startsWith('Arrow')) return
     if (k === 'Enter' || k === 'NumpadEnter') {
       e.preventDefault()
@@ -242,12 +242,12 @@ export class Input {
   }
   confirm() {
     const focused = document.activeElement
-    if (this.panel.contains(focused) && focused.matches('button')) focused.click()
+    if (this.panel.contains(focused) && focused.matches('button,a[href]')) focused.click()
     else this.panel.querySelector('button.primary:not(:disabled)')?.click()
   }
   navigate(direction) {
     const sel = document.activeElement
-    const list = [...this.panel.querySelectorAll('button:not(:disabled),input[type=range]')].filter(
+    const list = [...this.panel.querySelectorAll('button:not(:disabled),a[href],input[type=range]')].filter(
       (el) => el.offsetWidth,
     )
     if (!list.includes(sel)) {

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
-import { buildBoats, serveBoats } from '../scripts/boats.mjs'
+import { buildBoats, forLauncher, serveBoats } from '../scripts/boats.mjs'
 import { STORE } from '../games/boats/catalog.js'
 
 const html = await buildBoats()
@@ -59,7 +59,7 @@ async function open(options = {}, init) {
 async function layout(p) {
   const errors = await p.evaluate(() => {
     const issues = []
-    for (const el of document.querySelectorAll('button,input')) {
+    for (const el of document.querySelectorAll('button,input,a[href]')) {
       if (el.disabled || el.closest('[inert]') || el.closest('.scroll')) continue
       const b = el.getBoundingClientRect()
       if (!b.width || !b.height) continue
@@ -87,9 +87,32 @@ async function jump(p, tap) {
   await tap()
   await p.waitForFunction((litres) => parseInt(document.querySelector('.fuel b').textContent) <= litres - 14, remaining)
 }
+async function launcher() {
+  const p = await browser.newPage()
+  const hosted = url + 'wake-rush/'
+  await p.route(hosted, (r) => r.fulfill({ contentType: 'text/html', body: forLauncher(html) }))
+  await p.route(url, (r) => r.fulfill({ contentType: 'text/html', body: '<title>Simulations</title>' }))
+  await p.goto(hosted)
+  await phase(p, 'lobby')
+  await p.waitForSelector('#load', { state: 'hidden' })
+  const home = p.getByRole('link', { name: 'Back to simulations' })
+  assert.equal(await home.getAttribute('href'), '/')
+  for (const [width, height] of [[1280, 720], [844, 390], [390, 844], [320, 568]]) {
+    await p.setViewportSize({ width, height })
+    await layout(p)
+    const logo = await home.boundingBox()
+    const tools = await p.locator('.tools').boundingBox()
+    assert.ok(logo.x + logo.width <= tools.x, 'Link overlaps the toolbar at ' + width)
+  }
+  await home.press('Enter')
+  await p.waitForURL(url)
+  assert.equal(await p.title(), 'Simulations')
+  await p.close()
+}
 async function desktop() {
   const p = await open()
   await layout(p)
+  assert.equal(await p.getByRole('link').count(), 0, 'Standalone copies have no launcher')
   const initial = await p.screenshot({ clip: { x: 150, y: 158, width: 550, height: 258 } })
   await p.waitForTimeout(390)
   assert.ok(!initial.equals(await p.screenshot({ clip: { x: 150, y: 158, width: 550, height: 258 } })))
@@ -529,6 +552,7 @@ async function headset() {
 
 try {
   browser = await chromium.launch({ headless: true })
+  await launcher()
   await desktop()
   await chart()
   await mobile()
