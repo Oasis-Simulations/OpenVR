@@ -71,7 +71,7 @@ async function stageServices() {
   await writeFile(out + '/vercel.json', JSON.stringify(routes, null, 2) + '\n')
   await writeFiles(out + '/api', functions)
   await writeFile(site + '/OpenVR-Helper.zip', await buildHelper(config.host))
-  for (const page of ['terms.html', 'privacy.html']) await cp('library/' + page, site + '/' + page)
+  for (const page of ['about.html', 'terms.html', 'privacy.html']) await cp('library/' + page, site + '/' + page)
   await cp('library/assets/google.svg', site + '/assets/google.svg')
   await cp('cli/AGENTS.md', site + '/agents.md')
   const temp = await mkdtemp(join(tmpdir(), 'openvr-cli-'))

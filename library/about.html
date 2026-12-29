@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OpenVR</title>
+  <meta name="description" content="OpenVR is an open-source platform for playing, converting and publishing browser games in virtual reality.">
+  <link rel="icon" href="/assets/icon.svg">
+  <style>
+    @font-face{font-family:"Space Grotesk";src:url(/assets/space-grotesk.woff2) format("woff2");font-weight:300 700;font-display:swap}
+    :root{background:#101113;color:#f9f9fa;font:490 16px/1.55 "Space Grotesk",system-ui,sans-serif}
+    body{max-width:45rem;margin:0 auto;padding:clamp(32px,8vh,96px) clamp(22px,5vw,60px) 32px}
+    h1,h2,p{margin:0;font-weight:inherit}
+    h1{display:flex;align-items:center;gap:.18em;letter-spacing:-.055em;font-size:clamp(48px,10vw,80px);line-height:1.1}
+    img{width:1.13em;margin-left:-.12em}
+    main>p{font-size:clamp(21px,4vw,30px);line-height:1.32;letter-spacing:-.035em;margin:22px 0 28px;text-wrap:balance}
+    a{color:inherit;text-underline-offset:4px}
+    a:focus-visible{outline:3px solid #94b6ff;outline-offset:4px}
+    a:hover{color:white}
+    nav,footer{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px}
+    nav a:first-child{background:#315bff;color:white;padding:12px 22px;border-radius:32px;text-decoration:none}
+    nav a:first-child:hover{background:#4470ff}
+    section{padding:26px 0;border-top:1px solid #34363d}
+    section:first-of-type{margin-top:40px}
+    h2{font-size:22px;letter-spacing:-.035em;line-height:1.3;margin-bottom:8px}
+    section p,footer{color:#c1c3cb}
+    footer{font-size:15px;padding:22px 0;border-top:1px solid #34363d}
+  </style>
+</head>
+<body>
+  <main>
+    <h1><img src="/assets/icon.svg" alt="">OpenVR</h1>
+    <p>OpenVR is an open-source platform for playing, converting and publishing browser games in virtual reality.</p>
+    <nav aria-label="Get started">
+      <a href="/">Explore games</a>
+      <a href="/#port">Port a game</a>
+    </nav>
+    <section>
+      <h2>Play in a browser or headset</h2>
+      <p>Choose a public game and play on your computer or enter VR on a compatible headset such as Meta Quest 3. You can play public games without an account.</p>
+    </section>
+    <section>
+      <h2>Bring a game into VR</h2>
+      <p>Open a compatible Three.js game as an HTML file or ZIP. Choose a first-person or third-person view, then download a WebXR build with head tracking and controller input. Conversion runs in your browser.</p>
+    </section>
+    <section>
+      <h2>Publish and manage your games</h2>
+      <p>Creators use an OpenVR account to upload private builds, invite collaborators, review releases and publish games. If you choose Google, OpenVR uses your Google account identifier and verified email address to sign you in and connect you to your projects. Only your chosen handle and listed games appear on your public profile.</p>
+    </section>
+  </main>
+  <footer>
+    <a href="/privacy">Privacy Policy</a>
+    <a href="/terms">Terms of Service</a>
+    <a href="https://github.com/Oasis-Simulations/OpenVR">Source code</a>
+  </footer>
+</body>
+</html>
