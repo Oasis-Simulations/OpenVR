@@ -1,5 +1,7 @@
 # OpenVR
 
+[![Bring a Three.js game, an idea for your agent or a finished VR game. OpenVR adds VR support if it needs it and hosts the game at its own link. Players open it in a browser or a VR headset.](docs/images/how-openvr-works.webp)](https://openvr.dev)
+
 [Play in the browser or on Quest](https://openvr.dev) · [Port a game](https://openvr.dev/#port) · [Build with an agent](https://openvr.dev/#agent) · [Creator dashboard](https://openvr.dev/#creator)
 
 OpenVR is an open-source WebXR launcher, viewer and game converter. Use it to build a new experience, put an existing Three.js world into VR or bring a live web interface into a headset. A good port keeps the original rules, controls and point of view. See the [porting principles](docs/principles.md) for other engines and 2D games.
