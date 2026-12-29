@@ -133,7 +133,7 @@ export function hud(app, view, g) {
   })
   el.addEventListener('keydown', (e) => {
     if (!g.menu || e.key !== 'Tab') return
-    const options = Array.from(ui.dialog.querySelectorAll('button,[tabindex="0"]'))
+    const options = Array.from(ui.dialog.querySelectorAll('button,a[href],[tabindex="0"]'))
     const at = options.indexOf(document.activeElement)
     if (at < 0 || (!e.shiftKey && at === options.length - 1) || (e.shiftKey && at === 0)) {
       e.preventDefault()

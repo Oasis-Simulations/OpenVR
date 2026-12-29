@@ -177,10 +177,14 @@ function settings(g) {
   return `${close()}<h2>${i('settings', 24)} Settings</h2><div class="clockSpeed"><span>Kitchen clock</span>${button('pace', clockLabel(g.clockRate) + i('reset', 15), 'Cycle kitchen clock speed')}</div><div class="settingsList">${toggleOptions.map(([id, title, text]) => button('toggle:' + id, `<span><b>${title}</b><small>${text}</small></span><span role="switch" aria-checked="${g[id]}" class="switch ${g[id] ? 'on' : ''}"></span>`)).join('')}</div><footer>${document.fullscreenEnabled ? button('full', i('fullscreen', 17) + (document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen'), '', 'ghost') : ''}${button('back', 'Done', '', 'primary')}</footer>`
 }
 function pause(g) {
+  const home =
+    document.documentElement.dataset.home === '/'
+      ? `<a class="menuLine" href="/">${i('return')}Back to simulations${i('right', 16)}</a>`
+      : ''
   return `${close()}<div class="pauseHero">${picture(g.id)}<small class="eyebrow">${g.recipe.title}</small><h2>Kitchen paused</h2></div>
     ${button('resume', i('play', 16) + ' Resume cooking', '', 'primary')}
     ${line('toggle:handsOn', 'hand', 'Hands-on cooking · ' + (g.handsOn ? 'On' : 'Off'))}
-    ${line('book', 'book', 'Recipe book')}${line('help', 'help', 'Controls')}${line('settings', 'settings', 'Settings')}${line('vr', 'vr', 'Enter VR')}${line('confirm', 'reset', 'Restart lesson')}`
+    ${line('book', 'book', 'Recipe book')}${line('help', 'help', 'Controls')}${line('settings', 'settings', 'Settings')}${line('vr', 'vr', 'Enter VR')}${line('confirm', 'reset', 'Restart lesson')}${home}`
 }
 function result(g, app) {
   const r = g.completed

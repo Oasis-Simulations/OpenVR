@@ -6,6 +6,8 @@ Walk into a coastal teaching kitchen and cook for Chef Lucia. The first lesson s
 
 ## Play
 
+[Play Cooking Simulator on Oasis VR](https://oasis-vr.vercel.app/cooking/). To leave the kitchen, open **Pause** and choose **Back to simulations**.
+
 Use Node.js 22.13 or newer. From the repository root, run
 
 ```sh
@@ -16,6 +18,8 @@ npm run dev
 Open [localhost:5173](http://localhost:5173/) in a browser with WebGL 2. On this branch `npm run dev:cooking` starts the same game. Use `npm run dev:tops` to play Tops.
 
 For a portable copy, run `npm run build:cooking`. Open `dist/Cooking-Simulator.html` directly for desktop play, or extract `dist/Cooking-Simulator.zip` and serve its single `index.html` over HTTPS. The game includes the code, fonts, graphics, narration, ambient sounds and effects. It makes no remote asset requests.
+
+The Oasis catalog hosts the game at `/cooking/` and adds `data-home="/"` to the opening `<html>` tag of its copy. This enables the return link only for that installation.
 
 ### Headset setup
 
