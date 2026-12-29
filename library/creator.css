@@ -27,7 +27,7 @@
 #workspace :is(button,a).primary {background:var(--accent);border-color:transparent;color:#fff}
 #workspace :is(button,a).primary:hover {background:#5075ff}
 #workspace button:disabled {opacity:.48;cursor:default}
-#workspace .danger {color:#ffaba4}
+#workspace button.danger {color:#ffaba4}
 #workspace :is(button,input,textarea,select,a):focus-visible {outline:3px solid #94b8ff;outline-offset:2px}
 #workspace a:not(.button) {text-decoration:underline;color:inherit;text-underline-offset:3px}
 #workspace .panel {background:var(--surface);border-radius:16px;border:1px solid var(--line);margin:14px 0 0;padding:clamp(16px,2.6vw,24px)}
@@ -69,3 +69,23 @@
  #workspace :is(button,a.button) {padding-inline:12px}
  #workspace .progress-list li {flex-basis:26%}
 }
+#workspace .link-name {display:flex;align-items:center;margin:6px 0 8px;border-radius:10px;background:#0e0f13;border:1px solid #ffffff29}
+#workspace .link-name:focus-within {outline:3px solid #94b8ff;outline-offset:2px}
+#workspace .link-name input {flex:1 1 60px;min-width:0;margin:0;border:0;background:none;outline:none;padding-right:0;text-align:right}
+#workspace .link-name span {flex:none;padding:0 14px 0 1px;color:var(--muted);font:450 15px/1.4 Inter,sans-serif}
+#workspace .warning {color:#ffe3b0;font-size:13px}
+#workspace label.check {display:flex;gap:4px;align-items:flex-start;line-height:1.45}
+#workspace label.check input {flex:none;margin-top:2px}
+#workspace section {margin-top:34px}
+#workspace .admin-game {display:flex;flex-wrap:wrap;gap:16px 20px;align-items:flex-start}
+#workspace .admin-game>img {width:190px;max-width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#0e0f13}
+#workspace .admin-game>div {flex:1 1 260px;min-width:0;margin:0}
+#workspace .agent-help {border-color:#5075ff80;background:#1b2036}
+#workspace .agent-help p {margin-bottom:8px}
+#workspace .agent-help button {margin-top:6px}
+#workspace .agent-help [role=status]:empty {display:none}
+#workspace .agent-help details {margin-top:12px}
+#workspace a.cover {flex:0 1 190px}
+#workspace a.cover img {display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#0e0f13}
+#workspace .admin-report {border-left:3px solid #ffb1ab;padding-left:12px;margin-bottom:16px}
+#workspace .admin-report p {margin:4px 0 0;white-space:pre-wrap}

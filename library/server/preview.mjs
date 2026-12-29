@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { readRecord, sessionPath } from './auth.mjs'
 import { libraryHost, validId } from './releases.mjs'
-import { available, member, projectRecord, ProjectError, validAccount } from './projects.mjs'
+import { member, ProjectError, validAccount } from './projects.mjs'
 
 const name = '__Host-OpenVRPreview'
 const duration = 600
@@ -49,8 +49,7 @@ export function acceptsTicket(request) {
     request.headers.get('content-type')?.split(';')[0] === 'application/x-www-form-urlencoded'
 }
 
-export async function checkAccess(store, request, projectId, id, secret, now) {
-  const project = (await projectRecord(store, projectId))?.data
+export async function checkAccess(store, request, project, id, secret, now) {
   if (!project || project.external || !validId(id)) return false
   const version = project.versions.find(version => version.id === id)
   if (!version) return false
@@ -68,7 +67,6 @@ export async function checkAccess(store, request, projectId, id, secret, now) {
     const proof = sign(secret, 'cookie', id, user, project.revision, now + duration * 1000)
     return name + '=' + proof + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + duration
   }
-  if (available(project, id) && (version.review === undefined || version.review === 'passed')) return 'live'
   // Game origins are siblings. SameSite by itself cannot distinguish a
   // game fetching its own private assets from another game making a request.
   const origin = request.headers.get('origin')
@@ -77,4 +75,22 @@ export async function checkAccess(store, request, projectId, id, secret, now) {
       (site && site !== 'same-origin' && site !== 'none' && request.headers.get('sec-fetch-dest') !== 'document')) return false
   const cookies = request.headers.get('cookie')?.split(/;\s*/).filter(item => item.startsWith(name + '='))
   return cookies?.length === 1 && !!await verify(store, secret, 'cookie', cookies[0].slice(name.length + 1), project, id, now)
+}
+
+// A page loads its files one by one. Remember which release its HTML came from,
+// so an update in between cannot mix two builds. The signature proves that this
+// release was public, because a visitor could otherwise ask for any build.
+const pinName = '__Host-OpenVRRelease', pinned = 12 * 3600
+const pinText = (project, id, expires) => [project, id, expires].join('.')
+export function pin(secret, project, id, now) {
+  if (!secret) return
+  const expires = now + pinned * 1000
+  return pinName + '=' + id + '.' + expires + '.' + signature(secret, 'release', pinText(project, id, expires)).toString('base64url') +
+    '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + pinned
+}
+export function readPin(request, secret, project, now) {
+  const cookies = request.headers.get('cookie')?.split(/;\s*/).filter(item => item.startsWith(pinName + '=')) ?? []
+  const [id, expires, auth, extra] = cookies.length === 1 ? cookies[0].slice(pinName.length + 1).split('.') : []
+  if (!secret || extra !== undefined || !validId(id) || !/^\d{1,15}$/.test(expires) || Number(expires) <= now || !/^[\w-]{43}$/.test(auth)) return
+  if (timingSafeEqual(signature(secret, 'release', pinText(project, id, expires)), Buffer.from(auth, 'base64url'))) return id
 }

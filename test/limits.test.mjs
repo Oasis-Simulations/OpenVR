@@ -5,7 +5,6 @@ import { createAccounts } from '../library/api/accounts.mjs'
 import { createCatalog } from '../library/api/catalog.mjs'
 import { createProjects } from '../library/api/projects.mjs'
 import { createPlay } from '../library/api/play.mjs'
-import { createRelease } from '../library/api/release.mjs'
 import { accountRules, clientNetwork, consume, deliveryRules, dimensions, Limited, network, projectRules } from '../library/server/limits.mjs'
 import { database } from '../library/server/metadata.mjs'
 import { fixture, origin } from './project-fixture.mjs'
@@ -55,24 +54,22 @@ test('account and project limits apply before provider or storage work and give 
   assert.equal(response.status, 503)
   assert.doesNotMatch(await response.text(), /database error/)
   assert.equal((await who.read()).projects.length, 0)
-  const release = createRelease(async () => ({}), { budget:denied })
-  await throttled(await release(req('release', {}, { 'content-type':'application/zip', 'x-openvr-mode':'first-person',
-    'x-openvr-units':'1', 'x-openvr-rights':'confirmed' })))
 })
 test('delivery checks current visibility before spending transfer bytes and bills only the requested range', async () => {
   const { store, account } = await fixture()
   const author = await account('a')
-  const game = (await author.upload(await author.create())).projects[0]
+  let game = (await author.upload(await author.create())).projects[0]
   const v = game.versions[0]
   const amounts = []
   const handler = createPlay(async () => store, { budget: async rules => { amounts.push(rules[0][4]); await denied() } })
-  const file = () => handler(new Request(v.url + 'app.js', { headers: { Range:'bytes=2-8' } }))
+  const file = () => handler(new Request(game.url + 'app.js', { headers: { Range:'bytes=2-8' } }))
+  game = (await author.action(game, 'publish', { version:v.id, visibility:'private' })).projects[0]
   assert.equal((await file()).status, 404)
   assert.deepEqual(amounts, [])
-  await author.action(game, 'publish', { version:v.id, visibility:'unlisted' })
+  game = (await author.action(game, 'publish', { version:v.id, visibility:'unlisted' })).projects[0]
   await throttled(await file())
   assert.deepEqual(amounts, [7])
-  assert.equal((await handler(new Request(v.url, { method:'HEAD' }))).status, 200)
+  assert.equal((await handler(new Request(game.url, { method:'HEAD' }))).status, 200)
   assert.deepEqual(amounts, [7])
 })
 test('owner and site storage refusals remove unlinked binary objects', async () => {

@@ -5,13 +5,15 @@ import { lstat, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { choice, fail, number, readJSON } from './core.mjs'
+import { allows } from './scopes.mjs'
+import { categoryOf } from './categories.mjs'
 import { collect, details, folder, linkProject, manifestName, pull, readLink, uploadTitle } from './project.mjs'
 import { uploadGame } from './upload.mjs'
 
 const endpoint = '/api/projects'
 const visibilities = ['public', 'unlisted', 'private']
 const summary = p => p && ({ id: p.id, title: p.title, visibility: p.visibility, active: p.active,
-  url: p.visibility === 'private' ? null : p.url, revision: p.revision })
+  url: p.visibility === 'private' ? null : p.url, link: p.link ?? null, revision: p.revision, nameHidden: !!p.anonymous })
 const identity = (user, p) => '@' + user.handle + ' → ' + (p ? p.title + ' (' + p.id + ')' : 'new private game')
 const find = (projects, id) => projects.find(p => p.id === id)
 const newest = p => p.deployments?.[0]
@@ -194,8 +196,10 @@ export async function manage(ctx) {
   const release = p.versions?.find(v => v.id === version)
   const selected = selectDeployment(p, o.deployment, version)
   const save = async (action, extra = {}, question = action, context = {}) => {
-    if (user.scope === 'deploy' && !['submit','discard'].includes(action)) {
-      fail('scope_required', 'A deploy-only terminal cannot change a game or publish.', 'Use the dashboard or authorize a full terminal.')
+    if (!allows(user.scope, action)) {
+      if (allows('publish', action)) fail('scope_required', 'This terminal can only upload.', 'Ask the user to approve openvr login --scope publish, or publish from Your games on the website.')
+      fail('scope_required', 'This terminal cannot ' + ({ grant: 'change who can edit a game', revoke: 'change who can edit a game', delete: 'delete a game', remove: 'delete a release' }[action] || 'do that') + '.',
+        'Use Your games on the website.')
     }
     await confirm(question + ' for ' + label + '?', { ...target, ...context })
     const result = await request(endpoint, { action, project: p.id, revision: p.revision, ...extra })
@@ -213,10 +217,19 @@ export async function manage(ctx) {
       if (next.active !== version || next.visibility !== extra.visibility) fail('publish_mismatch', 'The release is not active at the requested visibility.', 'Check openvr status.')
       return { ...(d ? report(next, d, origin) : { game: summary(next), releaseId: version }),
         details: details(next), publishedUrl: next.visibility === 'private' ? null : next.url,
-        message: next.visibility === 'private' ? 'Private preview only. Sign in to play.' : 'Release published.' }
+        message: next.visibility === 'private' ? 'Private preview only. Sign in to play.' :
+          'Release published. The link stays the same for every update.' +
+          (next.visibility === 'public' ? ' OpenVR picks the games on its homepage.' : '') }
     }
     return { game: summary(next), details: details(next), ...(['related','media','achievements'].includes(action) && { [action]: next[action] }),
       ...(action === 'notes' && { release: next.versions.find(v => v.id === version) }) }
+  }
+  // Ask before proposing a name, so the creator sees the link they will get.
+  // The server claims it at publication and has the last word.
+  const findLink = async (wanted, title) => {
+    const { link } = await request(endpoint + '?' + new URLSearchParams({ project: p.id, title, ...(wanted ? { link: wanted } : {}) }))
+    if (link && !link.available) fail('link_unavailable', link.message, link.suggestion && 'Try --link ' + link.suggestion + '.', { ...target, suggestion: link.suggestion })
+    return link
   }
   if (command === 'publish' || command === 'rollback') {
     if (!version || !release || (o.deployment && !selected)) fail('missing_release', 'Choose an existing release ID.', 'Run openvr releases.')
@@ -229,10 +242,26 @@ export async function manage(ctx) {
     if (command === 'rollback') return save('rollback', { version, visibility }, 'Restore ' + version + ' as ' + visibility, { version, visibility })
     const changes = { ...(o['overwrite-metadata'] && details(await readJSON(join(root, manifestName)))), ...details(o) }
     const proposed = { ...(!p.active && details(selected?.details || {})), ...details(p), ...changes }
-    const prompt = { version, visibility, details: proposed, jam: o.jam }
+    // Left out unless asked for, so an update keeps the current choice.
+    const anonymous = o['hide-name'] ? true : o['show-name'] ? false : undefined
+    if (visibility === 'private' && o.link) fail('link_private', 'Only a game that others can play has a link.', 'Leave out --link, or choose public or unlisted.')
+    // openvr.json only names a game that has no link yet. Later changes are deliberate.
+    const manifest = p.link ? {} : await readJSON(join(root, manifestName), {})
+    const wanted = o.link ?? (p.link ? undefined : manifest.link || undefined)
+    if (wanted !== undefined && typeof wanted !== 'string') fail('invalid_manifest', 'The link field must be text.')
+    const found = visibility !== 'private' && allows(user.scope, 'publish') && (wanted ? wanted !== p.link : !p.link)
+      ? await findLink(wanted, proposed.title) : undefined
+    const prompt = { version, visibility, link: visibility === 'private' ? null : found?.url ?? p.url, details: proposed,
+      category: p.categorySet ? p.category : categoryOf(proposed.genre), jam: o.jam, nameHidden: anonymous ?? !!p.anonymous }
     log('Confirm game details\n' + JSON.stringify(prompt, null, 2))
     if (o.yes && !o['confirm-details']) fail('confirm_details', 'Review the proposed details before publishing.', 'Check the details. Add --confirm-details only after approval.', { ...target, ...prompt })
-    return save('publish', { version, visibility, details: proposed, jam: o.jam }, 'Confirm details and publish ' + version + ' as ' + visibility, prompt)
+    return save('publish', { version, visibility, details: proposed, jam: o.jam, anonymous, link: found?.name }, 'Confirm details and publish ' + version + ' as ' + visibility, prompt)
+  }
+  if (command === 'rename') {
+    if (!args[0]) fail('missing_link', 'Supply the new link name.', 'Use openvr rename NAME.')
+    const found = allows(user.scope, 'rename') ? await findLink(args[0], p.title) : { url: args[0] }
+    return save('rename', { link: args[0] }, 'Change the link to ' + found?.url + '. The old link will lead there, and progress that players saved in their browser stays at the old link',
+      { link: found?.url })
   }
   if (command === 'submit') {
     if (!version) fail('missing_release', 'Specify a release to review.')

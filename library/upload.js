@@ -1,23 +1,10 @@
 import { limits, uploadGame } from '../cli/upload.mjs'
+import { scopes } from '../cli/scopes.mjs'
+import { installCommand, publishPrompt } from './agent-guide.js'
+import { agentHelp } from './agent-help.js'
 
-const install = 'npm i -g https://openvr.dev/cli.tgz'
-const login = 'openvr login --scope deploy'
 const prepare = 'Prepare this game for browser upload. Work locally and do not deploy, sign in, send an MCP draft or publish. Read https://openvr.dev/agents.md. Export static files with index.html at the root and relative paths. Check the limits and ask before removing anything. Write openvr.json beside index.html without a build section, leaving unspecified metadata on Auto. Test the game locally, then give me the folder path and a ZIP of its contents.'
 
-function agentPrompt(build, handle, project) {
-  const task = build
-    ? 'Build a browser game for OpenVR. First ask for my game idea. If I have none, propose three genres with a core loop, hook and visual direction for each. Wait for my choice. Aim for smooth play on average laptops.'
-    : 'Deploy the game in this folder to a private OpenVR preview.'
-  const target = project
-    ? 'Confirm the target and run openvr link ' + project.id + ' --account ' + handle + '.'
-    : 'Confirm the target. Link an existing game by ID or use --new only if I approve a new game.'
-  return [
-    task + ' Read https://openvr.dev/agents.md.',
-    'Ask before installing or updating with ' + install + '. Read the packaged guide with openvr skills show. Run openvr setup --dry-run, then use openvr setup --yes only with my approval or skip with openvr setup --no-skills.',
-    'Inspect the build, validate it and test locally. Ask separately before sign-in, every deployment and publication. Check openvr whoami. If needed, run ' + login + ' --json and let me approve the code for @' + handle + '.',
-    'Check openvr games and openvr limits. ' + target + ' Watch the review and return the tracking and private preview links. Stop before publishing.',
-  ].join('\n\n')
-}
 const stages = {
   validating: 'Validating files', packaging: 'Packaging game', uploading: 'Uploading privately', checking: 'Server checks',
   preview: 'Private preview ready', reviewing: 'Automatic review', ready: 'Ready to publish', failed: 'Review needs attention',
@@ -121,7 +108,8 @@ function fromFolder(files, name) {
   return { files, name:name || 'Game folder', bytes:files.reduce((n,item) => n + (item.file || item).size, 0) }
 }
 
-export function uploadScreen({ root, request, account, data, project, file, navigate, signal }) {
+export function uploadScreen({ root, request, account, data, project, file, publishing, navigate, signal }) {
+  const action = publishing ? 'Upload and continue' : 'Upload privately'
   const main = block('up-screen')
   const tabs = block('up-tabs'), choices = block('up-choices'), body = block('up-body')
   const mode = block('up-mode', tabs, choices)
@@ -186,6 +174,12 @@ export function uploadScreen({ root, request, account, data, project, file, navi
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() }, { signal })
   signal.addEventListener('abort', () => { clearTimeout(timer); job?.abort() }, { once:true })
 
+  // The same request either ends with a public link or stops at a preview.
+  const goal = document.createElement('select')
+  goal.append(new Option('Publish the game', 'publish'), new Option('Keep it private and stop', 'upload'))
+  goal.onchange = () => { switchPage(page); goal.focus() }
+  const goalField = field('After the checks pass', goal)
+
   function switchPage(next) {
     if (job) return
     page = next
@@ -199,14 +193,18 @@ export function uploadScreen({ root, request, account, data, project, file, navi
       body.classList.add('up-one')
     } else {
       body.classList.remove('up-one')
-      const prompt = agentPrompt(page === 'build', account.handle, project)
-      column.append(copyable(prompt, null, page === 'build' ? 'Build with your agent' : 'Hand it to your agent'))
-      const guide = muted('Use Claude Code, Codex, Cursor or OpenCode. ')
+      const only = goal.value === 'upload'
+      const login = 'openvr login --scope ' + (only ? 'deploy' : 'publish')
+      const prompt = publishPrompt({ goal: page === 'build' ? 'new' : project?.active ? 'update' : 'existing', upload: only, handle: account.handle, project: project?.id })
+      column.append(goalField, copyable(prompt, null, page === 'build' ? 'Build with your agent' : 'Let your agent do it'),
+        muted((only ? 'Your agent tests the game, uploads it and gives you a private preview.' : 'Your agent tests the game, publishes it here and gives you the link.') +
+          ' To sign in, it shows you a link and a code. Check the code and choose Allow access.'))
+      const guide = muted('Works with Claude Code, Codex, Cursor and other agents that can use your computer. ')
       guide.append(link('Read the agent guide', '/agents.md'))
       column.append(guide)
       if (page === 'cli') {
         const steps = [
-          [install, 'Install or update the CLI with Node.js 22.13 or newer.'],
+          [installCommand(), 'Install or update the CLI with Node.js 22.13 or newer.'],
           ['openvr setup --dry-run', 'Preview the optional agent files.'],
           ['openvr setup', 'Approve the files you want or skip with openvr setup --no-skills.'],
           ['openvr init .', 'Create openvr.json if missing. Check the build settings.'],
@@ -220,22 +218,25 @@ export function uploadScreen({ root, request, account, data, project, file, navi
             project ? 'Upload the tested build privately to this game.' : 'Create a new private game with the tested build. For updates, start from the existing game in Your games.'],
           ['openvr status --watch', 'Follow server checks and automatic review.'],
           ['openvr open --preview', 'Play the private preview in your signed-in browser.'],
+          ...(only ? [] : [['openvr publish --visibility ' + (project?.active ? project.visibility : 'public'),
+            'Publish the build you uploaded. The other choices are public (Public), unlisted (Anyone with the link) and private (Only me).']]),
         ]
         column.append(element('h3','Run it yourself','up-manual'), muted('Builds may run project scripts or install dependencies. Use --no-install to skip CLI dependency installation.'))
         column.append(block('up-commands', ...steps.map(([text,description]) => copyable(text, description))))
       }
+      const access = scopes[only ? 'deploy' : 'publish']
       const side = block('up-side', waiting,
-        muted('Use your OpenVR account for private previews. Deploy-only access lets a terminal upload games. You decide when to publish.'),
-        muted('Anonymous MCP drafts are separate. Anyone with the link can read the code for 30 minutes. Drafts won’t appear here.'))
+        muted('This terminal can: ' + access.can), muted('It can’t: ' + access.cannot),
+        muted('MCP can’t publish. It gives an agent the starter game and conversion tools. Anyone with the link to an MCP draft can read the code for 30 minutes. Drafts won’t appear here.'))
       body.replaceChildren(column, side)
     }
     listen()
   }
   const upload = button('Upload', () => switchPage(source ? 'drop' : 'cli'))
   const build = button('Build', () => switchPage('build'))
-  const cli = button('CLI', () => switchPage('cli'))
+  const cli = button('With your agent', () => switchPage('cli'))
   cli.append(element('span','Recommended'))
-  const drop = button('Drop', () => switchPage('drop'))
+  const drop = button('Choose files', () => switchPage('drop'))
   tabs.append(upload, build)
   choices.append(cli, drop)
   const controls = [upload,build,cli,drop]
@@ -263,7 +264,7 @@ export function uploadScreen({ root, request, account, data, project, file, navi
       retention.hidden = !source.zip
       retention.textContent = source.zip ?
         'OpenVR stores this original ZIP (' + size(source.bytes) + ') privately until the release is removed. Both the ZIP and the playable files count toward your storage limit. To upload only playable files, choose a folder.' : ''
-      submit.textContent = 'Upload privately'
+      submit.textContent = action
       details.hidden = false
       activity.hidden = true
     } catch (error) { if (id === selection) errorText(error) }
@@ -303,11 +304,13 @@ export function uploadScreen({ root, request, account, data, project, file, navi
   const rights = field('', consent)
   rights.className = 'up-consent'
   rights.append('I have the rights to upload this game and its assets.')
-  const submit = button('Upload privately', start, 'primary')
+  const submit = button(action, start, 'primary')
   submit.disabled = true
   consent.onchange = () => { submit.disabled = !consent.checked }
   const retention = element('p')
-  const details = block('up-details', retention, rights, block('actions', submit))
+  const next = muted('Next, OpenVR checks the files. Then you choose who can play and publish.')
+  next.hidden = !publishing
+  const details = block('up-details', next, retention, rights, block('actions', submit))
   details.hidden = true
   const update = {}
   if (project?.versions.length) {
@@ -333,7 +336,7 @@ export function uploadScreen({ root, request, account, data, project, file, navi
   helper.append(element('summary', 'Ask an agent to prepare your files'), copyable(prepare))
   const dropPane = block('up-column', zone, message, bounds, storage,
     muted('Keep credentials and private files out. To retry an interrupted upload, choose the same build. OpenVR skips verified parts.'),
-    details, activity, helper)
+    details, activity, helper, agentHelp({ goal: project?.active ? 'update' : 'existing', handle: account.handle, project: project?.id }))
   if (project) {
     const used = project.versions.reduce((sum, v) => sum + v.bytes, 0)
     bounds.textContent += ' This game has ' + project.versions.length + ' releases using ' + size(used) + '.'
@@ -373,7 +376,7 @@ export function uploadScreen({ root, request, account, data, project, file, navi
           return project
         },
       })
-      if (!signal.aborted) navigate('deployment/' + result.deployment.id)
+      if (!signal.aborted) navigate((publishing ? 'publish/' : 'deployment/') + result.deployment.id)
     } catch (error) {
       if (signal.aborted) return
       if (job.signal.aborted) status.textContent = 'Upload cancelled. Select this same build to resume.'

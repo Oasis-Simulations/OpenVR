@@ -3,8 +3,9 @@ import { accountLimit, Limited } from '../server/limits.mjs'
 // host-only OpenVR session.
 import { createProvider } from '../server/supabase.mjs'
 import { AccountError, findProfile, handleAction, terminalAction } from '../server/identity.mjs'
-import { publicGames } from '../server/projects.mjs'
+import { officialGames, officialHandle, officialName, publicGames } from '../server/projects.mjs'
 import { publicHandle } from '../server/auth.mjs'
+import { isAdmin } from '../server/admin.mjs'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { libraryHost, openStore, requestHost } from '../server/releases.mjs'
 import { cookie, cookieName, readCookie, writeRecord, hash, getUser, ttl, sessionPath } from '../server/auth.mjs'
@@ -18,7 +19,7 @@ const reply = (body, status = 200, cookies = []) => {
 }
 const fail = (error, status = 400) => reply({ error }, status)
 const publicInfo = user => user && ({ id: user.id, name: user.handle || user.name, email: user.email,
-  handle: user.handle, scope: user.scope || 'full' })
+  handle: user.handle, scope: user.scope || 'full', ...(isAdmin({ scope: 'full', ...user }) && { admin: true }) })
 const redirect = (where, cookies) => {
   const headers = new Headers({ Location: origin + '/' + where, 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' })
   for (const value of cookies) headers.append('Set-Cookie', value)
@@ -78,6 +79,10 @@ export function createAccounts({ open = openStore, key = process.env.OPENVR_SESS
       }
       if (!post) {
         if (url.searchParams.has('profile')) {
+          // OpenVR's own page. Nobody can claim this handle.
+          if (url.searchParams.get('profile').toLowerCase() === officialHandle) {
+            return reply({ handle: officialHandle, name: officialName, official: true, games: await officialGames(store) })
+          }
           const profile = await findProfile(store, url.searchParams.get('profile'))
           return reply({ handle: profile.handle, games: await publicGames(store, profile.id) })
         }
@@ -107,7 +112,7 @@ export function createAccounts({ open = openStore, key = process.env.OPENVR_SESS
         return reply(await handleAction(store, user, input))
       }
       if (action === 'google') {
-        const to = /^#(?:creator|return-upload\/[a-f0-9-]{36}|device\/[A-F0-9-]{11}|(?:deployment|preview|game|upload)\/[a-z0-9-]{1,64}|upload)$/.test(input.to) ? input.to : '#creator'
+        const to = /^#(?:creator|return-upload\/[a-f0-9-]{36}|device\/[A-F0-9-]{11}|(?:deployment|preview|publish|game|upload)\/[a-z0-9-]{1,64}|upload|admin)$/.test(input.to) ? input.to : '#creator'
         const { verifier, url } = provider.google()
         return reply({ url }, 200, [cookie(pkce, seal({ verifier, to }, key, 600), 600).replace('Strict', 'Lax')])
       }

@@ -1,4 +1,6 @@
 import { gamesScreen } from './creator-games.js'
+import { reportForm } from './report.js'
+import { scopes } from '../cli/scopes.mjs'
 
 // All values supplied by publishers, archives and the server are rendered as
 // text. The launcher never injects a creator's HTML, even for private previews.
@@ -17,14 +19,14 @@ const field = (parent, title, props = {}, tag = 'input') => {
   parent.append(label)
   return input
 }
-let view, waitingFile
-export async function show(root, file) {
+let view, waitingFile, waitingPublish
+export async function show(root, file, publish = false) {
   const dialog = root.closest('dialog')
   const heading = dialog.querySelector('#creator-heading')
   view?.abort()
   view = new AbortController()
   const { signal } = view
-  if (file) waitingFile = file
+  if (file) { waitingFile = file; waitingPublish = publish }
   const [page, id] = location.hash.slice(1).split('/')
   const profile = !page && location.pathname.startsWith('/@')
   let user
@@ -85,14 +87,18 @@ export async function show(root, file) {
     return data
   }
   const accounts = (action, input) => api('accounts', action && { action, ...input })
-  const request = data => api('projects', data)
+  const request = (data, query = '') => api('projects' + query, data)
   function session(current) {
     user = current
     const signin = document.querySelector('#signin')
     if (signin) signin.textContent = user ? 'Your games' : 'Sign in'
+    const admin = document.querySelector('#admin')
+    if (admin) admin.hidden = !user?.admin
     try {
-      if (user) localStorage.setItem('openvr.account', '1')
-      else localStorage.removeItem('openvr.account')
+      for (const [key, on] of [['openvr.account', user], ['openvr.admin', user?.admin]]) {
+        if (on) localStorage.setItem(key, '1')
+        else localStorage.removeItem(key)
+      }
     } catch { /* Private browsing can disable storage. */ }
   }
   const logout = () => button('Sign out', async () => {
@@ -102,7 +108,7 @@ export async function show(root, file) {
     navigate('creator', true)
   })
   function signIn() {
-    screen('Sign in or create an account.', true)
+    screen(waitingFile && waitingPublish ? 'Sign in to publish.' : 'Sign in or create an account.', true)
     const google = button('Continue with Google', async () => {
       // A local conversion can be over 100 MB. Keep its File in this tab's
       // memory throughout OAuth instead of persisting it or uploading early.
@@ -150,7 +156,7 @@ export async function show(root, file) {
     const mark = el('img', '', { src: '/assets/google.svg', alt: '', width: 20, height: 20 })
     mark.setAttribute('aria-hidden', 'true')
     google.prepend(mark)
-    if (waitingFile) body.append(el('p', 'Ready to upload · ' + waitingFile.name))
+    if (waitingFile) body.append(el('p', 'Ready to upload · ' + waitingFile.name + '. It stays open here while you sign in.'))
     const login = form()
     const email = field(login, 'Email address', { type: 'email', name: 'email', autocomplete: 'username',
       placeholder: 'you@example.com', required: true, maxLength: 254 })
@@ -223,7 +229,7 @@ export async function show(root, file) {
     body.append(panel(el('h3', 'Your account ID'), el('p', 'Share this ID with an owner to join their project.'), el('code', user.id)), tokens)
     void accounts('tokens').then(({ tokens: items }) => {
       if (!items.length) tokens.append(el('p', 'No active tokens'))
-      for (const token of items) tokens.append(actions(el('span', token.name + ' · ' + token.scope),
+      for (const token of items) tokens.append(actions(el('span', token.name + ' · ' + (scopes[token.scope]?.label || token.scope)),
         button('Revoke', async () => {
           await accounts('token-revoke', { id: token.id })
           navigate('settings', true)
@@ -239,7 +245,8 @@ export async function show(root, file) {
       body.replaceChildren(el('p', info[status] || 'This request is unavailable.'), link('Your games', '#creator', 'button'))
     }
     if (result.status !== 'pending') return state(result.status)
-    const confirm = el('label', 'I ran openvr login and the codes match.')
+    const access = scopes[result.scope]
+    const confirm = el('label', 'I or my agent ran openvr login, and the codes match.')
     const check = el('input', '', { type: 'checkbox' })
     confirm.prepend(check)
     const decide = async action => {
@@ -251,8 +258,9 @@ export async function show(root, file) {
     allow.disabled = true
     check.onchange = () => { allow.disabled = !check.checked; allow.dataset.blocked = String(!check.checked) }
     body.append(el('strong', '@' + user.handle), el('p', user.email || user.id),
-      el('p', result.scope === 'deploy' ? 'Deploy-only access can upload private builds. It cannot publish.'
-        : 'Full access lets this terminal upload, publish and delete games and manage tokens.'),
+      el('h3', access.label), el('p', 'This lets the terminal ' + access.can[0].toLowerCase() + access.can.slice(1)),
+      ...(access.cannot ? [el('p', 'It can’t ' + access.cannot[0].toLowerCase() + access.cannot.slice(1))] : []),
+      el('p', 'Only approve a code you started yourself. Anyone with this access can act on your games.', { className: 'warning' }),
       box('device', id), el('small', 'Expires at ' + new Date(result.expiresAt).toLocaleTimeString()), confirm,
       actions(allow, button('Deny', () => decide('deny'))), logout())
     const timer = setTimeout(() => state('expired'), Math.max(0, Date.parse(result.expiresAt) - Date.now()))
@@ -274,14 +282,24 @@ export async function show(root, file) {
     if (!user.handle) return handleSetup()
     if (page === 'settings') return handleSetup(true)
     if (page === 'device') return device()
+    if (page === 'admin') {
+      const { adminScreen } = await import('./admin.js')
+      return adminScreen({ body, screen, button, link, el, box, actions, showError, signal, admin: input => api('admin', input) })
+    }
     screen('Your games')
     body.append(el('p', 'Loading games…'))
     const data = await request()
     if (signal.aborted) return
-    const file = waitingFile
+    const file = waitingFile, publishing = !!file && waitingPublish
     waitingFile = null
-    await gamesScreen({ user, data, page, id, file, signal, reopen: selected => show(root, selected), request, body, screen, button, navigate,
+    await gamesScreen({ user, data, page, id, file, publishing, signal, reopen: selected => show(root, selected, publishing), request, body, screen, button, navigate,
       logout, el, actions, panel, link, field, showError, form, box })
+  }
+  function report(game) {
+    const holder = el('div')
+    const open = button('Report game', () => { open.replaceWith(reportForm(game)) })
+    holder.append(open)
+    return holder
   }
   screen('OpenVR', true)
   body.append(el('p', 'Connecting…'))
@@ -289,9 +307,22 @@ export async function show(root, file) {
     if (profile) {
       const name = location.pathname.slice(2).split('/')[0]
       const data = await api('accounts?profile=' + encodeURIComponent(name))
-      screen('@' + data.handle)
-      if (!data.games.length) body.append(el('p', 'No public games yet'))
-      for (const game of data.games) body.append(panel(el('h3', game.title), el('p', game.description), link('Play in browser', game.url, 'button primary', true)))
+      screen(data.official ? data.name : '@' + data.handle)
+      const { length } = data.games
+      body.append(el('p', (data.official ? 'Official games from OpenVR' : 'Creator on OpenVR') + ' · ' +
+        (length ? length + (length === 1 ? ' public game' : ' public games') : 'No public games yet')))
+      for (const game of data.games) {
+        const text = box('', el('h3', game.title), el('p', game.description), actions(link('Play ' + game.title, game.url, 'button primary'), report(game)))
+        const row = box('panel admin-game', text)
+        if (game.cover) {
+          const cover = link('', game.url, 'cover')
+          cover.tabIndex = -1
+          cover.setAttribute('aria-hidden', 'true')
+          cover.append(el('img', '', { src: game.cover, alt: '', referrerPolicy: 'no-referrer', onerror: () => cover.remove() }))
+          row.prepend(cover)
+        }
+        body.append(row)
+      }
       body.append(actions(link('Back to OpenVR', '/')))
     } else await signedIn((await accounts()).user)
   } catch (e) {

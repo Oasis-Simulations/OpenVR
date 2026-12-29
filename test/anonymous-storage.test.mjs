@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import test from 'node:test'
-import { zipSync } from 'fflate'
 import { createRelease } from '../library/api/release.mjs'
 import { anonymousStorage } from '../library/server/anonymous-storage.mjs'
 import { database } from '../library/server/metadata.mjs'
-import { publish, saveBuild, unpublish } from '../library/server/releases.mjs'
+import { saveBuild, unpublish } from '../library/server/releases.mjs'
+import { oldRelease } from './old-release.mjs'
 
 const files = { 'index.html': Buffer.from('<p>Test</p>'), 'café.txt': Buffer.from('🦊') }
 const hash = id => createHash('sha256').update(id).digest('hex')
@@ -17,27 +17,20 @@ function fixture() {
     async remove(key) { events.push('remove'); blobs.delete(key) },
   }
   const ledger = {
-    async reserve(key, bytes) { events.push('reserve'); reservations.set(key, bytes); return true },
     async release(key) { events.push('refund'); return reservations.delete(key) },
   }
-  const handle = createRelease(async () => ({
-    store, secret: 'fixture', cache: counts, convert: async () => ({ files }),
-  }), { ledger, log() {} })
+  const handle = createRelease(async () => ({ store, secret: 'fixture', cache: counts }), { ledger, log() {} })
   const send = data => handle(new Request('https://openvr.dev/api/release', {
-    method: data ? 'DELETE' : 'POST',
-    headers: { origin: 'https://openvr.dev', 'content-type': data ? 'application/json' : 'application/zip',
-      'x-openvr-rights': 'confirmed', 'x-openvr-mode': 'first-person', 'x-openvr-units': '1' },
-    body: data ? JSON.stringify(data) : zipSync(files),
+    method: 'DELETE', headers: { origin: 'https://openvr.dev', 'content-type': 'application/json' }, body: JSON.stringify(data),
   }))
-  return { blobs, events, reservations, store, ledger, send }
+  // Earlier releases reserved their exact size when they were made.
+  const host = () => oldRelease(store, files, reservations)
+  return { blobs, events, reservations, store, ledger, send, host }
 }
 
-test('anonymous API reserves exact bytes and credits only after authorized, complete deletion', async () => {
-  const { events, reservations, blobs, store, send } = fixture()
-  const response = await send()
-  assert.equal(response.status, 201)
-  const game = await response.json()
-  assert.deepEqual(events, ['reserve', 'write', 'write'])
+test('an earlier anonymous release returns its capacity only after authorized, complete deletion', async () => {
+  const { events, reservations, blobs, store, send, host } = fixture()
+  const game = await host()
   assert.deepEqual([...reservations], [[hash(game.id), [...blobs.values()].reduce((sum, b) => sum + b.length, 0)]])
   assert.equal((await send({ ...game, deleteToken: 'x'.repeat(43) })).status, 404)
   assert.equal(reservations.size, 1)
@@ -57,28 +50,21 @@ test('anonymous API reserves exact bytes and credits only after authorized, comp
   assert.equal(events.filter(e => e === 'refund').length, 1)
 })
 
-test('storage full or offline prevents both writes, but offline credits never block removal', async () => {
-  const { ledger, send, events, blobs } = fixture()
-  const game = await (await send()).json()
+test('an unavailable ledger never blocks removal', async () => {
+  const { ledger, send, host, events, blobs } = fixture()
+  const game = await host()
   events.length = 0
-  ledger.reserve = async () => false
-  const denial = await send()
-  assert.equal(denial.status, 503)
-  assert.match((await denial.json()).error, /storage is full/)
   Object.assign(ledger, anonymousStorage(async () => { throw Error('offline') }))
-  assert.equal((await send()).status, 503)
-  assert.deepEqual(events, [])
   assert.equal((await send(game)).status, 200)
+  assert.deepEqual(events, ['remove', 'remove'])
   assert.equal(blobs.size, 0)
 })
 
-test('legacy deletes and managed builds never consume capacity, uncertain writes keep it reserved', async () => {
-  const { store, ledger, reservations } = fixture()
-  const old = await publish(store, files)
+test('releases from before the ledger and managed builds never change its capacity', async () => {
+  const { store, ledger, reservations, host } = fixture()
+  await host()
+  const old = await oldRelease(store, files)
   await saveBuild(store, files, old.id)
-  store.put = async () => { throw Error('uncertain write') }
-  await assert.rejects(publish(store, files, ledger), /uncertain write/)
-  assert.equal(reservations.size, 1)
   assert.equal(await unpublish(store, old.id, old.deleteToken, ledger), true)
   assert.equal(reservations.size, 1)
 })
@@ -101,15 +87,19 @@ test('anonymous SQL ledger serializes concurrent reservations and refunds once',
         from unnest(array['anon','authenticated','openvr_runtime']) as r
         cross join unnest(array['openvr.anonymous_storage','openvr.anonymous_reservations']) as t`
       assert.deepEqual({ ...grants }, { role: 'openvr_runtime', exposed: false, callable: false })
-      const ledger = anonymousStorage(() => tx)
+      // Nothing reserves space any more. Existing reservations still need the
+      // same exact accounting when their owner removes the game.
+      const reserving = db => ({ ...anonymousStorage(() => db),
+        reserve: async (key, bytes) => (await db`select openvr.reserve_anonymous(${key}, ${bytes}::bigint) as ok`)[0].ok })
+      const ledger = reserving(tx)
       assert.equal(await ledger.reserve(a, 1), true)
       await assert.rejects(sql.begin(async other => {
         await other`set local lock_timeout = '200ms'`
-        await anonymousStorage(() => other).reserve(b, 1)
+        await reserving(other).reserve(b, 1)
         throw rollback
       }), { code: '55P03' })
-      await assert.rejects(tx.savepoint(inner => anonymousStorage(() => inner).reserve(a, 1)), { code: '23505' })
-      await assert.rejects(tx.savepoint(inner => anonymousStorage(() => inner).reserve(id(), -1)), /Invalid reservation/)
+      await assert.rejects(tx.savepoint(inner => reserving(inner).reserve(a, 1)), { code: '23505' })
+      await assert.rejects(tx.savepoint(inner => reserving(inner).reserve(id(), -1)), /Invalid reservation/)
       assert.equal(await ledger.reserve(b, cap - 1), true, 'Use an isolated database with an empty anonymous ledger')
       await ledger.release(id())
       assert.equal(await ledger.reserve(id(), 1), false)

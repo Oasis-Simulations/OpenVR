@@ -6,17 +6,17 @@ OpenVR is an open-source WebXR launcher, viewer and game converter. Use it to bu
 
 ## Play
 
-[OpenVR](https://openvr.dev) features **Hands-On Practice**. Choose **Play in browser** to open the workshop directly. On Quest 3, choose **Enter VR** to open the picker, point at the cover and select **Play in VR**. The picker closes and opens the publisher’s site. Choose **Enter VR** there to start the game’s own session. [Quest guide](docs/game.md)
+[OpenVR](https://openvr.dev) features games such as **Hands-On Practice**. Choose **Play** to go straight to the game’s page. On Quest 3, choose **Enter VR** there. **Browse games in VR** is an optional gallery for looking around first. The name on a cover shows who made the game and leads to their public games. [Quest guide](docs/game.md)
 
-Playing public games and converting files require no account. The publisher hosts the workshop separately. Cloning this repository gives you the platform and tools. OpenVR hosts uploaded games for you. Creators need no GitHub repository, cloud account or database.
+Playing public games and converting files require no account. Hosting a game does. OpenVR hosts uploaded games for you. Creators need no GitHub repository, cloud account or database. Cloning this repository gives you the platform and tools. **Hands-On Practice** runs on its own separate host.
 
 ## Upload or build a game
 
-**Upload** hosts a finished browser game as supplied. To add headset tracking to a compatible Three.js game, start with [Port a game](https://openvr.dev/#port), test the result and choose **Add to a project**.
+**Upload** hosts a finished browser game as supplied. To add headset tracking to a compatible Three.js game, start with [Port a game](https://openvr.dev/#port), test the result and choose **Publish**. You sign in and continue with the same game.
 
-[Sign in](https://openvr.dev/#creator) with Google or an email and password. Claim a handle and choose **Upload your game**. Use **Drop** for a built folder or ZIP, **CLI** for a local checkout, or **Build** for an agent prompt. Every upload starts private. Test the preview and review the findings before publishing. OpenVR keeps the live version online during updates. Publish explicitly or roll back from the dashboard. [Storage and retention](docs/storage.md)
+[Sign in](https://openvr.dev/#creator) with Google or an email and password. Claim a handle and choose **Upload your game**. Use **Choose files** for a built folder or ZIP, or **With your agent** for a prompt and the commands behind it. Every upload starts private. Test the preview and review the findings before publishing. OpenVR keeps the live version online during updates. Publish explicitly or roll back from the dashboard. [Storage and retention](docs/storage.md)
 
-Install the [OpenVR CLI](cli/README.md) with `npm i -g https://openvr.dev/cli.tgz`. The [agent guide](cli/AGENTS.md) describes terminal authorization, deployment and publication. The viewer SDK and the CLI are independent packages. The default CLI authorization is deploy-only. Publish a reviewed version from the dashboard or explicitly authorize a full terminal.
+Install the [OpenVR CLI](cli/README.md) with `npm i -g https://openvr.dev/cli.tgz`. The [agent guide](cli/AGENTS.md) describes terminal authorization, deployment and publication. The viewer SDK and the CLI are independent packages. The default CLI authorization only uploads. Publish from the dashboard, or authorize a terminal with `openvr login --scope publish`.
 
 ## Run locally
 
@@ -53,19 +53,19 @@ A play-page link alone cannot supply a standalone build. For compatible pages, t
 
 ## Build with an agent
 
-[Copy a prompt](https://openvr.dev/#agent) and give it to your coding agent with your idea or authorized project files. Drop its HTML or finished ZIP into the launcher. The [starter template](https://openvr.dev/openvr-starter.html) supplies an empty Three.js scene and render loop.
+[Copy a prompt](https://openvr.dev/#agent) for an agent that can use your computer. It can build or convert the game, test it, publish it and give you the link. You only approve a sign-in code and confirm the game. With a chat app, drop the HTML or ZIP it writes into the launcher instead. The [starter template](https://openvr.dev/openvr-starter.html) supplies an empty Three.js scene and render loop.
 
-Agents that support [MCP](docs/mcp.md) can use `https://openvr.dev/mcp`. With your permission, an agent can upload up to 64 KiB of HTML for review. Anyone with that link can read the draft for up to 30 minutes. You decide whether to publish. [Agent guide](docs/agents.md)
+Agents that support [MCP](docs/mcp.md) can use `https://openvr.dev/mcp` for the starter game and conversion tools. It cannot publish. The CLI does that. With your permission, an agent can upload up to 64 KiB of HTML for review. Anyone with that link can read the draft for up to 30 minutes. [Agent guide](docs/agents.md)
 
 ## Publish
 
 | What you want | What to use |
 | --- | --- |
 | Host your own build | Download the ZIP and use your own HTTPS host. Keep confidential logic on your server. |
-| Share a one-off port | **Publish and play** creates an [unlisted link](docs/publishing.md) without an account. The deletion key stays in the publishing browser. |
-| Manage builds with a team | **Add to a project** or open the [creator dashboard](https://openvr.dev/#creator). Sign in to preview private builds, publish a version, change its visibility or roll back. |
+| Share a game from OpenVR | Choose **Publish** and sign in. The game gets a permanent link such as `https://my-game.openvr.dev/`. You choose who can play and whether to show your name. |
+| Manage a hosted game | Open the [creator dashboard](https://openvr.dev/#creator). Preview private builds, publish an update at the same link, change who can play or roll back. |
 
-Anyone with an unlisted link can play. Private project previews require project access. Public versions appear in the public directory. The browser and headset pickers share a curated feed that updates without rebuilding the site. Browser-delivered files can be inspected by players. Keep source projects, private assets and credentials out of public builds and Git.
+A **Public** game’s link works at once and the game appears on your profile. OpenVR’s admins pick the games on the homepage and in the headset gallery. **Anyone with the link** keeps the game out of every list, and **Only me** requires project access. Games published earlier without an account [keep working](docs/publishing.md#links-published-without-an-account). Browser-delivered files can be inspected by players. Keep source projects, private assets and credentials out of public builds and Git.
 
 See [publisher controls](docs/publishers.md), [architecture](docs/architecture.md), [deployment](docs/releasing.md) and [contributing](CONTRIBUTING.md).
 

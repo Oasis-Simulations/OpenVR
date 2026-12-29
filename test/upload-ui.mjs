@@ -61,23 +61,32 @@ try {
     await click('Copy ' + text)
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), text)
   }
-  const handoff = text => {
+  const handoff = (text, privately) => {
     for (const part of [
       'https://openvr.dev/agents.md', 'npm i -g https://openvr.dev/cli.tgz', 'openvr skills show',
-      'openvr setup --dry-run', 'openvr setup --yes only with my approval', 'openvr setup --no-skills',
-      'Ask separately before sign-in, every deployment and publication', '@dev', 'openvr login --scope deploy --json',
-      'openvr games', 'openvr limits', 'private preview', 'Stop before publishing',
+      'don’t ask again for those steps', 'Still ask before you delete anything', 'Never approve it yourself', '@dev',
+      'openvr games', 'openvr limits', 'private preview', 'confirm them and that I have the rights',
+      ...(privately ? ['openvr login --scope deploy --json', 'Stop there and don’t publish'] :
+        ['openvr login --scope publish --json', 'openvr media', '--visibility public', 'Anyone with the link (unlisted)', 'Only me (private)', 'permanent link']),
     ]) assert(text.includes(part), 'Missing from agent prompt: ' + part)
-    assert.doesNotMatch(text, /--scope full/)
+    assert.doesNotMatch(text, privately ? /--scope (?:full|publish)|--visibility/ : /--scope full/)
   }
   await page.goto(origin,{waitUntil:'commit'})
   const deploy = await prompt()
-  assert.match(deploy, /Deploy the game/)
-  assert.match(deploy, /--new only if I approve/)
+  assert.match(deploy, /Take the game in this folder and publish it on OpenVR/)
+  assert.match(deploy, /use --new for a new one/)
   handoff(deploy)
+  await command('openvr login --scope publish')
+  await command('openvr publish --visibility public')
+  await page.getByText('Upload and publish your games, change who can play them').waitFor()
+  await page.getByText('Delete games or releases, change who can edit a game').waitFor()
+  await page.getByLabel('After the checks pass').selectOption('Keep it private and stop')
+  handoff(await prompt(), true)
   await command('openvr login --scope deploy')
+  assert.equal(await page.getByText('openvr publish --visibility').count(), 0)
+  await page.getByLabel('After the checks pass').selectOption('Publish the game')
   await command('openvr deploy . --no-build --account dev --new')
-  await page.getByText(/Anonymous MCP drafts.*Anyone with the link.*30 minutes/).waitFor()
+  await page.getByText(/MCP can’t publish.*Anyone with the link.*30 minutes/).waitFor()
   await page.getByText(/0 B of 12 GiB stored/).waitFor()
   for (const width of [1200,768,390,320]) {
     await page.setViewportSize({ width,height:800 })
@@ -99,10 +108,14 @@ try {
   await tracked.waitFor()
   assert.equal(await tracked.getAttribute('href'),'#deployment/'+deployed.deployment.id)
   await click('Upload')
-  await click('Drop')
+  await click('Choose files')
   await page.getByText(/4 GiB zipped.*5 GiB unpacked.*25,000 files.*1 GiB per file.*12 releases and 12 GiB/).waitFor()
   await page.getByText(/12 GiB total across all games.*original ZIPs.*uploader.*16 GiB per day/).waitFor()
   await page.getByText(/retry an interrupted upload, choose the same build/).waitFor()
+  // The same offer sits under the file picker.
+  await page.getByRole('heading', { name: 'Or let your agent do it' }).waitFor()
+  await click('Copy prompt to publish a game')
+  handoff(await page.evaluate(() => navigator.clipboard.readText()))
   await page.getByText('Ask an agent to prepare your files').click()
   assert.match(await prompt(), /do not deploy, sign in, send an MCP draft or publish/)
   const chooser = page.getByLabel('Choose a .zip')
@@ -127,6 +140,7 @@ try {
   await page.goto(origin + '?game=' + p.id, {waitUntil:'commit'})
   const update = await prompt()
   handoff(update)
+  assert.match(update, /^Take the game in this folder and publish it on OpenVR/, 'a game that isn’t live yet is published, not updated')
   const link = 'openvr link ' + p.id + ' --account dev'
   assert(update.includes(link))
   assert.doesNotMatch(update, /--new/)
@@ -138,7 +152,7 @@ try {
     await writeFile(join(dir,'index.html'),'<title>Folder</title><script src="./main.js"></script>')
     await writeFile(join(dir,'main.js'),'let frame = 0')
     await page.goto(origin, {waitUntil:'commit'})
-    await click('Drop')
+    await click('Choose files')
     await page.getByLabel('Choose folder').setInputFiles(dir)
     await page.getByRole('checkbox').waitFor()
     assert.equal(await page.getByText(/OpenVR stores this original ZIP/).count(),0)

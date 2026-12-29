@@ -48,7 +48,7 @@ const server = createServer(async (request, response) => {
     if (pathname === '/api/assist') {
       if (!hold) return json(bindings)
       response.on('close', () => { dropped++ })
-    } else if (pathname === '/api/release') json({ id: 'room', url: 'https://room.play.openvr.dev/', deleteToken: 'x' })
+    } else if (pathname === '/api/accounts') json({ user: null })
     else if (pathname === '/openvr-adapter.js') reply(adapter, 'text/javascript')
     // The worker needs no eval, imported scripts or other websites.
     else if (pathname === '/port-worker.js') reply(workerScript, 'text/javascript', { 'content-security-policy': "default-src 'none'; connect-src 'self'" })
@@ -155,16 +155,16 @@ try {
   const result = await save()
   assert.equal(Buffer.compare(result, chosen.bytes), 0)
   assert.match(strFromU8(unzipSync(result)['game.js']), /scene: other, camera: eye/)
-  await page.locator('#port-rights').check()
+  // Publishing asks for an account before anything leaves this browser.
+  const before = sent.length
   await page.locator('#port-publish-button').click()
-  await titled('Your game is live')
-  const published = sent.at(-1)
-  assert.equal(published.path, '/api/release')
-  assert.equal(Buffer.compare(published.body, unclear), 0, 'The original ZIP is still whole')
-  assert.deepEqual(JSON.parse(decodeURIComponent(published.headers['x-openvr-bindings'])), bindings)
+  await page.getByRole('heading', { name: 'Sign in to publish.' }).waitFor()
+  assert.equal(sent.length, before)
+  await page.keyboard.press('Escape')
+  await page.locator('#port').click()
+  await titled('Ready for VR')
 
   // A converter that crashes says so and can be tried again.
-  await page.locator('#importer [data-act=back]').click()
   await act('settings').click()
   workerScript = 'self.onmessage = () => { throw Error("private detail") }'
   await convert()

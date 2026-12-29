@@ -12,6 +12,7 @@ const destination = 'https://workshop.example/'
 // Exercise more titles than can fit around one ring.
 const catalog = { games: Array.from({ length: 11 }, (_, i) => ({
   id: 'workshop' + i, title: 'Workshop ' + i, url: i ? destination + i : destination, genre: 'Training', webxr: i !== 1,
+  publisher: i ? 'Maker' : 'OpenVR', ...(i ? { handle: 'Maker' } : { handle: 'openvr', official: true }),
 })) }
 let target = destination
 const browser = await chromium.launch({ channel: 'chromium' })
@@ -108,9 +109,23 @@ try {
   const chosen = title => page.waitForFunction(t => document.querySelector('#selection').textContent === t, title)
   const ended = () => page.waitForFunction(() => !window.session && !document.querySelector('#enter-picker').disabled)
   await page.goto(origin + '/')
-  await page.locator('#rail button[aria-pressed=true]').waitFor()
+  await page.locator('.rail button[aria-current=true]').waitFor()
   const current = await page.locator('#selection').textContent()
   if (live) target = (await (await page.request.get(origin + '/api/catalog')).json()).games[0].url
+  // The main button opens the game itself. It never starts VR on this site.
+  assert(await page.locator('#next-step').isVisible(), 'headset hint')
+  assert.equal(await page.locator('#start').innerText(), 'Play ' + current)
+  await Promise.all([page.waitForRequest(target), page.locator('#start').click()])
+  if (!live) {
+    // The details do the same.
+    await page.locator('#details').click()
+    assert.equal(await page.locator('#detail-play').innerText(), 'Play ' + current)
+    await Promise.all([page.waitForRequest(target), page.locator('#detail-play').click()])
+  }
+  assert.equal(await page.evaluate(() => sessions), 0)
+  assert(!requests.some(url => url.endsWith('/picker-xr.js')))
+  requests.length = 0
+  console.log('Play opens the game without entering VR first.')
   await page.evaluate(() => { window.deny = true })
   await page.locator('#enter-picker').click()
   await page.locator('#vr-help').waitFor()
@@ -139,24 +154,28 @@ try {
   await switchGame(1)
   if (!live) {
     await chosen('Workshop 1')
-    // A browser-only release has no VR launch target.
-    await aim(-.6, -.745)
-    await tap()
-    await page.evaluate(() => after(3))
-    assert(await page.evaluate(() => !!window.session))
     for (let i = 2; i <= 10; i++) {
       await switchGame(1)
       await chosen('Workshop ' + i)
     }
     await switchGame(1)
-  } else if (await page.locator('#rail button:enabled').count() > 1) await switchGame(-1)
+  } else if (await page.locator('.rail .tile button').count() > 1) await switchGame(-1)
   await chosen(current)
   await aim(0, -1.12)
   await tap()
   await ended()
   await enter()
-  await aim(-.45, -.745)
-  await Promise.all([page.waitForRequest(target), tap()])
+  await aim(0, -.745)
+  const opened = page.waitForRequest(target)
+  await tap()
+  // The headset says what comes next before the session ends.
+  await page.evaluate(() => after(20))
+  assert(await page.evaluate(() => !!window.session), 'time to read the notice')
+  if (process.env.CAPTURE) {
+    const [eye] = await page.evaluate(() => sample(true))
+    await writeFile(join(process.env.CAPTURE, 'opening-eye.jpg'), Buffer.from(eye.split(',')[1], 'base64'))
+  }
+  await opened
   await ended()
   assert.equal(await page.evaluate(() => sessions), 2)
   assert.equal(requests.filter(url => url === target).length, 1)

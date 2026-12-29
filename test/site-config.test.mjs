@@ -12,9 +12,9 @@ test('the same fixed domain drives game isolation, API checks, prompts and draft
   const policy = routes.headers[0].headers.find(h => h.key === 'Content-Security-Policy').value
   assert(policy.includes('form-action https://*.play.' + host + ';'))
   assert(!policy.includes('openvr.dev'))
-  const pattern = new RegExp('^' + routes.routes[0].has[0].value + '$')
-  for (const name of ['play.vr.example.org', 'id.play.vr.example.org.']) assert(pattern.test(name))
-  for (const name of [host, 'play.openvr.dev', 'id.play.vrXexample.org', 'id.play.vr.example.org.fake']) assert(!pattern.test(name))
+  const library = new RegExp(routes.routes[0].missing[0].value)
+  assert(library.test(host))
+  for (const name of ['play.vr.example.org', 'game.vr.example.org', 'openvr.dev', 'vrXexample.org', 'vr.example.org.fake']) assert(!library.test(name))
   const files = await buildFunctions(undefined, config)
   for (const [name, bytes] of Object.entries(files)) {
     const source = Buffer.from(bytes).toString()
@@ -28,8 +28,7 @@ test('the same fixed domain drives game isolation, API checks, prompts and draft
     ['openvr.dev', 'openvr.dev', 403], [host, 'openvr.dev', 403], [host, host, 503],
   ]) {
     const response = await handle(new Request('https://' + hostname + '/api/release', {
-      method: 'POST', headers: { Origin: 'https://' + origin, 'Content-Type': 'application/zip',
-        'X-OpenVR-Rights': 'confirmed', 'X-OpenVR-Units': '1', 'X-OpenVR-Mode': 'first-person' },
+      method: 'DELETE', body: '{}', headers: { Origin: 'https://' + origin, 'Content-Type': 'application/json' },
     }))
     assert.equal(response.status, status)
   }

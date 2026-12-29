@@ -13,17 +13,19 @@ export const maxHtml = 65_536
 const maxBody = maxHtml * 6 + 16_384
 export const quota = { perNetwork: 20, total: 120 }
 
-const instructions = `OpenVR turns a Three.js browser game into a WebXR game for Meta Quest.
+const instructions = `OpenVR turns a Three.js browser game into a WebXR game for Meta Quest. This server gives you the starter game and conversion tools. It cannot sign in or publish. The OpenVR CLI does both, so use it when the user wants a finished link.
 1. Call openvr_starter for a working single-file game and the build and port instructions.
 2. Keep the original gameplay and perspective. For other engines or 2D games, adapt authorized source to Three.js first. Only submit compatible single-file builds with inline scripts that import from bare 'three'. Give multi-file builds to the creator as a ZIP.
 3. Ask permission before sending the full HTML to OpenVR. Anyone with the link can read it for up to 30 minutes. If the user agrees, call openvr_prepare_game. Otherwise give them the file to drop at https://${libraryHost}/#port.
 4. Give the user the returned link to review settings, convert the game and choose whether to download or publish it.
+5. If the user wants you to publish the game and you can run commands on their computer, use the OpenVR CLI instead of a draft. Install it with npm i -g https://${libraryHost}/cli.tgz and follow https://${libraryHost}/agents.md or the openvr_publish prompt. The user approves a sign-in code in their browser. This server has no access to accounts and cannot publish.
 Only send a game the user made or has permission to adapt.`
 
 const limitations = [
   'The game was converted but not run. The user should play it in the browser and on a headset.',
   `The link expires in ${draftMinutes} minutes and lets anyone who has it read this draft.`,
-  'Nothing is published. The user must confirm they have the right to publish the game and publish it from the review page.',
+  'Nothing is published, and this MCP server cannot publish. The user can publish from the review page after confirming their rights.',
+  `To publish for the user, run commands on their computer with the OpenVR CLI. Install it with npm i -g https://${libraryHost}/cli.tgz and follow https://${libraryHost}/agents.md.`,
 ]
 
 function rpcError(status, code, message, headers) {
@@ -35,7 +37,7 @@ const problem = message => ({ isError: true, content: [text(message)] })
 const plain = value => String(value).replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').slice(0, 500)
 
 /**
- * guide is { prompts: { build, port }, starter }. setup() resolves to
+ * guide is { prompts: { build, port, publish }, starter }. setup() resolves to
  * { cache, adapter, three, pack, convert, secret }, or to nothing when the
  * deployment is not configured. Tests inject both.
  */
@@ -87,19 +89,20 @@ export function createMcp(guide, setup, { now = Date.now, log = console.error, w
     const server = new McpServer({ name: 'openvr', title: 'OpenVR', version: '1.0.0', websiteUrl: 'https://' + libraryHost }, { instructions })
     server.registerTool('openvr_starter', {
       title: 'Get the OpenVR starter game',
-      description: 'Returns a working single-file Three.js game to build on, with instructions for building a new game and for porting an existing one. Call this first.',
+      description: 'Returns a working single-file Three.js game to build on, with instructions for building a new game, porting an existing one and publishing from a terminal. Call this first.',
       annotations: { readOnlyHint: true, openWorldHint: false },
     }, () => ({
       content: [
         text('Instructions for building a new game:\n\n' + guide.prompts.build),
         text('Instructions for porting an existing game:\n\n' + guide.prompts.port),
+        text('Instructions for publishing a finished game from a terminal:\n\n' + guide.prompts.publish),
         text('Starter game (index.html):\n\n' + guide.starter),
       ],
     }))
     server.registerTool('openvr_prepare_game', {
       title: 'Prepare a game for review',
       description: 'With permission, send the full HTML to OpenVR to check conversion and get a review link. Anyone with it can read the code for up to 30 minutes. ' +
-        'Does not run or publish the game. Only send a game the user made or has permission to adapt.',
+        'Does not run or publish the game. To publish, use the OpenVR CLI. Only send a game the user made or has permission to adapt.',
       inputSchema: {
         html: z.string().min(1).max(maxHtml).describe('The complete HTML file, up to 64 KiB of UTF-8. Use inline module scripts that import from bare \'three\'. No other files or remote scripts.'),
         mode: z.enum(['first-person', 'third-person']).describe('first-person when the camera is the player\'s eyes. third-person keeps the game\'s chase or overhead camera.'),
@@ -111,6 +114,7 @@ export function createMcp(guide, setup, { now = Date.now, log = console.error, w
     for (const [name, title, description] of [
       ['build', 'Build a VR game', 'Instructions for building a new Three.js game for OpenVR.'],
       ['port', 'Port a game to VR', 'Adapt authorized 2D or 3D game source to a Three.js build for OpenVR.'],
+      ['publish', 'Publish a game', 'Test, upload and publish a game on this computer with the OpenVR CLI.'],
     ]) {
       server.registerPrompt('openvr_' + name, { title, description }, () => ({
         messages: [{ role: 'user', content: text(guide.prompts[name]) }],

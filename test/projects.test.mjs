@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strToU8, zipSync } from 'fflate'
-import { curate } from '../library/server/projects.mjs'
+import { curate } from '../library/server/moderation.mjs'
 import { newId, unpublish } from '../library/server/releases.mjs'
 import { fixture, game, origin } from './project-fixture.mjs'
 
@@ -134,41 +134,43 @@ test('grant editor access, reserve ownership and revoke active previews immediat
 })
 
 test('publish, update, roll back, withdraw and remove without leaving old versions accessible', async () => {
-  const { account, rows, store, games, get } = await fixture()
+  const { account, rows, store, games, get, pick } = await fixture()
   const a = await account('a')
   const p = (await a.upload(await a.create())).projects[0]
   const [one] = p.versions
   const select = async (row, v, visibility) => (await a.action(row, 'publish', { version: v.id, visibility })).projects[0]
   const unlisted = await select(p, one, 'unlisted')
-  assert.equal(unlisted.url, one.url)
-  assert.equal((await get(one)).status, 200)
+  assert.notEqual(unlisted.url, one.url)
+  assert.equal((await get(unlisted)).status, 200)
   assert.deepEqual(await games('?scope=public'), [])
   const pub = await select(unlisted, one, 'public')
+  assert.equal((await get(pub)).status, 200)
+  assert.deepEqual(await games(), [])
+  await pick(pub)
   assert.deepEqual(await games('?scope=featured'), [])
   assert.deepEqual(await games(), await games('?scope=public'))
   assert.deepEqual(await games('?scope=public'), [{
-    id: p.id, title: p.title, genre: p.genre, description: p.description, publisher: p.publisher, url: one.url, webxr: false,
+    id: p.id, title: p.title, genre: p.genre, category: 'Other', publishedAt: (await games())[0].publishedAt, description: p.description, publisher: p.publisher, url: pub.url, webxr: false,
   }])
   await curate(store, { id: p.id, version: one.id })
-  assert.equal((await games())[0].url, one.url)
+  assert.equal((await games())[0].url, pub.url)
   const uploaded = (await a.upload((await a.read()).projects[0], game('new'))).projects[0]
   const [two] = uploaded.versions
   assert.equal((await get(two)).status, 404)
-  assert.equal((await get(one, 'app.js')).status, 200)
+  assert.equal((await get(pub, 'app.js')).status, 200)
   const changed = await select(uploaded, two, 'public')
-  assert.deepEqual(await games('?scope=featured'), [], 'one approval covers only the reviewed version')
-  assert.equal((await games())[0].url, two.url)
-  assert.equal((await get(one, 'app.js')).status, 404)
-  assert.equal((await get(two)).status, 200)
+  assert.equal((await games('?scope=featured')).length, 1, 'an update keeps its place')
+  assert.equal((await games())[0].url, pub.url)
+  assert.match(await (await get(changed, 'app.js')).text(), /new/)
+  for (const v of [one, two]) assert.equal((await get(v)).status, 302)
   const rollback = await select(changed, one, 'private')
   assert.deepEqual(await games('?scope=public'), [])
-  for (const v of [one, two]) assert.equal((await get(v)).status, 404)
+  for (const at of [rollback, one, two]) assert.equal((await get(at)).status, 404)
   const live = await select(rollback, one, 'public')
-  assert.equal((await get(one)).status, 200)
-  assert.equal((await get(two)).status, 404)
+  assert.match(await (await get(live, 'app.js')).text(), /ok/)
   const gone = (await a.action(live, 'remove', { version: one.id })).projects[0]
   assert.equal(gone.active, null)
-  assert.equal((await get(one)).status, 404)
+  for (const at of [gone, live, one, two].filter(at => at.url)) assert.equal((await get(at)).status, 404)
   assert.deepEqual(await games(), [])
   assert.deepEqual((await a.action(gone, 'delete')).projects, [])
   assert.deepEqual((await a.read()).projects, [])
@@ -203,10 +205,12 @@ test('only the offline curator can set a featured external deployment and cross-
     url: 'https://game.example/?practice', preview: 'https://scene.example/', cover: 'https://game.example/cover.webp',
   }
   await curate(store, entry)
-  assert.deepEqual(await games(), [entry])
+  const { publishedAt } = (await games())[0], shown = { ...entry, category: 'Training', featured: true, publishedAt }
+  assert(Date.parse(publishedAt))
+  assert.deepEqual(await games(), [shown])
   assert.deepEqual((await a.read()).projects, [])
   await curate(store, { ...entry, owner: a.id })
-  assert.deepEqual(await games(), [entry])
+  assert.deepEqual(await games(), [shown])
   const p = (await a.read()).projects[0]
   assert.equal(p.external, true)
   await a.upload(p, game(), 403)
@@ -215,28 +219,29 @@ test('only the offline curator can set a featured external deployment and cross-
   for (const bad of [{ url: 'javascript:alert(1)' }, { preview: 'data:,X' }, { cover: 'https://elsewhere.example/' }, { owner: 'f'.repeat(32) }]) {
     await assert.rejects(curate(store, { ...entry, ...bad }))
   }
-  assert.deepEqual(await games(), [entry])
+  assert.deepEqual(await games(), [shown])
   await curate(store, { id: entry.id, action: 'unfeature' })
   assert.deepEqual(await games(), [])
   assert.deepEqual(await games('?scope=public'), [])
   assert.equal((await a.read()).projects[0].url, entry.url)
   await curate(store, entry)
-  assert.deepEqual(await games(), [entry])
+  assert.deepEqual(await games(), [shown])
   await a.action((await a.read()).projects[0], 'delete')
   assert.deepEqual(await games(), [])
   assert.equal((await projects(new Request(origin + '/api/projects'))).status, 401)
 })
 
 test('a large community directory paginates without exposing a private entry or changing the featured feed', async () => {
-  const { account, games, catalog } = await fixture()
+  const { account, games, catalog, pick } = await fixture()
   const a = await account('a')
   const expected = []
   for (let i = 0; i < 3; i++) {
     const row = (await a.upload(await a.create({ title: 'Game ' + i }))).projects[0]
     const v = row.versions[0]
     const live = (await a.action(row, 'publish', { version: v.id, visibility: 'public' })).projects[0]
-    if (i === 1) await a.action(live, 'publish', { version: v.id, visibility: 'private' })
-    else expected.push(v.url)
+    await pick(live)
+    if (i === 1) await a.action({ ...live, revision: live.revision + 1 }, 'publish', { version: v.id, visibility: 'private' })
+    else expected.push(live.url)
   }
   const first = await (await catalog(new Request(origin + '/api/catalog?scope=public'))).json()
   assert(first.cursor)

@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { readFile, lstat, writeFile } from 'node:fs/promises'
 import { choice, fail, pkg, safeDir, site } from './core.mjs'
 import { runCommand } from './project.mjs'
+import { categories } from './categories.mjs'
 
 const install = 'npm i -g ' + site + '/cli.tgz'
 export const help = `OpenVR ${pkg.version} · https://openvr.dev
@@ -11,10 +12,11 @@ Usage   openvr COMMAND [arguments] [--json]
 Get started
   setup [--agents claude,codex,cursor,opencode] [--no-skills | --dry-run]
   skills [list | install | show]    Inspect or install the agent guide
-  login [--scope deploy|full]       Authorize this terminal using your browser
+  login [--scope deploy|publish|full]   Authorize this terminal using your browser
+                                    deploy uploads, publish also publishes, full also deletes
   login --poll [--wait]             Complete a pending authorization
   whoami   logout [--local]         Inspect or revoke this terminal
-  tokens list | create --name NAME [--scope deploy|full] | revoke ID
+  tokens list | create --name NAME [--scope deploy|publish|full] | revoke ID
 
 Prepare a web export
   init [DIR] [--command CMD --output DIR]    Create openvr.json
@@ -32,7 +34,11 @@ Deploy and review
   open [--preview] [--deployment ID] [--no-open]
   submit [RELEASE_ID]               Resubmit for review
   publish [RELEASE_ID] --visibility public|unlisted|private [--jam ID]
-          [--title TEXT --description TEXT --genre TEXT --controls TEXT --players TEXT]
+          [--link NAME]                 Choose https://NAME.openvr.dev/
+          [--hide-name | --show-name]   Hide or show your name to players
+          [--title TEXT --description TEXT --genre CATEGORY --controls TEXT --players TEXT]
+          Categories: ${categories.slice(0, 6).join(', ')},
+          ${categories.slice(6).join(', ')}
   rollback RELEASE_ID [--visibility public|unlisted|private]
   remove RELEASE_ID                 Permanently delete an inactive release
 
@@ -41,6 +47,7 @@ Manage a game
   pull --metadata                   Refresh local details, preserving build settings
   details [--title TEXT ...]        Read or edit the same fields as publish
   team [list | grant ACCOUNT_ID | revoke ACCOUNT_ID]
+  rename NAME                       Change the link. The old one leads to it
   listing [public|unlisted|private]   unpublish   restore   delete --game ID
   media [FILE] [--kind cover|banner|share]   banner FILE   share-image FILE
   release-notes [RELEASE_ID] [--notes TEXT --type TYPE --update-title TEXT]
@@ -49,8 +56,10 @@ Manage a game
 
 Use --game ID or --dir DIR to choose a linked project. --account HANDLE checks
 the active account. --json writes one result to stdout and progress to stderr.
-Ask before authorizing, deploying or publishing. --yes confirms a specific
-approved action. Publishing with --yes also needs --confirm-details.
+--yes confirms an action the creator asked for. A request to publish a game
+covers uploading and publishing that game once. Ask before deleting, changing
+another game or changing who can play. Only the creator approves a login code.
+Publishing with --yes also needs --confirm-details.
 Deploy builds by default. Even --dry-run can run scripts and write files.
 --install opts in to dependency installation. --no-build skips build commands.
 No deployment automatically changes the live release.

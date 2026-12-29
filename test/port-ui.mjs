@@ -1,4 +1,5 @@
-// The complete import, convert and publish flow with a stand-in converter and API.
+// The complete import and convert flow with a stand-in converter and API, up to
+// the sign-in that hosting needs. publish-flow.mjs continues with real handlers.
 // Builds in memory, so it never touches dist or a live service.
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -40,7 +41,7 @@ const context = await browser.newContext({ reducedMotion: 'reduce', permissions:
 const page = await context.newPage()
 page.setDefaultTimeout(8000)
 const errors = [], requests = [], workers = []
-const server = { catalog: true, adapter: true, worker: true, publish: null, remove: 200 }
+const server = { catalog: true, adapter: true, worker: true, remove: 200 }
 const bindings = { file: 'game.js', renderer: 'r', scene: 's', camera: 'this.camera' }
 const converter = { calls: [], suggested: 0, title: 'Cube Run' }
 async function answer(name, body) {
@@ -75,10 +76,9 @@ await context.route('**/*', async route => {
   if (url.pathname === '/api/catalog') return json({ games: [{ id: 'art', title: 'Art', url: 'https://gallery.example/' }] })
   if (url.pathname === '/api/release') {
     server.last = { method: request.method(), headers: request.headers(), body: request.postDataBuffer() }
-    if (request.method() === 'DELETE') return json(server.remove === 200 ? { ok: true } : { error: 'Deleting is unavailable.' }, server.remove)
-    await server.hold
-    return server.publish ? json(server.publish) : json({ error: 'Too many games published. Try again in an hour.' }, 429)
+    return json(server.remove === 200 ? { ok: true } : { error: 'Deleting is unavailable.' }, server.remove)
   }
+  if (url.pathname === '/api/accounts') return json({ user: null })
   const path = url.pathname === '/' ? '/index.html' : url.pathname
   return route.fulfill({ path: resolve('library' + path) })
 })
@@ -110,6 +110,12 @@ async function fits(label) {
     assert.equal(problem, undefined, label + ' at ' + width)
     if (width === 390 || width === 1280) await shot(label + '-' + width)
   }
+}
+
+async function signsIn() {
+  await id('port-publish-button').click()
+  await page.getByRole('heading', { name: 'Sign in to publish.' }).waitFor()
+  assert(await id('porter').isHidden())
 }
 
 try {
@@ -213,42 +219,34 @@ try {
   assert.deepEqual(converter.calls.at(-1), converted)
   assert.equal(converter.suggested, 2)
 
-  // Publishing needs consent. A failure keeps the download.
-  await id('port-publish-button').click()
-  assert(!requests.some(r => r.includes('/api/release')))
-  await id('port-rights').check()
-  await id('port-publish-button').click()
-  await page.waitForFunction(() => /Too many games/.test(document.querySelector('#port-publish-error').textContent))
+  // Downloading needs no account. Publishing asks for one and keeps this game.
   const [file] = await Promise.all([page.waitForEvent('download'), act('download').click()])
   assert.equal(file.suggestedFilename(), 'cube-run-vr.zip')
   assert.deepEqual([...await readFile(await file.path())], [80, 75, 3, 4, 9])
-  server.publish = { id: 'abc123', url: 'https://evil.example/', deleteToken: 'secret-1' }
-  await id('port-publish-button').click()
-  await page.waitForFunction(() => /unexpected response/.test(document.querySelector('#port-publish-error').textContent))
-  server.publish.url = 'https://abc123.play.openvr.dev/'
-  await id('port-publish-button').click()
-  await titled('Your game is live')
-  assert.equal(server.last.method, 'POST')
-  assert.deepEqual(new Uint8Array(server.last.body), game, 'The original ZIP is published')
-  assert.equal(server.last.headers['content-type'], 'application/zip')
-  assert.equal(server.last.headers['x-openvr-rights'], 'confirmed')
-  assert.equal(server.last.headers['x-openvr-mode'], 'third-person')
-  assert.equal(server.last.headers['x-openvr-units'], '2.5')
-  assert.deepEqual(JSON.parse(decodeURIComponent(server.last.headers['x-openvr-bindings'])), bindings)
-  await fits('published')
-  await page.getByRole('button', { name: 'Copy link to Cube Run' }).click()
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://abc123.play.openvr.dev/')
-  assert(!await page.locator('#port-releases').evaluate(el => el.innerHTML.includes('secret-1')))
+  assert(!requests.some(r => /^POST|\/api\/(release|accounts|projects)/.test(r)), 'Nothing is sent before Publish')
+  await signsIn()
+  assert.match(await page.locator('#workspace').innerText(), /Ready to upload · Cube Run\.zip/)
+  await page.keyboard.press('Escape')
+  await id('port').click()
+  await titled('Ready for VR')
+  assert(await act('download').isVisible(), 'Closing sign-in keeps the conversion')
 
-  // The link and delete control survive a reload. Deleting takes two presses.
+  // Links published before accounts were required still work and can be deleted.
+  await page.evaluate(() => localStorage.setItem('openvr.releases', JSON.stringify([
+    { id: 'abc123', url: 'https://abc123.play.openvr.dev/', title: 'Cube Run', deleteToken: 'secret-1' }])))
   await page.reload()
   await id('port').click()
   await id('port-owned').click()
-  await titled('Your published games')
+  await titled('Earlier links')
+  await fits('earlier-links')
+  await page.getByRole('button', { name: 'Copy link to Cube Run' }).click()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://abc123.play.openvr.dev/')
+  assert(!await page.locator('#port-releases').evaluate(el => el.innerHTML.includes('secret-1')))
+  // Deleting takes two presses.
   assert.equal(await page.getByRole('link', { name: 'Play Cube Run' }).getAttribute('href'), 'https://abc123.play.openvr.dev/')
   const erase = page.getByRole('button', { name: 'Delete Cube Run' })
   await erase.click()
-  assert.notEqual(server.last.method, 'DELETE')
+  assert.equal(server.last, undefined)
   server.remove = 503
   await erase.click()
   await page.waitForFunction(() => /unavailable/.test(document.querySelector('#port-releases-error').textContent))
@@ -312,25 +310,9 @@ try {
   assert.equal(converter.calls.length, ran)
   converter.needsBindings = false
 
-  // A finished upload is kept even if the dialog closes first.
+  // Large games can be hosted too, now that uploads arrive in parts.
   await page.getByRole('button', { name: 'Convert to VR' }).click()
   await titled('Ready for VR')
-  let finish
-  server.hold = new Promise(resolve => { finish = resolve })
-  server.publish = { id: 'def456', url: 'https://def456.play.openvr.dev/', deleteToken: 'secret-2' }
-  await id('port-rights').check()
-  await id('port-publish-button').click()
-  await page.keyboard.press('Escape')
-  finish()
-  await page.waitForFunction(() => localStorage.getItem('openvr.releases')?.includes('def456'))
-  await id('port').click()
-  await id('port-view').click()
-  assert.equal(await page.locator('#port-releases input').inputValue(), 'https://def456.play.openvr.dev/')
-  assert((await id('port-releases').innerText()).includes('<img'))
-  await page.locator('#importer [data-act=back]').click()
-  await titled('Ready for VR')
-
-  // Large games convert and download without a publish option.
   await act('reset').click()
   const large = new Uint8Array(4 * 1024 * 1024 + 1)
   large.set(game)
@@ -338,10 +320,11 @@ try {
   await titled('Set up VR')
   await page.getByRole('button', { name: 'Convert to VR' }).click()
   await titled('Ready for VR')
-  assert(await id('port-publish').isHidden())
-  assert.match(await id('port-cap').innerText(), /up to 4 MB/)
   assert(await act('download').isVisible())
-  await fits('too-large')
+  await fits('large')
+  await signsIn()
+  await page.keyboard.press('Escape')
+  await id('port').click()
 
   // Dropping a file works, and a stray drop never leaves the page.
   await act('reset').click()
@@ -353,35 +336,8 @@ try {
   await titled('Set up VR')
   assert.equal(await id('port-name').innerText(), 'dropped.zip')
 
-  // A headset goes straight to the published game, unless storage could not keep the delete key.
-  const quest = await context.newPage()
-  await quest.addInitScript(() => {
-    Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async () => true } })
-    if (sessionStorage.blocked) Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') }
-  })
-  converter.title = 'Maze'
-  server.publish = { id: 'maze1', url: 'https://maze1.play.openvr.dev/', deleteToken: 'secret-3' }
-  for (const blocked of [true, false]) {
-    await quest.goto(origin)
-    await quest.evaluate(blocked => { if (blocked) sessionStorage.blocked = 1; else sessionStorage.clear() }, blocked)
-    await quest.reload()
-    await quest.locator('#port').click()
-    await quest.locator('#port-file').setInputFiles({ name: 'maze.zip', mimeType: 'application/zip', buffer: Buffer.from(game) })
-    await quest.getByRole('button', { name: 'Convert to VR' }).click()
-    await quest.locator('#port-rights').check()
-    if (blocked) {
-      await quest.locator('#port-publish-button').click()
-      await quest.getByText('This browser is blocking storage').waitFor()
-      await quest.waitForTimeout(200)
-      assert.equal(quest.url(), origin + '/')
-      await quest.getByRole('button', { name: 'Delete Maze' }).waitFor()
-    } else {
-      await Promise.all([quest.waitForRequest('https://maze1.play.openvr.dev/'), quest.locator('#port-publish-button').click()])
-    }
-  }
-
   assert.equal(await page.evaluate(() => window.hacked), undefined)
   assert(workers.length > 5)
   assert.deepEqual(errors, [])
-  console.log('Import, worker conversion, cancelling, AI opt-in, publish, delete and layout checks passed.')
+  console.log('Import, worker conversion, cancelling, AI opt-in, sign-in to publish, earlier links and layout checks passed.')
 } finally { await browser.close() }

@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { hostedPrompts, localPrompts, prompts, starter } from '../library/agent-guide.js'
+import { hostedPrompts, localPrompts, prompts, publishPrompt, starter } from '../library/agent-guide.js'
 import { packHTML } from '../porter/single.mjs'
 
 const shots = process.env.SHOTS
@@ -47,7 +47,7 @@ async function open(options, site = origin, bundles = hosted) {
       return (server.three ? route.fulfill({ body: Buffer.from(three) }) : route.fulfill({ status: 503 })).catch(() => {})
     }
     if (url.pathname === '/api/draft') { await server.hold; return json(server.draftStatus === 200 ? server.draft : { error: 'x' }, server.draftStatus) }
-    if (url.pathname === '/api/release') return json({ id: 'lamp', url: 'https://lamp.play.' + url.hostname + '/', deleteToken: 'k' })
+    if (url.pathname === '/api/accounts') return json({ user: null })
     if (['/catalog.json', '/api/catalog'].includes(url.pathname)) return json({ games: [{ id: 'one', title: 'Workshop', url: 'https://workshop.example/' }] })
     return route.fulfill({ path: resolve('library' + (url.pathname === '/' ? '/index.html' : url.pathname)) })
   })
@@ -89,6 +89,12 @@ async function requestPort(name, bytes) {
   assert.equal(await page.evaluate(() => window.hacked), undefined)
 }
 
+async function signsIn() {
+  await id('port-publish-button').click()
+  await page.getByRole('heading', { name: 'Sign in to publish.' }).waitFor()
+  assert(!requests.some(request => request.method === 'POST'), 'Nothing is uploaded before sign-in')
+}
+
 async function fits(label) {
   for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1280, 900], [844, 390]]) {
     await page.setViewportSize({ width, height })
@@ -127,7 +133,7 @@ try {
   assert(!await overlay())
   assert.deepEqual(await drag(['dragover'], [], '#query'), [false], 'Text can still be dropped in a field')
 
-  // A single page is packed here, converts, and publishes as the packed ZIP.
+  // A single page is packed here, converts, downloads and waits for sign-in to publish.
   await drop('Lanterns.html', small)
   await titled('Set up VR')
   assert(!await overlay())
@@ -140,11 +146,8 @@ try {
   assert(Object.keys(files).some(name => name.endsWith('three.module.min.js')))
   assert(Object.values(files).some(data => strFromU8(data).includes('attachOpenVR')))
   assert(!requests.some(request => request.method === 'POST'), 'Importing sends nothing')
-  await id('port-rights').check()
-  await id('port-publish-button').click()
-  await titled('Your game is live')
-  const release = requests.find(request => request.path === '/api/release')
-  assert.deepEqual(new Uint8Array(release.body), packed, 'The packed ZIP is what gets published')
+  await signsIn()
+  await page.keyboard.press('Escape')
 
   // Bad drops explain themselves and never lose the open game.
   for (const [list, message] of [
@@ -220,28 +223,56 @@ try {
 
   // Agent prompts copy in one press.
   await act('agent').click()
-  await titled('Use an AI agent')
+  await titled('Let your agent do it')
   assert.equal(await page.evaluate(() => document.activeElement.id), 'port-title')
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
-  await page.getByRole('button', { name: 'Copy prompt to build a new game' }).click()
+  await page.getByRole('button', { name: 'Copy chat prompt to build a new game' }).click()
   await says('[data-prompt=build]', 'Copied')
   assert.equal(await clipboard(), prompts.build)
-  await page.getByRole('button', { name: 'Copy prompt to port a game you have' }).click()
+  await page.getByRole('button', { name: 'Copy chat prompt to port a game you have' }).click()
   await says('[data-prompt=port]', 'Copied')
   assert.equal(await clipboard(), prompts.port)
   assert(await id('port-prompt').isHidden())
-  await page.getByText('Connect with MCP').click()
+
+  // Publishing is offered here without signing in, with one prompt per goal.
+  const main1 = page.locator('.port-goals')
+  await page.getByText('Your agent can build the game, test it, publish it here and give you the link.').waitFor()
+  await page.getByText(/shows you a link and a code.*Allow access/).waitFor()
+  await page.getByText(/command line tool, the CLI. That tool signs in and publishes for you/).waitFor()
+  assert.equal(await main1.getByRole('button').count(), 3)
+  for (const [goal, name, said] of [['new', 'build a new game and publish it', /ask for my game idea.*attachOpenVR/s],
+    ['existing', 'publish a game I already have', /^Take the game in this folder and publish it on OpenVR/],
+    ['convert', 'turn a Three.js game into VR', /^Convert the Three.js game.*openvr-adapter\.js.*attachOpenVR/s]]) {
+    await page.getByRole('button', { name: 'Copy prompt to ' + name }).click()
+    await says('[data-goal=' + goal + ']', 'Copied')
+    assert.equal(await clipboard(), publishPrompt({ goal }))
+    assert.match(await clipboard(), said)
+    for (const part of ['https://openvr.dev/cli.tgz', 'openvr login --scope publish --json', '--visibility public', '--link NAME', 'permanent link', 'Never approve it yourself']) {
+      assert((await clipboard()).includes(part), goal + ' ' + part)
+    }
+  }
+  await fits('agent')
+  await page.getByText('Upload privately, install the CLI yourself or connect MCP').click()
+  await page.getByText(/It can’t sign in or publish\. To publish, your agent uses the CLI/).waitFor()
+  await page.getByRole('button', { name: 'Copy private upload prompt' }).click()
+  await says('[data-goal=private]', 'Copied')
+  assert.equal(await clipboard(), publishPrompt({ upload: true }))
+  assert.match(await clipboard(), /--scope deploy.*don’t publish/s)
+  await page.getByRole('button', { name: 'Copy install command' }).click()
+  await says('[data-act=install]', 'Copied')
+  assert.equal(await clipboard(), 'npm i -g https://openvr.dev/cli.tgz')
+  assert(!requests.some(request => request.method === 'POST'))
   await act('mcp').click()
   await says('[data-act=mcp]', 'Copied')
   assert.equal(await clipboard(), 'https://openvr.dev/mcp')
   assert.equal(await page.getByRole('link', { name: 'Download starter template' }).getAttribute('href'), '/openvr-starter.html')
-  await fits('agent')
+  await fits('agent-more')
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), act('choose').click()])
   await chooser.setFiles({ name: 'made.html', mimeType: 'text/html', buffer: Buffer.from(small) })
   await titled('Set up VR')
 
   // Shared links open their screen, and leave a clean address when closed.
-  for (const [hash, title] of [['#agent', 'Use an AI agent'], ['#port', 'Port a game']]) {
+  for (const [hash, title] of [['#agent', 'Let your agent do it'], ['#port', 'Port a game']]) {
     await page.goto('about:blank')
     await page.goto(origin + '/' + hash)
     await titled(title)
@@ -250,11 +281,11 @@ try {
   }
   const visit = hash => page.evaluate(hash => { location.hash = hash }, hash)
   await visit('#agent')
-  await titled('Use an AI agent')
+  await titled('Let your agent do it')
   await visit('#port')
   await titled('Port a game')
   await page.goBack()
-  await titled('Use an AI agent')
+  await titled('Let your agent do it')
   await page.goBack()
   await page.waitForFunction(() => !document.querySelector('#porter').open)
   await page.goto('about:blank')
@@ -283,8 +314,6 @@ try {
   await page.getByRole('button', { name: 'Convert to VR' }).click()
   await titled('Ready for VR')
   assert(await page.locator('#port-publish [data-draft]').isVisible())
-  assert(!await id('port-rights').isChecked())
-  await id('port-publish-button').click()
   assert.deepEqual(requests.filter(request => request.method !== 'GET').map(request => request.path), ['/api/draft'], 'Nothing is uploaded or sent to AI')
   assert((await id('port-summary').innerText()).includes('<img src=x'), 'Titles stay text')
   await fits('draft-done')
@@ -321,14 +350,17 @@ try {
   page = await open({ hasTouch: true })
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
   await page.goto(origin + '/#agent')
-  await titled('Use an AI agent')
+  await titled('Let your agent do it')
   for (const name of ['build', 'port']) {
     await page.locator(`[data-prompt=${name}]`).click()
     const box = await id('port-prompt-text').evaluate(el => ({ picked: el.value.slice(el.selectionStart, el.selectionEnd), focused: document.activeElement === el, locked: el.readOnly }))
     assert.deepEqual(box, { picked: prompts[name], focused: true, locked: true })
   }
+  await page.locator('[data-goal=existing]').click()
+  assert.equal(await id('port-prompt-text').evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), publishPrompt())
+  assert(await id('port-prompt-text').isVisible())
   await fits('agent-fallback')
-  await page.getByText('Connect with MCP').click()
+  await page.getByText('Upload privately, install').click()
   await act('mcp').click()
   assert.equal(await id('port-mcp').evaluate(el => document.activeElement === el && el.value.slice(el.selectionStart, el.selectionEnd)), 'https://openvr.dev/mcp')
   await requestPort('private.html', flat)
@@ -349,7 +381,7 @@ try {
   requests.length = 0
   page = await open({ permissions: ['clipboard-read', 'clipboard-write'] }, site, await bundle({ __OPENVR_HOST__: JSON.stringify(host) }))
   await page.goto(site + '/#agent')
-  await titled('Use an AI agent')
+  await titled('Let your agent do it')
   assert.equal(await id('port-mcp').inputValue(), site + '/mcp')
   await page.locator('[data-prompt=build]').click()
   await says('[data-prompt=build]', 'Copied')
@@ -359,17 +391,14 @@ try {
   await titled('Set up VR')
   await page.getByRole('button', { name: 'Convert to VR' }).click()
   await titled('Ready for VR')
-  await id('port-rights').check()
-  await id('port-publish-button').click()
-  await titled('Your game is live')
-  assert.equal(await page.locator('#port-releases input').inputValue(), 'https://lamp.play.' + host + '/')
+  await signsIn()
   assert(requests.every(request => new URL(request.url).origin === site))
 
   // A local checkout converts both sources and never needs a hosted endpoint.
   const local = 'http://localhost:3210'
   requests.length = 0
   const offline = await bundle({ __OPENVR_LOCAL__: 'true' })
-  for (const code of Object.values(offline)) assert.doesNotMatch(code.toString(), /\/api\/(assist|pair|draft|release)/)
+  for (const code of Object.values(offline)) assert.doesNotMatch(code.toString(), /\/api\/(assist|pair|draft|release|report|admin|accounts|projects)/)
   page = await open({ permissions: ['clipboard-read', 'clipboard-write'] }, local, offline)
   await page.goto(local + '/#draft=' + token)
   await says('#port-error', 'local mode')
@@ -380,6 +409,7 @@ try {
   await says('#port-note', 'ZIP')
   assert(!/computer/i.test(await id('port-note').innerText()))
   await act('agent').click()
+  assert.equal(await page.locator('[data-publish],#port-install').count(), 0)
   for (const name of ['build', 'port']) {
     await page.locator(`[data-prompt=${name}]`).click()
     await says(`[data-prompt=${name}]`, 'Copied')

@@ -45,7 +45,7 @@ test('folder and ZIP use the same validation, root, metadata and actionable find
 })
 
 test('observe each stage, preview with an authorized session, publish, count signed-out plays and pull by version', async () => {
-  const { projects, account, exchange, get, games, store } = await fixture()
+  const { projects, account, pick, exchange, get, games, store } = await fixture()
   const a = await account('a'), outsider = await account('b')
   const project = await a.create()
   const fetch = fetcher(projects, a)
@@ -84,8 +84,8 @@ test('observe each stage, preview with an authorized session, publish, count sig
   assert.equal((await stats()).plays, 0)
   const listed = (await a.action(p, 'publish', { version: v.id, visibility: 'public', details: { genre: 'Puzzle', controls: 'Arrows' } }))
   assert.equal(listed.deployment.stage, 'published')
-  assert.equal(listed.deployment.publishedUrl, v.url)
-  assert.equal((await get(v)).status, 200)
+  assert.equal(listed.deployment.publishedUrl, listed.projects[0].url)
+  assert.equal((await get(listed.projects[0])).status, 200)
   assert.equal((await stats()).plays, 1)
   const { files } = await (await fetch(path + '&files=1')).json()
   assert.deepEqual(files.map(f => f.path), ['app.js', 'index.html'])
@@ -94,6 +94,7 @@ test('observe each stage, preview with an authorized session, publish, count sig
   assert.match(pulled.headers.get('Content-Security-Policy'), /sandbox/)
   assert.match(await pulled.text(), /<title>Private/)
   assert.equal((await fetcher(projects, outsider)(path + '&file=index.html')).status, 404)
+  await pick(listed.projects[0])
   assert.equal((await games())[0].genre, 'Puzzle')
   await writeRecord(store, profilePath(a.id), { handle: 'newhandle' })
   assert.equal((await games())[0].publisher, 'newhandle')
@@ -133,12 +134,12 @@ test('interruption resumes only server-verified parts, streams cross-part ranges
   const p = result.projects[0], v = p.versions[0]
   const listed = (await a.action(p, 'publish', { visibility: 'unlisted', version: v.id })).projects[0]
   const start = limits.chunk - 100, end = limits.chunk + 100
-  const range = await get(v, 'data.bin', { range: 'bytes=' + start + '-' + end })
+  const range = await get(listed, 'data.bin', { range: 'bytes=' + start + '-' + end })
   assert.equal(range.status, 206)
   assert.deepEqual(Buffer.from(await range.arrayBuffer()), data.subarray(start, end + 1))
-  assert.deepEqual(Buffer.from(await (await get(v, 'data.bin')).arrayBuffer()), data)
+  assert.deepEqual(Buffer.from(await (await get(listed, 'data.bin')).arrayBuffer()), data)
   await a.action(listed, 'delete')
-  assert.equal((await get(v)).status, 404)
+  assert.equal((await get(listed)).status, 404)
   assert(![...rows.keys()].some(key => key.startsWith('releases/')))
 })
 
@@ -156,7 +157,7 @@ test('failed review blocks publication and rollback, website metadata survives a
   assert.equal(d.stage, 'failed')
   assert.equal(d.findings[0].path, 'index.html')
   assert(d.findings[0].fix)
-  assert.equal((await get(v)).status, 200)
+  assert.equal((await get(live)).status, 200)
   for (const action of ['publish','rollback']) {
     await a.action(failed.projects[0], action, { version:d.releaseId, visibility:'public' }, 409)
   }
@@ -169,15 +170,15 @@ test('failed review blocks publication and rollback, website metadata survives a
   assert.equal(p.active, v.id)
   const updated = (await a.action(p, 'publish', { version:retry.deployment.releaseId, visibility:'public' })).projects[0]
   assert.equal(updated.title, 'Website title')
-  assert.equal((await get(v)).status, 404)
+  assert.equal((await get(v)).status, 302)
   const restored = (await a.action(updated, 'rollback', { version: v.id })).projects[0]
   assert.equal(restored.active, v.id)
   const offline = (await a.action(restored, 'unpublish')).projects[0]
-  assert.equal((await get(v)).status, 404)
+  for (const at of [offline, v]) assert.equal((await get(at)).status, 404)
   assert.deepEqual(await games(), [])
   const online = (await a.action(offline, 'restore')).projects[0]
   assert.equal(online.visibility, 'public')
-  assert.equal((await get(v)).status, 200)
+  assert.equal((await get(online)).status, 200)
 })
 
 test('deploy-only bearer can upload but cannot publish, change live metadata or mint a preview cookie', async () => {
@@ -205,7 +206,7 @@ test('deploy-only bearer can upload but cannot publish, change live metadata or 
 })
 
 test('media, achievements and active events respect public access and WebXR detection', async t => {
-  const { projects, account, games, catalog } = await fixture()
+  const { projects, account, games, catalog, pick } = await fixture()
   const before = process.env.OPENVR_JAMS
   t.after(() => {
     if (before === undefined) delete process.env.OPENVR_JAMS
@@ -232,6 +233,8 @@ test('media, achievements and active events respect public access and WebXR dete
   await a.action(p,'publish',{version,visibility:'public',jam:'past'},400)
   await a.action(p,'publish',{version,visibility:'unlisted',jam:'live'},400)
   p = (await a.action(p,'publish',{version,visibility:'public',jam:'live'})).projects[0]
+  await pick(p)
+  p = (await a.read()).projects[0]
   const listed = (await games())[0]
   assert.equal(listed.webxr,true)
   assert.equal(listed.jam,'live')

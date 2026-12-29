@@ -2,7 +2,9 @@
 
 `https://openvr.dev/mcp` lets a coding agent start a game, check that it converts to VR and hand its user a link for review. It needs no account or key. It speaks [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http) through the official TypeScript SDK.
 
-Draft preparation is anonymous and [rate limited](limits.md). Publishing to a creator project requires separate [CLI authorization](../cli/README.md) or a browser sign-in. Never give an agent your password, account cookie or deletion key.
+**The MCP server cannot publish.** It gives an agent the starter game and conversion tools. An agent that can run commands publishes with the [OpenVR CLI](../cli/README.md) instead, after you approve its sign-in code. The server says so in its instructions, tool description and results. See [Let your agent publish for you](agents.md#let-your-agent-publish-for-you).
+
+Draft preparation is anonymous and [rate limited](limits.md). Never give an agent your password, account cookie or deletion key.
 
 ## Connect
 
@@ -25,16 +27,16 @@ In other clients that accept a remote server, add the same address and choose no
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `openvr_starter` | None | The build and port prompts plus an empty Three.js starter template |
+| `openvr_starter` | None | The build, port and publish instructions plus an empty Three.js starter template |
 | `openvr_prepare_game` | `html`, `mode`, optional `unitsPerMeter` | `url`, `expiresAt`, `warnings` and `limitations` |
 
 - `html` is one complete file of up to 64 KiB (65,536 bytes of UTF-8). Its scripts import Three.js from bare `'three'`. OpenVR supplies Three.js. Scripts from other sites are refused.
 - `mode` is `first-person` or `third-person`.
 - `unitsPerMeter` is from `0.001` to `10000`. It defaults to `1` and is rounded to six decimal places.
 
-A game that cannot be converted returns a tool error with a message the agent can act on. The prompts `openvr_build` and `openvr_port` return the same instructions as `openvr_starter`.
+A game that cannot be converted returns a tool error with a message the agent can act on. The prompts `openvr_build`, `openvr_port` and `openvr_publish` return the same instructions as `openvr_starter`.
 
-Preparing a game converts it on the server but never runs it. The server does not fetch URLs, call an AI model or publish anything. The person reviewing the draft decides whether to download the ZIP, publish an unlisted link or [add it to a project](publishers.md). Only the dashboard needs a creator account. Never send account or deletion credentials to the agent.
+Preparing a game converts it on the server but never runs it. The server does not fetch URLs, call an AI model or publish anything. The person reviewing the draft decides whether to download the ZIP or sign in and [publish it](publishers.md). Only hosting needs an account. Never send account or deletion credentials to the agent.
 
 ## Reviewing a draft
 

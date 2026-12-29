@@ -6,15 +6,16 @@ import { createInterface } from 'node:readline/promises'
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
+import { scopeNames } from './scopes.mjs'
 
 export const pkg = JSON.parse(await readFile(new URL('./package.json', import.meta.url)))
 export const site = 'https://openvr.dev'
 export const booleanFlags = ['json', 'yes', 'help', 'version', 'build', 'no-build', 'install', 'no-install',
   'no-skills', 'force', 'poll', 'wait', 'no-wait', 'watch', 'new', 'overwrite-metadata', 'preview-only',
-  'preview', 'dry-run', 'confirm-details', 'metadata', 'clear', 'no-open', 'local', 'major', 'minor', 'patch']
+  'preview', 'dry-run', 'confirm-details', 'metadata', 'clear', 'no-open', 'local', 'hide-name', 'show-name', 'major', 'minor', 'patch']
 export const stringFlags = ['dir', 'account', 'game', 'output', 'command', 'title', 'description', 'genre', 'controls',
   'players', 'name', 'scope', 'agents', 'port', 'type', 'notes', 'update-title', 'visibility', 'jam', 'release',
-  'deployment', 'file', 'limit', 'timeout', 'kind']
+  'deployment', 'file', 'limit', 'timeout', 'kind', 'link']
 
 export function flags(argv) {
   const options = {}
@@ -27,7 +28,7 @@ export function flags(argv) {
   for (const [key, value] of Object.entries(values)) {
     if (typeof value === 'string' && value.startsWith('--')) fail('missing_value', 'Expected a value after --' + key + '.')
   }
-  for (const pair of [['install', 'no-install'], ['build', 'no-build'], ['wait', 'no-wait'], ['game', 'new']]) {
+  for (const pair of [['install', 'no-install'], ['build', 'no-build'], ['wait', 'no-wait'], ['game', 'new'], ['hide-name', 'show-name']]) {
     if (pair.every(key => values[key])) fail('incompatible_options', 'Choose one of --' + pair.join(' and --') + '.')
   }
   const command = values.help ? 'help' : values.version ? 'version' : positionals.shift() || 'help'
@@ -35,13 +36,14 @@ export function flags(argv) {
     const allowed = {
       'preview-only':['deploy'], 'new':['deploy'], 'overwrite-metadata':['publish','details'],
       'confirm-details':['publish'], 'visibility':['publish','rollback','listing'], 'jam':['publish'],
+      'hide-name':['publish'], 'show-name':['publish'], 'link':['publish'],
       'force':['setup','skills'], 'scope':['login','token','tokens'], 'local':['logout'],
       'preview':['open'], 'watch':['status'], 'metadata':['pull'], 'clear':['achievements','related'],
     }
     for (const [key, commands] of Object.entries(allowed)) {
       if (key in values && !commands.includes(command)) fail('unsupported_option', '--' + key + ' is only valid for ' + commands.join(', ') + '.')
     }
-    const exactTargets = { delete: 0, unpublish: 0, restore: 0, details: 0, publish: 1, rollback: 1,
+    const exactTargets = { delete: 0, unpublish: 0, restore: 0, details: 0, publish: 1, rollback: 1, rename: 1,
       submit: 1, remove: 1, discard: 1, listing: 1, deploy: 1, link: 2, team: 2 }
     if (positionals.length > exactTargets[command]) fail('extra_arguments', 'Too many arguments for ' + command + '.', 'Check openvr help before proceeding.')
     if (positionals.length && ((['publish','submit','remove','rollback','notes','release-notes'].includes(command) && values.release) ||
@@ -117,7 +119,7 @@ export function runtime(args) {
       if (/^y(es)?$/i.test(response.trim())) return
       fail('cancelled', 'Cancelled.')
     }
-    fail('needs_approval', message, 'Ask the user. Only after approval, repeat with --yes.', context)
+    fail('needs_approval', message, 'If the user has not already asked for exactly this, ask first. Then repeat with --yes.', context)
   }
 
   // Keep the approved account stable if another terminal logs in mid-upload.
@@ -178,7 +180,7 @@ export async function auth(ctx) {
     if (action === 'list') return api('tokens')
     const user = await account()
     if (action === 'create') {
-      const scope = choice(o.scope || 'deploy', ['full', 'deploy'], '--scope')
+      const scope = choice(o.scope || 'deploy', scopeNames, '--scope')
       const name = o.name || args[1]
       if (!name) fail('name_required', 'Name this token with --name.')
       await confirm('Create a ' + scope + ' token for @' + user.handle + '? Save the secret securely.', { user, scope, name })
@@ -196,7 +198,7 @@ export async function auth(ctx) {
     device = await readJSON(deviceFile, null)
     if (!device) fail('missing_login', 'This terminal has no pending authorization.', 'Run openvr login to receive a code.')
   } else {
-    const scope = choice(o.scope || 'deploy', ['deploy', 'full'], '--scope')
+    const scope = choice(o.scope || 'deploy', scopeNames, '--scope')
     device = await api('device-start', { scope }, true)
     if (!device.deviceCode || !device.userCode || !device.verificationUrl) fail('invalid_device', 'The server returned an incomplete authorization.')
     const url = new URL(device.verificationUrl, origin)

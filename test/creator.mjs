@@ -93,6 +93,12 @@ try {
     } else if (!response.ok && !(action?.action === 'password' && response.status === 401)) {
       errors.push(await response.clone().text())
     }
+    // Playwright does not intercept where a redirect leads, so the live site
+    // would answer. Going there from a page keeps this on the local build.
+    if (headers.location) {
+      const { location, ...rest } = headers
+      return route.fulfill({ headers: { ...rest, 'content-type': 'text/html' }, body: '<script>location.replace(' + JSON.stringify(location) + ')</script>' })
+    }
     return route.fulfill({ status: response.status, headers, body: await response.text() })
   })
   const dialog = page.locator('#creator')
@@ -120,7 +126,7 @@ try {
     await heading('Your games')
     await heading('No games yet')
     await button('Upload your game').waitFor()
-    await button('Upload a private game').waitFor()
+    await button('Upload a game').waitFor()
   }
   await page.goto(origin)
   assert.equal(await dialog.isVisible(), false)
@@ -189,7 +195,8 @@ try {
   const approved = await terminal('device-start', { scope:'deploy' })
   await page.goto(approved.verificationUrl)
   await text(approved.userCode)
-  await text('Deploy-only access can upload private builds. It cannot publish.')
+  await text('This lets the terminal upload private builds to your games.')
+  await text('Only approve a code you started yourself. Anyone with this access can act on your games.')
   assert(await button('Allow access').isDisabled())
   await dialog.getByRole('checkbox').check()
   await click('Allow access')
@@ -207,7 +214,7 @@ try {
   await signOut()
   await page.goto(origin + '/@Test-Player')
   await heading('@Test-Player')
-  await text('No public games yet')
+  await text('Creator on OpenVR · No public games yet')
   assert(!(await dialog.innerText()).includes(email))
 
   // Exercise the cross-site redirect with an offline account chooser. Test a

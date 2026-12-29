@@ -3,12 +3,13 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { createPlay, gameHeaders } from '../library/api/play.mjs'
-import release, { createRelease, network } from '../library/api/release.mjs'
+import release, { createRelease } from '../library/api/release.mjs'
 import play from '../library/api/play.mjs'
 import { blobStore, newId, packFiles, releaseId, requestHost, validId } from '../library/server/releases.mjs'
-import { PortError } from '../porter/error.mjs'
 import { convertGame } from '../porter/convert.mjs'
+import { checkGame } from '../cli/upload.mjs'
 import { inspectZip, safePath, zipLimits } from '../library/server/zip.mjs'
+import { oldRelease } from './old-release.mjs'
 
 const silent = () => {}
 function memoryStore() {
@@ -33,25 +34,21 @@ const source = {
   'game.js': strToU8('export const game = true'),
   'models/room.glb': Uint8Array.from({ length: 256 }, (_, i) => i),
 }
-// Stands in for the converter so these tests cover publication alone.
-const convert = async (bytes, { adapter }) => ({ files: { ...unzipSync(bytes), 'openvr-adapter.js': adapter }, report: {} })
-
 function setup(changes = {}, time = {}) {
-  const services = { store: memoryStore(), cache: memoryCache(), adapter: strToU8('adapter'), convert, secret: 'test', ...changes }
+  const services = { store: memoryStore(), cache: memoryCache(), secret: 'test', ...changes }
   const handle = createRelease(async () => services, { log: silent, ...time })
   const serve = createPlay(async () => services.store, { log: silent, ...time })
+  const host = (files = source) => oldRelease(services.store, { ...files, 'openvr-adapter.js': strToU8('adapter') })
   const post = (headers = {}, body = zipSync(source), url = 'https://openvr.dev/api/release') => handle(new Request(url, {
-    method: 'POST', body, headers: clean({
-      Origin: 'https://openvr.dev', 'Content-Type': 'application/zip', 'X-Real-IP': '192.0.2.1',
-      'X-OpenVR-Rights': 'confirmed', 'X-OpenVR-Mode': 'first-person', 'X-OpenVR-Units': '1', ...headers,
-    }),
+    method: 'POST', body, headers: clean({ Origin: 'https://openvr.dev', 'Content-Type': 'application/zip',
+      'X-OpenVR-Rights': 'confirmed', 'X-OpenVR-Mode': 'first-person', 'X-OpenVR-Units': '1', ...headers }),
   }))
   const remove = (data, headers = {}) => handle(new Request('https://openvr.dev/api/release', {
     method: 'DELETE', body: typeof data === 'string' ? data : JSON.stringify(data),
-    headers: clean({ Origin: 'https://openvr.dev', 'Content-Type': 'application/json', ...headers }),
+    headers: clean({ Origin: 'https://openvr.dev', 'Content-Type': 'application/json', 'X-Real-IP': '192.0.2.1', ...headers }),
   }))
   const get = (id, path = '/', init) => serve(new Request(`https://${id}.play.openvr.dev${path}`, init))
-  return { ...services, handle, serve, post, remove, get }
+  return { ...services, handle, serve, host, post, remove, get }
 }
 const clean = headers => Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined))
 const error = async (response, status, pattern) => {
@@ -59,38 +56,53 @@ const error = async (response, status, pattern) => {
   assert.match((await response.json()).error, pattern)
 }
 
-test('publish a real conversion but refuse imports the game host would block', async () => {
-  const { post, get, store } = setup({ convert: convertGame })
-  const game = url => zipSync({
+test('hosting without an account ends on the server, before any storage or conversion work', async () => {
+  let opened = 0
+  const handle = createRelease(async () => { opened++ }, { log: silent })
+  for (const headers of [{ Origin: 'https://openvr.dev' }, { Origin: 'https://evil.example' }, {}]) {
+    const response = await handle(new Request('https://openvr.dev/api/release', { method: 'POST', body: zipSync(source), headers }))
+    assert.equal(response.status, 410)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const body = await response.json()
+    assert.equal(body.code, 'sign_in_required')
+    // An old page shows this message, so it must say how to keep the game.
+    assert.match(body.error, /account.*Download your ZIP/)
+  }
+  assert.equal(opened, 0)
+  const { post, store } = setup()
+  assert.equal((await post()).status, 410)
+  assert.equal(store.blobs.size, 0)
+})
+
+test('a real conversion passes the upload checks, but imports the game host would block do not', async () => {
+  const game = async url => (await convertGame(zipSync({
     'index.html': source['index.html'],
     'game.js': strToU8(`import * as THREE from "${url}";
       const engine = new THREE.WebGLRenderer(), world = new THREE.Scene(), eye = new THREE.PerspectiveCamera();
       engine.setAnimationLoop(() => engine.render(world, eye))`),
     'three.module.js': strToU8('export const REVISION = "185"'),
-  })
-  await error(await post({}, game('https://cdn.example.org/three.module.js')), 422, /another site/)
-  assert.equal(store.blobs.size, 0)
-  const response = await post({}, game('./three.module.js'))
-  assert.equal(response.status, 201)
-  const { id } = await response.json()
+  }), { adapter: strToU8('adapter'), mode: 'first-person', unitsPerMeter: 1 })).files
+  // The upload screen runs this check, and the server repeats it.
+  const check = files => checkGame({ zip: new Blob([zipSync(files)]) })
+  const remote = await check(await game('https://cdn.example.org/three.module.js'))
+  assert.equal(remote.valid, false)
+  assert.match(remote.findings[0].message, /cdn\.example\.org.*is not relative/)
+  assert.deepEqual((await check(await game('./three.module.js'))).findings, [])
+  const { store, get } = setup()
+  const { id } = await oldRelease(store, await game('./three.module.js'))
   assert.match(await (await get(id, '/game.js')).text(), /attachOpenVR/)
   assert.match(await (await get(id)).text(), /openvr-adapter\.js/)
 })
 
-test('publish a converted game to its own origin and serve only its files', async () => {
-  const { store, post, get } = setup()
-  const response = await post()
-  assert.equal(response.status, 201)
-  assert.equal(response.headers.get('cache-control'), 'no-store')
-  const result = await response.json()
-  assert.deepEqual(Object.keys(result).sort(), ['deleteToken', 'id', 'url'])
-  assert.equal(result.url, `https://${result.id}.play.openvr.dev/`)
+test('an existing anonymous link keeps playing from its own origin and serves only its files', async () => {
+  const { store, host, get } = setup()
+  const result = await host()
   assert(validId(result.id))
 
-  // Two blobs. Neither keeps the token, the address or the uploaded archive.
+  // Two blobs. Neither keeps the token.
   assert.deepEqual([...store.blobs.keys()].sort(), [`releases/${result.id}/manifest.json`, `releases/${result.id}/pack`])
   const manifest = Buffer.from(store.blobs.get(`releases/${result.id}/manifest.json`)).toString()
-  assert(!manifest.includes(result.deleteToken) && !manifest.includes('192.0.2.1'))
+  assert(!manifest.includes(result.deleteToken))
 
   const page = await get(result.id)
   assert.equal(page.status, 200)
@@ -109,30 +121,30 @@ test('publish a converted game to its own origin and serve only its files', asyn
 })
 
 test('keep games apart by exact hostname', async () => {
-  const { post, get, serve } = setup()
-  const a = await (await post()).json()
-  const b = await (await post({}, zipSync({ ...source, 'secret.json': strToU8('{}') }))).json()
+  const { host, get, serve } = setup()
+  const a = await host()
+  const b = await host({ ...source, 'secret.json': strToU8('{}') })
   assert.notEqual(a.id, b.id)
   assert.equal((await get(b.id, '/secret.json')).status, 200)
   assert.equal((await get(a.id, '/secret.json')).status, 404)
   for (const url of [
-    'https://openvr.dev/', 'https://openvr.dev/api/play', 'https://play.openvr.dev/', 'https://www.play.openvr.dev/',
-    `https://x.${a.id}.play.openvr.dev/`, `https://${a.id}.openvr.dev/`, `https://${a.id}.play.openvr.dev.evil.example/`,
+    'https://openvr.dev/', 'https://openvr.dev/api/play', 'https://www.play.openvr.dev/',
+    `https://x.${a.id}.play.openvr.dev/`, `https://${a.id}.play.openvr.dev.evil.example/`,
     `https://${a.id}.play.openvr.dev./`, `https://${a.id}.play.openvr.dev:8443/`, `http://${a.id}.play.openvr.dev/`,
     `https://${a.id}play.openvr.dev/`, `https://${a.id}.play-openvr.dev/`, `https://project.vercel.app/?id=${a.id}`,
   ]) assert.equal((await serve(new Request(url))).status, 404, url)
-  const host = `${a.id}.play.openvr.dev`
-  for (const headers of [{ Host: `${b.id}.play.openvr.dev` }, { 'X-Forwarded-Host': 'openvr.dev' }, { Host: host, 'X-Forwarded-Host': `${host}, openvr.dev` }]) {
+  const name = `${a.id}.play.openvr.dev`
+  for (const headers of [{ Host: `${b.id}.play.openvr.dev` }, { 'X-Forwarded-Host': 'openvr.dev' }, { Host: name, 'X-Forwarded-Host': `${name}, openvr.dev` }]) {
     assert.equal((await get(a.id, '/', { headers })).status, 404)
   }
-  assert.equal((await get(a.id, '/', { headers: { Host: host, 'X-Forwarded-Host': host } })).status, 200)
-  assert.equal(releaseId(requestHost(new Request(`https://${host}/`))), a.id)
+  assert.equal((await get(a.id, '/', { headers: { Host: name, 'X-Forwarded-Host': name } })).status, 200)
+  assert.equal(releaseId(requestHost(new Request(`https://${name}/`))), a.id)
   assert.equal(new Set(Array.from({ length: 200 }, newId)).size, 200)
 })
 
 test('send the restrictive headers on every game response', async () => {
-  const { post, get, serve } = setup()
-  const { id } = await (await post()).json()
+  const { host, get, serve } = setup()
+  const { id } = await host()
   const responses = [
     await get(id), await get(id, '/game.js'), await get(id, '/missing'), await get(newId()),
     await get(id, '/', { method: 'POST' }), await get(id, '/game.js', { headers: { Range: 'bytes=0-1' } }),
@@ -150,9 +162,9 @@ test('send the restrictive headers on every game response', async () => {
 })
 
 test('look up paths only inside the published game', async () => {
-  const { post, get, store } = setup()
-  const other = await (await post()).json()
-  const { id } = await (await post()).json()
+  const { host, get, store } = setup()
+  const other = await host()
+  const { id } = await host()
   store.ranges.length = 0
   for (const path of [
     '/../' + other.id + '/pack', '/%2e%2e/' + other.id + '/pack', '/..%2f' + other.id + '%2fpack', '/%252e%252e/pack',
@@ -163,8 +175,8 @@ test('look up paths only inside the published game', async () => {
 })
 
 test('support revalidation, HEAD and partial media requests', async () => {
-  const { post, get, store } = setup()
-  const { id } = await (await post()).json()
+  const { host, get, store } = setup()
+  const { id } = await host()
   const first = await get(id, '/models/room.glb')
   const etag = first.headers.get('etag')
   await first.arrayBuffer()
@@ -190,44 +202,24 @@ test('support revalidation, HEAD and partial media requests', async () => {
   assert.equal((await get(id, '/models/room.glb', { headers: { Range: 'bytes=0-1', 'If-Range': '"old"' } })).status, 200)
 })
 
-test('accept publication only from the library origin', async () => {
-  const { post, remove, store, cache, handle } = setup()
+test('accept removals only from the library origin', async () => {
+  const { post, host, remove, store, cache, handle } = setup()
+  const old = await host()
   const game = `https://${newId()}.play.openvr.dev`
   for (const headers of [
     { Origin: undefined }, { Origin: 'null' }, { Origin: 'https://evil.example' }, { Origin: 'http://openvr.dev' }, { Origin: game },
     { 'Sec-Fetch-Site': 'same-site' }, { 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'none' },
-  ]) {
-    await error(await post(headers), 403, /game library/)
-    await error(await remove({}, headers), 403, /game library/)
-  }
+  ]) await error(await remove(old, headers), 403, /game library/)
   for (const url of [game + '/api/release', 'https://preview.vercel.app/api/release', 'https://openvr.dev:8443/api/release']) {
     const response = await post({ Origin: new URL(url).origin }, undefined, url)
     assert.equal(response.status, 403, url)
     assert.equal(response.headers.get('access-control-allow-origin'), null)
   }
-  await error(await handle(new Request('https://openvr.dev/api/release')), 405, /POST or DELETE/)
+  await error(await handle(new Request('https://openvr.dev/api/release')), 405, /DELETE/)
   assert.equal((await handle(new Request('https://openvr.dev/api/release', { method: 'OPTIONS', headers: { Origin: game } }))).status, 405)
-  assert.equal(store.blobs.size + cache.rows.size, 0)
-  assert.equal((await post({ 'Sec-Fetch-Site': 'same-origin' })).status, 201)
-})
-
-test('require confirmation and well-formed options before doing any work', async () => {
-  const seen = []
-  const { post, cache } = setup({ convert: async (bytes, options) => { seen.push(options); return convert(bytes, options) } })
-  await error(await post({ 'X-OpenVR-Rights': undefined }), 403, /right to publish/)
-  await error(await post({ 'X-OpenVR-Rights': 'yes' }), 403, /right to publish/)
-  await error(await post({ 'Content-Type': 'text/html' }), 415, /ZIP/)
-  await error(await post({ 'X-OpenVR-Mode': 'top-down' }), 400, /first-person/)
-  for (const units of [undefined, '', '0', '-1', '1e3', 'NaN', '20000', '0.0001']) await error(await post({ 'X-OpenVR-Units': units }), 400, /scale/)
-  const good = { file: 'game.js', renderer: 'renderer', scene: 'world.scene', camera: 'this.camera' }
-  const encode = value => encodeURIComponent(JSON.stringify(value))
-  for (const bindings of ['', '%', '{}', 'null', encode({ ...good, extra: 'x' }), encode({ ...good, file: '../x.js' }),
-    encode({ ...good, camera: 'a;fetch("//x")' }), encode({ ...good, scene: 'a[0]' }), encode({ ...good, renderer: 1 }), encode({ ...good, file: 'a'.repeat(5000) })]) {
-    await error(await post({ 'X-OpenVR-Bindings': bindings }), 400, /names/)
-  }
-  assert.equal(cache.rows.size + seen.length, 0)
-  assert.equal((await post({ 'X-OpenVR-Mode': 'third-person', 'X-OpenVR-Units': '2.5', 'X-OpenVR-Bindings': encode(good) })).status, 201)
-  assert.deepEqual(seen[0], { adapter: strToU8('adapter'), mode: 'third-person', unitsPerMeter: 2.5, bindings: good })
+  assert.equal(cache.rows.size, 0)
+  assert.equal(store.blobs.size, 2)
+  assert.equal((await remove(old, { 'Sec-Fetch-Site': 'same-origin' })).status, 200)
 })
 
 // Patch a field in the last central directory record, or its local header.
@@ -237,9 +229,7 @@ function patched(edit, files = source, options) {
   edit(zip, central, zip.readUInt32LE(central + 42))
   return zip
 }
-test('reject malformed, unsafe and oversized archives before conversion', async () => {
-  let conversions = 0
-  const { post, store } = setup({ convert: () => { conversions++; throw Error('unreachable') } })
+test('reject malformed, unsafe and oversized archives', () => {
   const zip = Buffer.from(zipSync(source))
   const bomb = zipSync({ 'index.html': new Uint8Array(zipLimits.file + 1) })
   const wide = zipSync(Object.fromEntries([1, 2, 3, 4].map(i => [i + '.bin', new Uint8Array(zipLimits.file - 1)])))
@@ -259,40 +249,32 @@ test('reject malformed, unsafe and oversized archives before conversion', async 
     [patched((z, c) => z.writeUInt16LE(1, c + 8)), /Password/], [patched((z, c) => z.writeUInt16LE(99, c + 10)), /compression/],
     [patched((z, c) => z.writeUInt32LE(0xa1ff0000, c + 38)), /symbolic/],
   ]
-  for (const [i, [body, pattern]] of cases.entries()) await error(await post({ 'X-Real-IP': '192.0.2.' + i }, body), 422, pattern)
-  await error(await post({ 'X-Real-IP': '198.51.100.1' }, new Uint8Array(zipLimits.upload + 1)), 413, /4 MB/)
-  await error(await post({ 'X-Real-IP': '198.51.100.2', 'Content-Length': '99999999' }), 413, /4 MB/)
-  assert.equal(conversions + store.blobs.size, 0)
+  for (const [body, pattern] of cases) assert.throws(() => inspectZip(body), pattern)
   // Folders, stored entries and macOS metadata are ordinary.
   assert.deepEqual(inspectZip(zipSync({ ...source, 'models/': new Uint8Array(), '__MACOSX/._x': strToU8('m') }, { level: 0 })).entries, 5)
   assert.equal(inspectZip(zipSync({ './index.html': strToU8('x'), 'art\\a.png': strToU8('x') })).entries, 2)
 })
 
-test('publish only browser game formats and keep converter failures readable', async () => {
-  const output = files => setup({ convert: async () => ({ files: { ...source, ...files } }) }).post()
-  for (const path of ['setup.exe', 'page.php', 'archive.zip', 'paper.pdf', 'unknown', '.htaccess', 'a/.env', 'app.apk']) {
-    await error(await output({ [path]: strToU8('x') }), 422, /cannot be published/)
+test('host only browser game formats', () => {
+  const output = files => packFiles({ ...source, ...files })
+  for (const path of ['setup.exe', 'page.php', 'archive.zip', 'paper.pdf', 'unknown', '.htaccess', 'a/.env', 'app.apk', '../x.js']) {
+    assert.throws(() => output({ [path]: strToU8('x') }), /cannot be published/, path)
   }
-  await error(await output({ '../x.js': strToU8('x') }), 422, /cannot be published/)
-  assert.equal((await output({ LICENSE: strToU8('MIT'), 'track.ogg': strToU8('x') })).status, 201)
+  output({ LICENSE: strToU8('MIT'), 'track.ogg': strToU8('x') })
   for (const html of [
     '<script src="https://cdn.example/three.js"></script>', '<SCRIPT type=module src=//cdn.example/x.js></SCRIPT>',
     '<script type="importmap">{"imports":{"three":"https://cdn.example/three.js"}}</script>', '<link rel="stylesheet" href="https://cdn.example/x.css">',
-  ]) await error(await output({ 'index.html': strToU8(html) }), 422, /cdn\.example.*Include that file/)
-  assert.equal((await output({ 'index.html': strToU8('<!-- <script src="https://x.example/"></script> --><a href="https://x.example/">Home</a>') })).status, 201)
+  ]) assert.throws(() => output({ 'index.html': strToU8(html) }), /cdn\.example.*Include that file/)
+  output({ 'index.html': strToU8('<!-- <script src="https://x.example/"></script> --><a href="https://x.example/">Home</a>') })
   assert.throws(() => packFiles({ 'game.js': strToU8('') }), /no index/)
   assert.throws(() => packFiles({ 'index.html': new Uint8Array(zipLimits.file + 1) }), /16 MB/)
-
-  await error(await setup({ convert: async () => { throw new PortError('no-scene', 'No Three.js scene found.') } }).post(), 422, /^No Three\.js scene found\.$/)
-  await error(await setup({ convert: async () => { throw Error('internal detail') } }).post(), 422, /^This game could not be converted\.$/)
-  await error(await setup({ convert: async () => null.x }).post(), 422, /^This game could not be converted\.$/)
 })
 
 test('let only the publisher remove a game', async () => {
   let time = 1_000_000
-  const { store, post, remove, get } = setup({}, { now: () => time })
-  const { id, deleteToken } = await (await post()).json()
-  const other = await (await post()).json()
+  const { store, host, remove, get } = setup({}, { now: () => time })
+  const { id, deleteToken } = await host()
+  const other = await host()
   assert.equal((await get(id)).status, 200)
   await error(await remove('nope'), 400, /JSON/)
   await error(await remove({ id: '../x', deleteToken }), 400, /Invalid/)
@@ -319,9 +301,9 @@ test('let only the publisher remove a game', async () => {
 })
 
 test('recheck deleted pages before sending a 304 or requesting bytes from a removed pack', async () => {
-  const { post, get, remove, store } = setup()
-  const page = await (await post()).json()
-  const asset = await (await post()).json()
+  const { host, get, remove, store } = setup()
+  const page = await host()
+  const asset = await host()
   const etag = (await get(page.id)).headers.get('etag')
   assert.equal((await get(asset.id)).status, 200)
   let reads = 0
@@ -338,7 +320,7 @@ test('recheck deleted pages before sending a 304 or requesting bytes from a remo
 
 test('allow a retry when removal stops halfway', async () => {
   const context = setup()
-  const { id, deleteToken } = await (await context.post()).json()
+  const { id, deleteToken } = await context.host()
   const { remove } = context.store
   context.store.remove = async function (path) { if (path.endsWith('manifest.json')) throw Error('offline'); return remove.call(this, path) }
   await error(await context.remove({ id, deleteToken }), 503, /unavailable/)
@@ -348,74 +330,39 @@ test('allow a retry when removal stops halfway', async () => {
   assert.equal(context.store.blobs.size, 0)
 })
 
-test('limit attempts by network and in total before reading the upload', async () => {
-  let time = 1_000_000_000, conversions = 0
-  const context = setup({ convert: (...args) => { conversions++; return convert(...args) } }, { now: () => time })
+test('limit removal attempts by network without storing its address', async () => {
+  let time = 1_000_000_000
+  const context = setup({}, { now: () => time })
+  const attempt = ip => context.remove({ id: newId(), deleteToken: 'a'.repeat(43) }, ip && { 'X-Real-IP': ip })
   // A burst must not share one stale count.
-  const burst = await Promise.all(Array.from({ length: 13 }, () => context.post({}, strToU8('bad'))))
-  assert.deepEqual(burst.map(({ status }) => status).filter(status => status === 429).length, 3)
-  const limited = await context.post()
+  const burst = await Promise.all(Array.from({ length: 33 }, () => attempt()))
+  assert.equal(burst.filter(({ status }) => status === 429).length, 3)
+  const limited = await attempt()
   assert.equal(limited.headers.get('retry-after'), '600')
   await error(limited, 429, /ten minutes/)
-  assert.equal(conversions, 0)
   assert(![...context.cache.rows.keys()].some(key => key.includes('192.0.2')))
-  assert.equal((await context.post({ 'X-Real-IP': '192.0.2.2' })).status, 201)
+  assert.equal((await attempt('192.0.2.2')).status, 404)
   time += 600_000
-  assert.equal((await context.post()).status, 201)
-  for (let i = 0; i < 59; i++) await context.post({ 'X-Real-IP': '198.51.100.' + i }, strToU8('bad'))
-  await error(await context.post({ 'X-Real-IP': '203.0.113.9' }), 429, /Too many/)
-  // Removing a game still works while publishing is saturated.
-  assert.equal((await context.remove({ id: newId(), deleteToken: 'a'.repeat(43) })).status, 404)
-
-  assert.equal(network('2001:db8:1:2::1'), network('2001:0DB8:1:2:ffff::9'))
-  assert.notEqual(network('2001:db8:1:2::1'), network('2001:db8:1:3::1'))
-  assert.equal(network('::1'), '0:0:0:0')
-  assert.equal(network('::ffff:192.0.2.1'), '192.0.2.1')
-  assert.equal(network(null), 'unknown')
-})
-
-test('bound concurrent conversions and release the slot after a failure', async () => {
-  let finish
-  const gate = new Promise(resolve => { finish = resolve })
-  let calls = 0
-  const { post } = setup({ convert: async (...args) => { if (++calls <= 2) { await gate; throw new PortError('no-scene', 'No scene.') } return convert(...args) } })
-  const slow = [post(), post()]
-  while (calls < 2) await new Promise(resolve => setTimeout(resolve, 1))
-  await error(await post(), 503, /busy/)
-  finish()
-  for (const response of await Promise.all(slow)) assert.equal(response.status, 422)
-  assert.equal((await post()).status, 201)
+  assert.equal((await attempt()).status, 404)
 })
 
 test('fail closed when a dependency is missing', async () => {
   const { BLOB_READ_WRITE_TOKEN } = process.env
   delete process.env.BLOB_READ_WRITE_TOKEN
   try {
-    const headers = { Origin: 'https://openvr.dev', 'Content-Type': 'application/zip', 'X-OpenVR-Rights': 'confirmed', 'X-OpenVR-Mode': 'first-person', 'X-OpenVR-Units': '1' }
-    await error(await release.fetch(new Request('https://openvr.dev/api/release', { method: 'POST', body: 'x', headers })), 503, /not set up/)
+    await error(await release.fetch(new Request('https://openvr.dev/api/release', { method: 'DELETE', body: '{}',
+      headers: { Origin: 'https://openvr.dev', 'Content-Type': 'application/json' } })), 503, /not set up/)
     assert.equal((await play.fetch(new Request(`https://${newId()}.play.openvr.dev/`))).status, 503)
   } finally { if (BLOB_READ_WRITE_TOKEN) process.env.BLOB_READ_WRITE_TOKEN = BLOB_READ_WRITE_TOKEN }
 
   const offline = async () => { throw Error('internal detail') }
   const cache = setup({ cache: { get: offline, set: offline } })
-  await error(await cache.post(), 503, /^Publishing is temporarily unavailable/)
-  assert.equal(cache.store.blobs.size, 0)
-  // The real client hides outages: reads look empty and writes look fine.
-  let conversions = 0
-  const mute = setup({ cache: { get: async () => null, set: async () => {} }, convert: (...args) => { conversions++; return convert(...args) } }, { wait: async () => {} })
-  for (let i = 0; i < 10; i++) await error(await mute.post(), 503, /unavailable/)
-  await error(await mute.post(), 429, /Too many/)
-  assert.equal(conversions, 0)
-  assert.equal((await mute.remove({ id: newId(), deleteToken: 'a'.repeat(43) })).status, 404)
-
-  // A half-written publication is withdrawn.
-  const store = memoryStore(), { put } = store
-  store.put = async function (path, bytes) { await put.call(this, path, bytes); if (path.endsWith('manifest.json')) throw Error('internal detail') }
-  await error(await setup({ store }).post(), 503, /^Publishing is temporarily unavailable/)
-  assert.equal(store.blobs.size, 0)
+  const old = await cache.host()
+  await error(await cache.remove(old), 503, /^Removing games is temporarily unavailable/)
+  assert.equal((await cache.get(old.id)).status, 200)
 
   const broken = setup()
-  const { id } = await (await broken.post()).json()
+  const { id } = await broken.host()
   const { read } = broken.store
   broken.store.read = offline
   const response = await broken.get(id)
@@ -462,8 +409,13 @@ test('route every game host path to the game function before static files', asyn
   // home page on every game host. Routes run first.
   const [route] = config.routes
   assert.deepEqual([route.src, route.dest, route.continue], ['/(.*)', '/api/play', undefined])
-  const host = new RegExp(`^${route.has[0].value}$`)
-  for (const name of [`${newId()}.play.openvr.dev`, 'play.openvr.dev', 'a.b.play.openvr.dev']) assert(host.test(name), name)
-  for (const name of ['openvr.dev', 'www.openvr.dev', 'xplay.openvr.dev', 'play.openvr.dev.evil.example', 'playxopenvr.dev']) assert(!host.test(name), name)
-  assert.equal(config.functions['api/release.mjs'].includeFiles, 'public/openvr-adapter.js')
+  // Everything except the library's own host goes there, so no creator's name
+  // can ever show the library or reach its API.
+  assert.deepEqual([route.has, route.missing.length, route.missing[0].type], [undefined, 1, 'host'])
+  const library = new RegExp(route.missing[0].value)
+  assert(library.test('openvr.dev'))
+  for (const name of [`${newId()}.play.openvr.dev`, 'play.openvr.dev', 'a.b.play.openvr.dev', 'duskwand.openvr.dev', 'www.openvr.dev',
+    'openvr.dev.evil.example', 'xopenvr.dev', 'openvrxdev', 'openvr.dev:8443', 'project.vercel.app']) assert(!library.test(name), name)
+  // Vercel serves only the functions listed here.
+  for (const name of ['release', 'report', 'admin']) assert(config.functions[`api/${name}.mjs`], name)
 })

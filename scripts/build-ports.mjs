@@ -24,7 +24,7 @@ export async function buildAdapter() {
 
 /** The file picker and MCP server use the same pinned Three.js files and starter. */
 export async function buildAgentFiles(adapter, { local = false, host = 'openvr.dev' } = {}) {
-  const [{ hostedPrompts, localPrompts, starter }, { packHTML }, { convertGame }] = await Promise.all([
+  const [{ hostedPrompts, localPrompts, publishPrompt, starter }, { packHTML }, { convertGame }] = await Promise.all([
     import('../library/agent-guide.js'), import('../porter/single.mjs'), import('../porter/convert.mjs'),
   ])
   const three = join(root, 'node_modules/three')
@@ -48,8 +48,9 @@ export async function buildAgentFiles(adapter, { local = false, host = 'openvr.d
       'The agent setup page is https://openvr.dev/#agent. The Streamable HTTP MCP endpoint is https://openvr.dev/mcp.',
       'Use openvr_starter to get an example. With permission to send the HTML, use openvr_prepare_game for a 30-minute review link. The user chooses whether to publish.',
       'For an HTML example, read https://openvr.dev/openvr-starter.html.',
-      'For a creator project, read https://openvr.dev/agents.md and the CLI package AGENTS.md. The CLI is at https://openvr.dev/cli.tgz. Confirm the account and game, ask before authorization, each deployment and each publication. A private upload still needs review and a separate publish action.',
+      'If you can run commands on the creator’s computer, you can also publish their game. Install the CLI with npm i -g https://openvr.dev/cli.tgz and read https://openvr.dev/agents.md. The creator approves a sign-in code in their browser. A request to publish a game covers uploading and publishing it once. The steps are under Publish a game.',
     ].map(line => line.replaceAll('openvr.dev', host))),
+    ...(local ? [] : ['## Publish a game', publishPrompt({ host })]),
     '## Build a game', prompts.build, '## Port a game', prompts.port,
   ]
   return {

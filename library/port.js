@@ -1,5 +1,4 @@
-import { supports } from '../src/xr.ts'
-import { localPrompts, portHint, prompts } from './agent-guide.js'
+import { installCommand, localPrompts, portHint, prompts, publishPrompt } from './agent-guide.js'
 import { libraryHost, playHost } from './hosts.js'
 import { hosted, localMode } from './services.js'
 import { convertInWorker, packInWorker } from './port-client.js'
@@ -12,7 +11,7 @@ const markup = `
   <h2 id="port-title" tabindex="-1"></h2>
 </div>
 <section data-view="start">
-  <p>Turn a Three.js game into a VR game right in your browser. ${localMode ? 'Local mode keeps your files on this device.' : 'No computer or account needed.'}</p>
+  <p>Turn a Three.js game into a VR game right in your browser. ${localMode ? 'Local mode keeps your files on this device.' : 'Converting and downloading need no account.'}</p>
   <label class="drop">
     <input type="file" id="port-file" accept=".zip,.html,.htm,application/zip,application/x-zip-compressed,text/html" aria-describedby="port-limit">
     <span class="drop-icon"><svg aria-hidden="true"><use href="#upload"/></svg></span>
@@ -34,27 +33,58 @@ const markup = `
     <button type="button" class="pill glass" data-hosted data-act="computer-link" hidden>Use a computer instead</button>
   </div>
   <div class="port-choices">
-    <button type="button" class="pill glass" data-act="agent">Use an AI agent</button>
+    <button type="button" class="pill glass" data-act="agent">${localMode ? 'Use an AI agent' : 'Let your agent do it'}</button>
     <a class="pill glass" data-hosted href="#creator">Creator dashboard</a>
   </div>
   <details class="port-more">
     <summary>What can I import?</summary>
     <p>A ZIP of a finished Three.js web build, with <code>index.html</code> and the files it needs, or a single HTML page. OpenVR adds Three.js to a single page if it needs it. Use a game you made or have permission to change. Use a direct ZIP or single-file HTML link that allows downloads from other sites.</p>
-    <p data-hosted>Files you drop stay in this browser until you choose to publish.</p>
+    <p data-hosted>Files you drop stay in this browser until you choose to upload them.</p>
   </details>
   <div class="port-links">
     <button type="button" data-act="resume" id="port-resume" hidden>Return to your game</button>
     <button type="button" data-hosted data-act="computer">Use a computer instead</button>
-    <button type="button" data-hosted data-act="releases" id="port-owned" hidden>Your published games</button>
+    <button type="button" data-hosted data-act="releases" id="port-owned" hidden>Links published without an account</button>
   </div>
 </section>
 <section data-view="agent" hidden>
-  <p>Paste a prompt into Claude, ChatGPT or any agent that writes code. ${localMode ? 'Drop the HTML file or ZIP it gives you here.' : 'Then open the link it gives you, or drop its file here.'}</p>
+  <div class="port-publish-agent" data-hosted>
+    <p class="port-lead">Your agent can build the game, test it, publish it here and give you the link.</p>
+    <p>Choose what you want, copy the prompt and paste it into your agent. This works with Claude Code, Codex, Cursor and other agents that can use your computer.</p>
+    <ul class="port-list port-goals">
+      <li><strong>Build a new game and publish it</strong><p>Your agent asks for your idea first.</p>
+        <button type="button" class="pill solid" data-goal="new" aria-label="Copy prompt to build a new game and publish it">Copy prompt</button></li>
+      <li><strong>Publish a game I already have</strong><p>For a finished browser game on your computer.</p>
+        <button type="button" class="pill solid" data-goal="existing" aria-label="Copy prompt to publish a game I already have">Copy prompt</button></li>
+      <li><strong>Turn a Three.js game into VR</strong><p>Your agent adds the headset view and controllers, then publishes it.</p>
+        <button type="button" class="pill solid" data-goal="convert" aria-label="Copy prompt to turn a Three.js game into VR">Copy prompt</button></li>
+    </ul>
+    <h3>What happens next</h3>
+    <ol class="port-steps">
+      <li>Your agent installs OpenVR’s free command line tool, the CLI. That tool signs in and publishes for you.</li>
+      <li>It shows you a link and a code. Open the link, check the code and choose <strong>Allow access</strong>. It can’t delete games or manage your account.</li>
+      <li>It uploads the game, publishes it and gives you the link to share.</li>
+    </ol>
+    <details class="port-more">
+      <summary>Upload privately, install the CLI yourself or connect MCP</summary>
+      <p>To stop at a private preview that only you can open, use this prompt.</p>
+      <button type="button" class="pill glass" data-goal="private">Copy private upload prompt</button>
+      <label for="port-install">Install or update the CLI</label>
+      <div class="port-field"><input id="port-install" readonly>
+        <button type="button" class="pill glass" data-act="install" aria-label="Copy install command">Copy</button></div>
+      <label for="port-mcp">MCP server address</label>
+      <div class="port-field"><input id="port-mcp" readonly>
+        <button type="button" class="pill glass" data-act="mcp" aria-label="Copy MCP server address">Copy</button></div>
+      <p>MCP gives an agent the starter game and conversion tools. It can’t sign in or publish. To publish, your agent uses the CLI. Preparing a draft with MCP sends your HTML to OpenVR, and anyone with the review link can read it for up to 30 minutes.</p>
+    </details>
+    <h3>Using a chat app that can’t run commands?</h3>
+  </div>
+  <p>${localMode ? 'Paste a prompt into Claude, ChatGPT or any agent that writes code. Drop the HTML file or ZIP it gives you here.' : 'Paste one of these into Claude or ChatGPT. Then open the link it gives you, or drop its file here. You publish it yourself.'}</p>
   <ul class="port-list" id="port-prompts">
     <li><strong>Build a new game</strong><p>Start from an idea.</p>
-      <button type="button" class="pill solid" data-prompt="build" aria-label="Copy prompt to build a new game">Copy prompt</button></li>
+      <button type="button" class="pill ${localMode ? 'solid' : 'glass'}" data-prompt="build" aria-label="${localMode ? 'Copy prompt' : 'Copy chat prompt'} to build a new game">Copy prompt</button></li>
     <li><strong>Port a game you have</strong><p>Start with your 2D or 3D game’s source.</p>
-      <button type="button" class="pill solid" data-prompt="port" aria-label="Copy prompt to port a game you have">Copy prompt</button></li>
+      <button type="button" class="pill ${localMode ? 'solid' : 'glass'}" data-prompt="port" aria-label="${localMode ? 'Copy prompt' : 'Copy chat prompt'} to port a game you have">Copy prompt</button></li>
   </ul>
   <div id="port-prompt" hidden>
     <label for="port-prompt-text">Copying is blocked here. Select this text and copy it.</label>
@@ -62,12 +92,6 @@ const markup = `
   </div>
   <p class="sr-only" id="port-agent-status" role="status"></p>
   <button type="button" class="pill glass wide" data-act="choose"><svg aria-hidden="true"><use href="#upload"/></svg>Choose the file</button>
-  <details class="port-more" data-hosted>
-    <summary>Connect with MCP (optional)</summary>
-    <p>Add this address to an agent that supports remote MCP. Preparing a draft sends your HTML to OpenVR. Anyone with the review link can read it for up to 30 minutes.</p>
-    <div class="port-field"><input id="port-mcp" readonly aria-label="MCP server address">
-      <button type="button" class="pill glass" data-act="mcp" aria-label="Copy MCP server address">Copy</button></div>
-  </details>
   <div class="port-links">
     <a class="download" href="/openvr-starter.html" download><svg aria-hidden="true"><use href="#download"/></svg>Download starter template</a>
   </div>
@@ -127,13 +151,10 @@ const markup = `
   <details class="port-more" id="port-warnings" hidden><summary></summary><ul></ul></details>
   <form id="port-publish" data-hosted>
     <p class="port-warning" data-draft hidden>An AI agent made this game and OpenVR hasn’t reviewed it. Publish it only if you trust where it came from.</p>
-    <p class="port-hint">Publishing uploads the game and gives you an unlisted link. Anyone with the link can play it and access its files. You can delete it from this browser.</p>
-    <label class="check"><input type="checkbox" id="port-rights" required><span>I made this game or have permission to publish it.</span></label>
-    <button class="pill solid wide" id="port-publish-button"><svg aria-hidden="true"><use href="#triangle"/></svg><span>Publish and play</span></button>
+    <p class="port-hint">OpenVR hosts published games. You sign in, then choose who can play and whether to show your name.</p>
+    <button class="pill solid wide" id="port-publish-button"><svg aria-hidden="true"><use href="#upload"/></svg>Publish</button>
   </form>
   <p class="port-hint" id="port-cap" hidden></p>
-  <p class="port-error" id="port-publish-error" role="alert"></p>
-  <button type="button" class="pill solid wide" data-hosted data-act="releases" id="port-view" hidden>View published link</button>
   <button data-hosted type="button" class="pill glass wide" data-act="project">Add to a project</button>
   <button type="button" class="pill ${localMode ? 'solid' : 'glass'} wide" data-act="download"><svg aria-hidden="true"><use href="#download"/></svg>Download ZIP</button>
   <div class="port-links"><button type="button" data-act="settings">Change settings</button>
@@ -147,8 +168,8 @@ const markup = `
 </section>`
 
 const titles = {
-  start: 'Port a game', agent: 'Use an AI agent', ready: 'Set up VR', working: 'Converting',
-  failed: 'Couldn’t convert it', done: 'Ready for VR', releases: 'Your published games',
+  start: 'Port a game', agent: localMode ? 'Use an AI agent' : 'Let your agent do it', ready: 'Set up VR', working: 'Converting',
+  failed: 'Couldn’t convert it', done: 'Ready for VR', releases: 'Earlier links',
 }
 const modeHints = {
   'first-person': 'You see through the player’s eyes.',
@@ -189,7 +210,7 @@ export function createPorter(root, { find, computer, dashboard }) {
   if (localMode) for (const control of root.querySelectorAll('[data-hosted]')) control.remove()
   const $ = selector => root.querySelector(selector)
   const title = $('#port-title'), error = $('#port-error'), note = $('#port-note'), link = $('#link')
-  let view, source, settings, bindings, result, release, task, again, published = false
+  let view, source, settings, bindings, result, task, again
   let adaptation
   $('#port-limit').textContent = 'or drop it anywhere. ZIP up to ' + formatSize(maxImport) + ', HTML up to ' + formatSize(maxPage)
 
@@ -200,7 +221,7 @@ export function createPorter(root, { find, computer, dashboard }) {
     view = next
     for (const section of root.querySelectorAll('[data-view]')) section.hidden = section.dataset.view !== next
     $('[data-act=back]').hidden = next === 'start' || next === 'working'
-    title.textContent = next === 'releases' && published ? 'Your game is live' : titles[next]
+    title.textContent = titles[next]
     refresh()
     $('#port-resume').hidden = !source
     root.parentElement.scrollTop = 0
@@ -213,11 +234,9 @@ export function createPorter(root, { find, computer, dashboard }) {
   }
   function reset() {
     task?.abort()
-    source = settings = bindings = result = release = undefined
-    published = false
+    source = settings = bindings = result = undefined
     $('#port-file').value = link.value = ''
     $('#port-setup').reset()
-    $('#port-publish')?.reset()
     clearMessages()
     show('start')
   }
@@ -240,10 +259,9 @@ export function createPorter(root, { find, computer, dashboard }) {
   }
   function setSource(next) {
     source = next
-    bindings = result = release = undefined
+    bindings = result = undefined
     clearMessages()
     $('#port-setup').reset()
-    $('#port-publish')?.reset()
     setMode(source.mode ?? 'first-person')
     if (source.units) $('#port-units').value = source.units
     // Show a scale that someone else chose.
@@ -320,7 +338,7 @@ export function createPorter(root, { find, computer, dashboard }) {
     if (known?.webxr === false) return explain(known.title + ' is a browser game',
       'Play in your browser. To make a VR version, import the original game files.', known.url)
     if (known) return explain(known.title + ' already works in VR', 'Open it in Quest Browser to play.', known.url)
-    if (url.hostname.endsWith('.' + playHost) && /^[a-z2-7]{26}$/.test(url.hostname.slice(0, -playHost.length - 1))) {
+    if (url.hostname.endsWith('.' + playHost) || /^[a-z0-9-]+$/.test(url.hostname.slice(0, -libraryHost.length - 1)) && url.hostname.endsWith('.' + libraryHost)) {
       return explain('OpenVR play link', 'Open the game to check its available play modes. To convert it, import the original files.', url.href)
     }
     if (!isArchive(url) && !isHTML(url)) {
@@ -344,7 +362,7 @@ export function createPorter(root, { find, computer, dashboard }) {
     if (!units.checkValidity()) { $('#port-advanced').open = true; show('ready', false); units.reportValidity(); return }
     const current = source
     settings = { mode: $('[name=mode]:checked').value, units: Number(units.value) }
-    result = release = undefined
+    result = undefined
     const signal = begin(useAI ? 'Claude Opus is reading the code structure…' : 'Adding VR to ' + current.name + '…', 'Converting')
     try {
       const code = await loadAsset('/openvr-adapter.js', 'the VR controls')
@@ -387,43 +405,8 @@ export function createPorter(root, { find, computer, dashboard }) {
     if (localMode) {
       $('#port-cap').hidden = false
       $('#port-cap').textContent = 'Download the ZIP and serve its extracted files on a separate HTTPS site. Open that site in Quest Browser and choose Enter VR.'
-      show('done')
-      return
     }
-    const large = source.bytes.length > hosted.maxPublish
-    $('#port-publish').hidden = large
-    $('#port-cap').hidden = !large
-    $('#port-cap').textContent = 'Publishing works for ZIPs up to ' + formatSize(hosted.maxPublish) + '. This one is ' +
-      formatSize(source.bytes.length) + ', so download it and upload it to any HTTPS web host.'
-    $('#port-view').hidden = true
-    $('#port-publish-error').textContent = ''
     show('done')
-  }
-
-  let uploading = false
-  const keepOpen = event => event.preventDefault() // Leaving mid-upload would lose the delete key.
-  async function publishGame() {
-    if (uploading) return
-    const button = $('#port-publish-button'), label = button.querySelector('span'), current = result
-    uploading = button.disabled = true
-    label.textContent = 'Publishing…'
-    $('#port-publish-error').textContent = ''
-    addEventListener('beforeunload', keepOpen)
-    let item, failure
-    try { item = await hosted.publish(source.bytes, { title: gameTitle(), ...settings, bindings }) } catch (reason) { failure = reason }
-    removeEventListener('beforeunload', keepOpen)
-    uploading = button.disabled = false
-    label.textContent = 'Publish and play'
-    refresh()
-    if (result !== current) return // Another game is open. The link is under Your published games.
-    if (failure) { $('#port-publish-error').textContent = failure.message; return }
-    release = item
-    $('#port-publish').hidden = true
-    $('#port-view').hidden = false
-    if (view !== 'done' || !root.parentElement.open) return
-    published = true
-    openReleases()
-    if (hosted.isSaved(item.id) && await supports('immersive-vr') && view === 'releases' && root.parentElement.open) location.assign(item.url)
   }
 
   function openReleases() {
@@ -433,9 +416,8 @@ export function createPorter(root, { find, computer, dashboard }) {
   }
   function renderReleases() {
     const items = hosted.releases()
-    $('#port-releases-help').textContent = !items.length ? 'You have no published games in this browser.' :
-      items.every(item => hosted.isSaved(item.id)) ? 'Open a link in Quest Browser to play. Delete keys are saved only in this browser, so clearing its data means you can’t delete these games.' :
-      'This browser is blocking storage. Copy your link and delete any game you don’t want before closing this page.'
+    $('#port-releases-help').textContent = !items.length ? 'No links from before remain in this browser.' :
+      'These games were published without an account and still work. Delete keys are saved only in this browser, so clearing its data means you can’t delete them.'
     $('#port-releases').replaceChildren(...items.map(item => {
       const input = make('input', { readOnly: true, value: item.url, onfocus: () => input.select() })
       input.setAttribute('aria-label', 'Link to ' + item.title)
@@ -461,12 +443,6 @@ export function createPorter(root, { find, computer, dashboard }) {
         $('#port-releases-error').textContent = ''
         try {
           await hosted.remove(item)
-          if (release?.id === item.id) {
-            release = undefined
-            $('#port-publish').hidden = false
-            $('#port-view').hidden = true
-          }
-          published = false
           renderReleases()
           if (view === 'releases') {
             show('releases')
@@ -511,6 +487,10 @@ export function createPorter(root, { find, computer, dashboard }) {
   for (const button of root.querySelectorAll('[data-prompt]')) button.onclick = () => {
     copyPrompt(button, instructions[button.dataset.prompt], '#port-prompt', '#port-agent-status')
   }
+  if (!localMode) for (const button of root.querySelectorAll('[data-goal]')) button.onclick = () => {
+    const { goal } = button.dataset
+    copyPrompt(button, publishPrompt(goal === 'private' ? { upload: true } : { goal }), '#port-prompt', '#port-agent-status')
+  }
 
   const actions = {
     agent: openAgent,
@@ -529,16 +509,20 @@ export function createPorter(root, { find, computer, dashboard }) {
   }
   if (!localMode) {
     $('#port-mcp').value = 'https://' + libraryHost + '/mcp'
-    actions.mcp = () => {
-      const address = $('#port-mcp')
-      void copyText($('[data-act=mcp]'), address.value, $('#port-agent-status'), 'Address copied.', () => { address.focus(); address.select() })
+    $('#port-install').value = installCommand()
+    const copyField = (name, field, done) => () => {
+      const input = $(field)
+      void copyText($('[data-act=' + name + ']'), input.value, $('#port-agent-status'), done, () => { input.focus(); input.select() })
     }
-    actions.project = () => dashboard(new File([result.bytes], gameTitle() + '.zip', { type: 'application/zip' }))
-    actions.releases = () => { published = false; openReleases() }
+    actions.mcp = copyField('mcp', '#port-mcp', 'Address copied.')
+    actions.install = copyField('install', '#port-install', 'Command copied.')
+    const converted = () => new File([result.bytes], gameTitle() + '.zip', { type: 'application/zip' })
+    actions.project = () => dashboard(converted())
+    actions.releases = openReleases
     actions.ai = () => convertSource(true)
     actions.computer = () => computer()
     actions['computer-link'] = () => computer(link.value.trim())
-    $('#port-publish').onsubmit = event => { event.preventDefault(); void publishGame() }
+    $('#port-publish').onsubmit = event => { event.preventDefault(); dashboard(converted(), true) }
   }
   root.addEventListener('click', event => actions[event.target.closest('[data-act]')?.dataset.act]?.())
   $('#port-file').onchange = event => choose(event.target.files[0])

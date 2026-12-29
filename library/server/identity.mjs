@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { libraryHost } from './releases.mjs'
 import { hash, profilePath, readRecord, sessionPath, writeRecord } from './auth.mjs'
+import { looksOfficial } from './names.mjs'
+import { scopeNames } from '../../cli/scopes.mjs'
 
 export class AccountError extends Error {
   constructor(message, status = 400, code = 'invalid_request') {
@@ -10,7 +12,7 @@ export class AccountError extends Error {
 }
 const reject = (...args) => { throw new AccountError(...args) }
 const conflict = () => reject('This changed in another session. Refresh and try again.', 409)
-const reserved = new Set(['openvr', 'admin', 'support', 'security', 'moderator', 'staff', 'system'])
+const reserved = new Set(['openvr', 'admin', 'support', 'security', 'moderator', 'staff', 'system', 'anonymous'])
 const handlePath = h => 'accounts/handles/' + h.toLowerCase() + '.json'
 export function username(h) {
   if (typeof h !== 'string' || !/^[a-z0-9][a-z0-9_-]{2,19}$/i.test(h))
@@ -21,7 +23,8 @@ export async function handleAction(store, user, input) {
   const name = username(input.handle)
   const target = handlePath(name)
   const row = await store.record(target)
-  const available = !reserved.has(name.toLowerCase()) && (!row?.data?.id || row.data.id === user.id)
+  const available = !reserved.has(name.toLowerCase()) &&
+    (row?.data?.id ? row.data.id === user.id : !looksOfficial(name))
   if (input.action === 'available') return { available }
   if (!available) reject('That handle is already taken.', 409)
   if (store.claimHandle) {
@@ -63,7 +66,7 @@ const hex = () => randomBytes(32).toString('hex')
 const tokenIndex = id => 'accounts/terminals/' + id + '/'
 const devicePath = digest => 'accounts/devices/' + digest + '.json'
 const codePath = code => 'accounts/codes/' + hash(code) + '.json'
-const scopeOf = value => ['deploy', 'full'].includes(value) ? value : reject('Choose deploy or full access.')
+const scopeOf = value => scopeNames.includes(value) ? value : reject('Choose deploy, publish or full access.')
 const terminalLife = 90 * 86400_000
 async function issue(store, user, scope, label) {
   const token = hex(), id = hash(token)
@@ -101,7 +104,7 @@ export async function terminalAction(store, user, input) {
     return { status: 'approved', user: entry.user, ...await issue(store, entry.user, entry.scope, 'OpenVR CLI') }
   }
   if (!user) reject('Sign in and claim a handle first.', 401)
-  if (user.scope !== 'full') reject('A deploy-only token cannot manage access.', 403)
+  if (user.scope !== 'full') reject('This terminal cannot manage access.', 403)
   if (['device-info', 'device-approve', 'device-deny'].includes(action)) {
     if (user.terminal) reject('Confirm this request in your browser.', 403)
     if (!/^[A-F0-9]{5}-[A-F0-9]{5}$/.test(input.userCode)) return { status: 'expired' }

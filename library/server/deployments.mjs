@@ -33,6 +33,9 @@ export function checkSpace(project, bytes) {
   }
 }
 
+// One authoritative object per project.
+export const path = id => 'projects/v1/records/' + id + '.json'
+
 function makeDeployment(project, build, input, now) {
   const id = newId()
   const details = { ...suggestions(project), ...suggestions(input.metadata) }

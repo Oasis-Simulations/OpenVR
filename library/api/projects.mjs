@@ -1,9 +1,11 @@
-import { consume, deliveryRules, Limited, projectRules } from '../server/limits.mjs'
+import { consume, deliveryRules, Limited, nameRules, projectRules } from '../server/limits.mjs'
 import { BuildError, limits } from '../../cli/review.mjs'
+import { allows } from '../../cli/scopes.mjs'
 import { getUser } from '../server/auth.mjs'
 import { libraryHost, openRange, openStore, readManifest, requestHost, ReleaseError } from '../server/releases.mjs'
 import { ticket } from '../server/preview.mjs'
 import { authorizedRecord, changeProject, createProject, myProjects, ProjectError, validAccount, versionURL } from '../server/projects.mjs'
+import { checkName, suggestName, nameURL } from '../server/names.mjs'
 import { activeJams, stats } from '../server/presentation.mjs'
 import { ZipError, zipLimits } from '../server/zip.mjs'
 
@@ -43,8 +45,8 @@ function dashboard(projects, user, now) {
 }
 
 async function readProject(store, user, query, request, budget) {
-  if (user.scope === 'deploy' && (query.has('files') || query.has('file'))) {
-    return fail(403, 'A deploy-only token cannot download private game files.', 'deploy_only')
+  if (user.scope !== 'full' && (query.has('files') || query.has('file'))) {
+    return fail(403, 'This terminal cannot download private game files.', user.scope + '_only')
   }
   const { data: project } = await authorizedRecord(store, user, { action: 'read', project: query.get('project') })
   if (query.has('stats')) return ok({ stats: await stats(store, project) })
@@ -62,6 +64,19 @@ async function readProject(store, user, query, request, budget) {
   return new Response(body, { headers: { ...headers, 'Content-Type': 'application/octet-stream',
     'Content-Disposition': 'attachment', 'Content-Length': String(file.length),
     'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': "sandbox; default-src 'none'" } })
+}
+
+// Answers for one creator who is choosing a link. Links are public anyway, so
+// "taken" gives nothing away beyond the fact that a name is unavailable.
+async function readName(store, user, query, request, budget) {
+  if (!allows(user.scope, 'publish')) return fail(403, 'This terminal can only upload.', 'deploy_only')
+  await budget?.(nameRules(request, user))
+  const id = query.get('project')
+  const project = id ? (await authorizedRecord(store, user, { action: 'read', project: id })).data : { owner: user.id }
+  const title = query.get('title')?.slice(0, 80) || project.title || ''
+  if (query.has('link')) return ok({ link: await checkName(store, project, query.get('link').slice(0, 100), title) })
+  const name = await suggestName(store, project, title)
+  return ok({ link: { name, available: true, url: nameURL(name), message: 'Available', suggestion: null } })
 }
 
 async function parseInput(request, query) {
@@ -102,9 +117,10 @@ export function createProjects({ open = openStore, budget, authenticate = getUse
       if (!store || !secret) return fail(503, 'Publishing is not available.')
       const user = await authenticate(request, store)
       if (!validAccount(user?.id) || bearer !== Boolean(user.terminal)) return fail(401, 'Sign in to manage projects.')
-      if (bearer && !['deploy','full'].includes(user.scope)) return fail(403, 'Missing terminal permission.')
+      if (bearer && !allows(user.scope, 'create')) return fail(403, 'Missing terminal permission.')
       const query = new URL(request.url).searchParams
       if (!write) {
+        if (query.has('link') || query.has('title')) return await readName(store, user, query, request, budget)
         if (['stats','files','file'].some(name => query.has(name))) return await readProject(store, user, query, request, budget)
         const projects = await myProjects(store, user.id)
         const data = dashboard(projects, user, now)

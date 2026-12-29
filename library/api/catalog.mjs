@@ -1,8 +1,21 @@
 import { libraryHost, openStore, requestHost } from '../server/releases.mjs'
 import { consume, deliveryRules, Limited } from '../server/limits.mjs'
-import { catalog, projectRecord } from '../server/projects.mjs'
+import { catalog, popular, projectRecord } from '../server/projects.mjs'
 
-export function createCatalog(open, { budget } = {}) {
+// Ranking reads a count for every homepage game, so each instance keeps it for
+// a while. The page only shows ranked games that are in the fresh catalog.
+const refresh = 5 * 60_000
+
+export function createCatalog(open, { budget, now = Date.now } = {}) {
+  let ranking, until = 0
+  function ranked(store) {
+    if (!ranking || now() >= until) {
+      until = now() + refresh
+      // The games still load if the counts cannot be read.
+      ranking = popular(store).catch(() => { until = 0; return [] })
+    }
+    return ranking
+  }
   return async request => {
     const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
     if (requestHost(request) !== libraryHost) return new Response(null, { status: 404, headers })
@@ -25,7 +38,9 @@ export function createCatalog(open, { budget } = {}) {
           ...headers, 'Content-Type': image.type, 'Content-Security-Policy': "sandbox; default-src 'none'",
         } })
       }
-      const page = await catalog(store, params.get('scope'), params.get('cursor') || undefined)
+      const scope = params.get('scope'), cursor = params.get('cursor') || undefined
+      const page = await catalog(store, scope, cursor)
+      if (!scope && !cursor) page.popular = await ranked(store)
       return Response.json(page, { headers })
     } catch (error) {
       if (error instanceof Limited) return error.response()

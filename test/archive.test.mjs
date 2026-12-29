@@ -40,9 +40,9 @@ test('ZIP retention preserves all bytes and excludes raw ZIPs from every downloa
   const manifest = JSON.parse(rows.get('releases/' + v.id + '/manifest.json').bytes)
   assert.deepEqual(manifest.archive,{ bytes:input.length, hashes:[hash(input)] })
   const published = (await a.action(p,'publish',{ version:v.id,visibility:'public' })).projects[0]
-  assert.equal((await get(v)).status,200)
+  assert.equal((await get(published)).status,200)
   for (const path of ['archive/0','original.zip','openvr.json','manifest.json']) {
-    assert.equal((await get(v,path)).status,404)
+    assert.equal((await get(published,path)).status,404)
     assert.equal((await fetch('/api/projects?project='+p.id+'&version='+v.id+'&file='+path)).status,404)
   }
   const listed = await (await fetch('/api/projects?project='+p.id+'&files=1')).json()

@@ -23,7 +23,7 @@ async function run(ctx) {
       return { ...report, url, message: 'Open the local URL in a browser. Press Control+C to stop.' }
     }
     case 'games': case 'jams': case 'limits': case 'link': case 'deploy': case 'status':
-    case 'discard': case 'deployments': case 'releases': case 'pull': case 'open': case 'submit': case 'publish':
+    case 'discard': case 'deployments': case 'releases': case 'pull': case 'open': case 'submit': case 'publish': case 'rename':
     case 'team': case 'remove': case 'rollback': case 'listing': case 'unpublish': case 'restore': case 'delete': case 'details':
     case 'stats': case 'statistics': case 'media': case 'banner': case 'share': case 'share-image':
     case 'notes': case 'release-notes': case 'related': case 'achievements':

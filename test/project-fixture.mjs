@@ -2,10 +2,14 @@
 // Listing paginates two objects at a time to expose missing cursor handling.
 import assert from 'node:assert/strict'
 import { strToU8, zipSync } from 'fflate'
+import { createAccounts } from '../library/api/accounts.mjs'
+import { createAdmin } from '../library/api/admin.mjs'
 import { createCatalog } from '../library/api/catalog.mjs'
 import { createPlay } from '../library/api/play.mjs'
 import { createProjects } from '../library/api/projects.mjs'
-import { cookieName, hash, sessionPath, writeRecord } from '../library/server/auth.mjs'
+import { createReport } from '../library/api/report.mjs'
+import { cookieName, hash, profilePath, sessionPath, writeRecord } from '../library/server/auth.mjs'
+import { curate } from '../library/server/moderation.mjs'
 import { blobStore } from '../library/server/releases.mjs'
 
 export const origin = 'https://openvr.dev'
@@ -47,11 +51,17 @@ export async function fixture() {
   const projects = createProjects({ open, secret, now })
   const catalog = createCatalog(open)
   const play = createPlay(open, { now, secret })
-  async function account(letter) {
+  const accounts = createAccounts({ open, key: 'a'.repeat(64) })
+  const report = createReport(open, { now })
+  const admins = { list: '' } // tests set example.com addresses
+  const admin = request => createAdmin({ open, emails: admins.list, now })(request)
+  async function account(letter, { handle, ...record } = {}) {
     const raw = letter.repeat(64)
     const id = letter.repeat(32)
     const session = sessionPath(hash(raw))
-    await writeRecord(store, session, { id, name: 'Author ' + letter, expires: Date.now() + 86_400_000 })
+    await writeRecord(store, session, { id, name: 'Author ' + letter, expires: Date.now() + 86_400_000, ...record })
+    if (handle) await Promise.all([writeRecord(store, profilePath(id), { handle }),
+      writeRecord(store, 'accounts/handles/' + handle.toLowerCase() + '.json', { id })])
     const cookie = cookieName + '=' + raw
     const api = (body, query = '', extra = {}) => projects(new Request(origin + '/api/projects' + query, {
       method: body ? 'POST' : 'GET', body, headers: { cookie, origin, 'content-type': 'application/json', ...extra },
@@ -69,10 +79,12 @@ export async function fixture() {
     const create = async (extra = {}) => (await send({ action: 'create', title: 'My game', ...extra })).projects[0]
     return { id, cookie, session, api, action, send, upload, create, read: async () => json(await api(), 200) }
   }
+  // Stands in for an admin who picks the current release for the homepage.
+  const pick = p => curate(store, { id: p.id, action: 'add', version: p.active })
   const games = async (query = '') => (await (await catalog(new Request(origin + '/api/catalog' + query))).json()).games
   const get = (v, file = '', headers, method = 'GET') => play(new Request(v.url + file, { headers, method }))
   const exchange = ({ url, token }, source = origin) => play(new Request(url, {
     method: 'POST', body: new URLSearchParams({ token }), headers: { origin: source },
   }))
-  return { store, rows, projects, catalog, play, games, account, get, exchange, advance: delta => { at += delta } }
+  return { store, rows, projects, accounts, report, admin, admins, pick, catalog, play, games, account, get, exchange, advance: delta => { at += delta } }
 }

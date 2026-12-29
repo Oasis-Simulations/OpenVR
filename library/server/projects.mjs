@@ -1,24 +1,45 @@
-import { newId, playHost, validId, saveBuild, removeBuild } from './releases.mjs'
+import { gameURL, newId, playHost, validId, saveBuild, removeBuild } from './releases.mjs'
 import { limits, suggestions } from '../../cli/review.mjs'
+import { allows } from '../../cli/scopes.mjs'
+import { categoryOf } from '../../cli/categories.mjs'
 import { removeArchivePart } from './archive.mjs'
 import { publicHandle } from './auth.mjs'
-import { advance, begin, checkSpace, conflict, inProgress, receive, recordLegacy, reject, resubmit, scanFiles, updateInfo } from './deployments.mjs'
-import { achievements, activeJams, mediaURLs, saveMedia, statsKey } from './presentation.mjs'
-export { ProjectError } from './deployments.mjs'
+import { advance, begin, checkSpace, conflict, inProgress, path, receive, recordLegacy, reject, resubmit, scanFiles, updateInfo } from './deployments.mjs'
+import { assignName, looksOfficial, nameURL } from './names.mjs'
+import { achievements, activeJams, mediaURLs, saveMedia, stats, statsKey } from './presentation.mjs'
+export { path, ProjectError } from './deployments.mjs'
 import { inspectZip, zipLimits } from './zip.mjs'
 
-// One authoritative object per project. Every change, including an ACL
-// change, uses the ETag of the same record that authorized the operation.
-const path = id => 'projects/v1/records/' + id + '.json'
-const account = id => 'projects/v1/accounts/' + id + '/'
-const featured = 'projects/v1/featured/'
-const directory = 'projects/v1/public/'
-const slug = id => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(id)
+// Every change to a project, including an ACL change, uses the ETag of the
+// same record that authorized the operation.
+export const account = id => 'projects/v1/accounts/' + id + '/'
+export const featured = 'projects/v1/featured/'
+export const directory = 'projects/v1/public/' // every public game, for admins
+export const listed = 'projects/v1/listed/' // public games an admin put on the homepage
+export const official = 'projects/v1/official/' // public games that an admin marked as OpenVR's own
+export const blocked = 'projects/v1/blocked/' // taken offline by an admin
+// Who a public game is credited to. Only an admin's decision makes a game
+// official. Publisher names and handles come from people and never do.
+const hiddenName = 'Creator name hidden'
+export const officialName = 'OpenVR', officialHandle = 'openvr'
+const credit = project => project.official ? { publisher: officialName, handle: officialHandle, official: true } :
+  project.anonymous ? { publisher: hiddenName, anonymous: true } :
+    { publisher: looksOfficial(project.publisher) ? 'Unverified creator' : project.publisher }
+export const slug = id => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(id)
 export const validAccount = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)
 export const member = (project, user) => validAccount(user) && (project.owner === user || project.members.includes(user))
 export const available = (project, version) => project.active === version &&
   ['public', 'unlisted'].includes(project.visibility)
+// Only moderation.mjs writes homepage, official, blocked, featured or external. An admin
+// adds the game, not a release, so later releases stay on the homepage.
+export const onHomepage = project => project.visibility === 'public' && !!project.active && !!project.homepage
+// An admin's correction wins over what the creator's genre maps to.
+export const categoryFor = project => project.category || categoryOf(project.genre)
+// One build's own host. Only previews play there.
 export const versionURL = id => 'https://' + id + '.' + playHost + '/'
+// The g- address covers a live game without a name: one that OpenVR took back,
+// or one published before games had names. It forwards once there is a name.
+export const address = project => project.external?.url ?? (project.link ? nameURL(project.link) : gameURL(project.id))
 
 export async function projectRecord(store, id) {
   if (!slug(id)) return null
@@ -28,13 +49,13 @@ export async function projectRecord(store, id) {
   return result.data.removed ? null : result
 }
 
-function titleText(value, size, label) {
+export function titleText(value, size, label) {
   if (typeof value !== 'string' || !value.trim() || value.length > size || /[\x00-\x08\x0b-\x1f\x7f]/.test(value)) {
     reject(400, 'Enter ' + label + ' of up to ' + size + ' characters.')
   }
   return value.trim()
 }
-function details(input) {
+export function details(input) {
   return {
     controls: '', players: '',
     ...suggestions({ controls: input.controls, players: input.players }),
@@ -55,15 +76,17 @@ function editDetails(project, patch) {
 export function view(project) {
   const { id, title, genre, description, publisher, owner, members, visibility, revision, active, versions, external } = project
   return {
-    id, title, genre, description, publisher, owner, members, visibility, revision, active, external: !!external,
+    id, title, genre, category: categoryFor(project), categorySet: !!project.category,
+    description, publisher, owner, members, visibility, revision, active, external: !!external,
+    anonymous: !!project.anonymous, official: !!project.official, homepage: onHomepage(project), offline: !!project.blocked,
     controls: project.controls || '', players: project.players || '', media: mediaURLs(project),
     achievements: project.achievements || [], related: project.related || [], jam: project.jam ?? null,
     deployments: (project.deployments || []).map(deployment => {
       const live = available(project, deployment.releaseId)
-      return { ...deployment, ...(live ? { publishedUrl: versionURL(deployment.releaseId), stage: 'published' } : {}) }
+      return { ...deployment, ...(live ? { publishedUrl: address(project), stage: 'published' } : {}) }
     }),
     versions: versions.map(version => ({ ...version, url: external?.url ?? versionURL(version.id) })),
-    url: active ? external?.url ?? versionURL(active) : null,
+    url: active ? address(project) : null, link: project.link ?? null, links: project.links ?? [], linkTaken: project.linkTaken ?? null,
   }
 }
 
@@ -82,7 +105,7 @@ async function lookupPage(store, prefix, select, cursor) {
   return { results, cursor: page.cursor }
 }
 
-async function lookupAll(store, prefix, select) {
+export async function lookupAll(store, prefix, select) {
   const results = []
   let cursor
   do {
@@ -98,45 +121,73 @@ export function myProjects(store, id) {
   return lookupAll(store, account(id), project => member(project, id) && view(project))
 }
 
-function publicItem(project) {
-  const { id, title, genre, description, publisher, visibility, active, external } = project
+export function publicItem(project) {
+  const { id, title, genre, description, visibility, active, external } = project
   if (visibility !== 'public' || !active || !project.versions.some(version => version.id === active)) return
   const current = project.versions.find(v => v.id === active)
-  const links = external || { url: versionURL(active), webxr: current.webxr ?? true, ...mediaURLs(project) }
+  const links = external || { url: address(project), webxr: current.webxr ?? true, ...mediaURLs(project) }
   const extra = {}
   for (const key of ['controls', 'players', 'jam', 'achievements']) if (project[key]?.length) extra[key] = project[key]
-  return { id, title, genre, description, publisher, ...extra, ...links }
+  const publishedAt = project.publishedAt ?? current.createdAt
+  return { id, title, genre, category: categoryFor(project), description, publishedAt, ...credit(project), ...extra, ...links }
 }
+const listing = project => onHomepage(project) && publicItem(project)
+
 async function display(store, records) {
   const handles = new Map(), related = new Map()
   return Promise.all(records.map(async p => {
     const item = publicItem(p)
-    if (!p.external && p.owner) {
+    // Never look up the owner of a game whose name is hidden, or of one that
+    // OpenVR stands for.
+    if (p.owner && !p.anonymous && !p.official) {
       if (!handles.has(p.owner)) handles.set(p.owner, publicHandle(store, p.owner))
       const handle = await handles.get(p.owner)
-      if (handle) item.publisher = handle
+      if (handle) {
+        item.handle = handle
+        if (!p.external) item.publisher = handle
+      }
     }
     if (p.related?.length) {
       const references = await Promise.all(p.related.map(id => {
         if (!related.has(id)) related.set(id, projectRecord(store, id))
         return related.get(id)
       }))
-      item.related = references.filter(row => row && publicItem(row.data)).map(row => row.data.id)
+      item.related = references.filter(row => row && listing(row.data)).map(row => row.data.id)
     }
     return item
   }))
 }
 export async function publicGames(store, owner) {
   if (!validAccount(owner)) return []
-  const records = await lookupAll(store, account(owner), p => p.owner === owner && publicItem(p) && p)
+  const records = await lookupAll(store, account(owner), p => p.owner === owner && !p.anonymous && !p.official && publicItem(p) && p)
   return display(store, records)
+}
+export async function officialGames(store) {
+  return display(store, await lookupAll(store, official, p => p.official && publicItem(p) && p))
 }
 export async function catalog(store, scope = 'all', cursor) {
   const picks = scope === 'public' || cursor ? [] :
-    await lookupAll(store, featured, p => p.featured === p.active && publicItem(p) && p)
-  if (scope === 'featured') return { games: await display(store, picks) }
-  const page = await lookupPage(store, directory, p => (scope === 'public' || p.featured !== p.active) && publicItem(p) && p, cursor)
-  return { games: await display(store, [...picks, ...page.results]), cursor: page.cursor }
+    await lookupAll(store, featured, p => p.featured && listing(p) && p)
+  // The latest one an admin featured comes first. Ones from before keep their order.
+  picks.sort((a, b) => (b.featuredAt ?? '').localeCompare(a.featuredAt ?? ''))
+  const first = (await display(store, picks)).map(item => ({ ...item, featured: true }))
+  if (scope === 'featured') return { games: first }
+  const page = await lookupPage(store, listed, p => (scope === 'public' || !p.featured) && listing(p) && p, cursor)
+  return { games: [...first, ...await display(store, page.results)], cursor: page.cursor }
+}
+
+// Homepage games by all-time page loads. The counts stay here: they are not
+// players, and anyone can inflate them. Games with only a few loads, or on
+// another host, are not ranked, and a handful of ranked games say nothing yet.
+export const popularity = { loads: 10, games: 4, shown: 48 }
+export async function popular(store) {
+  const games = await lookupAll(store, listed, p => !p.external && listing(p) && p)
+  const ranked = []
+  for (let start = 0; start < games.length; start += 10) {
+    ranked.push(...await Promise.all(games.slice(start, start + 10).map(async p => ({ id: p.id, plays: (await stats(store, p)).plays }))))
+  }
+  const enough = ranked.filter(row => row.plays >= popularity.loads).sort((a, b) => b.plays - a.plays || a.id.localeCompare(b.id))
+  return enough.length < popularity.games ? [] : enough.slice(0, popularity.shown).map(row => row.id)
 }
 
 // Listing an account's pointers alone is not a quota lock. A short
@@ -168,10 +219,11 @@ async function reserveSlot(store, owner, id) {
   }
 }
 
+const creatorName = user => titleText(user.handle || user.name, 80, 'a publisher')
 export async function createProject(store, user, input) {
   if (!validAccount(user.id)) reject(401, 'Sign in to manage projects.')
   const project = {
-    ...details(input), id: newId(), owner: user.id, publisher: titleText(user.handle || user.name, 80, 'a publisher'),
+    ...details(input), id: newId(), owner: user.id, publisher: creatorName(user),
     members: [], revision: 1, visibility: 'private', active: null, versions: [],
   }
   await reserveSlot(store, user.id, project.id)
@@ -215,10 +267,11 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
   const own = project.owner === user.id
   const { id, members, versions } = project
   const retire = []
-  let created, image
+  let created, image, undoName
   const prune = []
-  if (user.scope === 'deploy' && !['begin','part','advance','upload','submit','discard'].includes(action)) {
-    reject(403, 'This authorization only allows deployments.', 'deploy_only', 'Use the dashboard to approve changes or authorize a full-access terminal.')
+  if (!allows(user.scope, action)) {
+    if (user.scope === 'publish') reject(403, 'This terminal can upload and publish. It cannot delete games, change who can edit them or manage access.', 'publish_only', 'Use Your games on the website for this.')
+    reject(403, 'This terminal can only upload.', 'deploy_only', 'Publish from Your games, or ask the creator to approve openvr login --scope publish.')
   }
   if (['grant', 'revoke', 'delete', 'remove'].includes(action) && !own) reject(403, 'Only the owner can do that.')
   if (project.external && !['delete', 'grant', 'revoke'].includes(action)) {
@@ -239,7 +292,7 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
     case 'discard': {
       const item = inProgress(project, user, input)
       if (project.upload?.deployment !== item.id || item.review !== 'pending' ||
-          (user.scope === 'deploy' && project.upload.author !== user.id)) reject(409, 'Only an incomplete upload can be discarded.')
+          (user.scope !== 'full' && project.upload.author !== user.id)) reject(409, 'Only an incomplete upload can be discarded.')
       retire.push(item.releaseId)
       project.versions = versions.filter(v => v.id !== item.releaseId)
       project.deployments = project.deployments.filter(d => d.id !== item.id)
@@ -312,6 +365,18 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
       const target = action === 'restore' ? project.restore.visibility :
         action === 'rollback' && !visibility ? project.visibility : visibility
       if (!['public', 'unlisted', 'private'].includes(target)) reject(400, 'Choose a visibility.')
+      if (project.blocked && target !== 'private') {
+        reject(403, 'OpenVR took this game offline.', 'taken_offline', 'It needs OpenVR’s approval before you can publish it again. Private uploads and previews still work.')
+      }
+      if (action === 'publish' && input.anonymous !== undefined && input.anonymous !== !!project.anonymous) {
+        if (typeof input.anonymous !== 'boolean') reject(400, 'Choose whether to hide the creator name.')
+        if (!own) reject(403, 'Only the owner can hide or show their name.')
+        // Keep the name out of the stored publisher too. The owner ID stays on
+        // this private record for access checks and operators.
+        if (input.anonymous) project.anonymous = true
+        else delete project.anonymous
+        project.publisher = input.anonymous ? hiddenName : creatorName(user)
+      }
       if (action === 'publish' && input.details) {
         Object.assign(project, editDetails(project, input.details))
       }
@@ -322,11 +387,24 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
         project.jam = input.jam || null
       }
       if (target === 'public' && project.visibility !== 'public') await store.point(directory + id)
+      if (target === 'public') project.publishedAt ??= new Date(now()).toISOString()
+      // These hosts may have been shared, so they lead to the game from now on.
+      for (const item of versions) {
+        if (item.id === (target !== 'private' && selected) || (item.id === project.active && project.visibility !== 'private')) item.shared = true
+      }
       project.visibility = target
       project.active = selected
       delete project.restore
+      const link = action === 'publish' ? input.link : undefined
+      if (target !== 'private') undoName = await assignName(store, project, link, now)
+      else if (link !== undefined) reject(400, 'Only a game that others can play has a link.', 'link_private')
       break
     }
+    case 'rename':
+      if (input.link === undefined) reject(400, 'Choose a link.')
+      if (!available(project, project.active)) reject(409, 'Publish this game before you change its link.', 'link_private')
+      undoName = await assignName(store, project, input.link, now)
+      break
     case 'remove': {
       if (!versions.some(v => v.id === version)) reject(404, 'Build not found.')
       const item = project.deployments?.find(d => d.releaseId === version)
@@ -364,11 +442,21 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
     default: reject(400, 'Unknown project action.')
   }
 
+  // Leaving public discovery also gives up the homepage. Only an admin can put
+  // the game back.
+  if (project.homepage && (project.visibility !== 'public' || !project.active)) {
+    delete project.homepage
+    project.featured = null
+  }
+
   // The ACL and metadata revision stays stable during a streaming upload.
   // Every single state transition still compares the authoritative ETag.
   if (!['part', 'advance'].includes(action)) project.revision++
   const removing = action === 'delete'
-  const next = removing ? { id, removed: true, revision: project.revision } : project
+  // Moderation decisions outlive the project so its history stays accountable.
+  const next = removing ? { id, removed: true, revision: project.revision,
+    // The owner may use the name again, but not to undo a takedown.
+    ...(project.blocked && { held: true }), ...(project.moderation && { moderation: project.moderation }) } : project
   let committed
   try { committed = await store.save(path(id), next, record.etag) }
   catch (error) {
@@ -381,6 +469,7 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
     reject(503, 'OpenVR is at its storage limit.', 'storage_full', 'Keep the local build and try again later.')
   }
   if (!committed) {
+    await undoName?.()
     if (created) await cleanup(store, [created.id])
     if (action === 'part' && input.archive) {
       // A discard can remove the manifest before a concurrent part finishes
@@ -397,59 +486,7 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
   await cleanup(store, retire)
   await Promise.allSettled(prune.map(key => store.remove(key)))
   if (removing) {
-    await Promise.allSettled([account(project.owner), ...members.map(account), featured, directory].map(prefix => store.remove(prefix + id)))
+    await Promise.allSettled([account(project.owner), ...members.map(account), featured, directory, listed, official, blocked].map(prefix => store.remove(prefix + id)))
   }
   return removing ? null : view(project)
-}
-
-// This entry point is only called by the operator's offline script. An account
-// can never self-feature or supply an arbitrary embed URL via the HTTP API.
-export async function curate(store, input, now = Date.now) {
-  const { id } = input
-  if (!slug(id)) reject(400, 'Use a lowercase project slug.')
-  const current = await store.record(path(id))
-  if (current && (!current.etag || current.data.id !== id || current.data.removed)) conflict()
-  if (input.action === 'unfeature') {
-    if (!current) reject(404, 'Project not found.')
-    const project = current.data
-    project.featured = null
-    project.revision++
-    // The external host still serves its URL. Keep it out of both feeds.
-    if (project.external) project.visibility = 'unlisted'
-    if (!await store.save(path(id), project, current.etag)) conflict()
-    return
-  }
-  if (input.action !== undefined) reject(400, 'Unknown curation action.')
-  if (current && !current.data.external) {
-    const project = current.data
-    if (!validId(project.active) || project.active !== input.version || project.visibility !== 'public') {
-      reject(409, 'Specify the current public version to feature it.')
-    }
-    project.featured = project.active
-    project.revision++
-    await store.point(featured + id)
-    if (!await store.save(path(id), project, current.etag)) conflict()
-    return
-  }
-  const url = new URL(input.url)
-  if (url.protocol !== 'https:' || url.username || url.password) reject(400, 'Expected an HTTPS game origin.')
-  const external = { url: url.href }
-  for (const key of ['preview', 'cover']) {
-    if (!input[key]) continue
-    const resource = new URL(input[key], url)
-    if (resource.protocol !== 'https:' || resource.username || resource.password) reject(400, 'Use HTTPS resources without credentials.')
-    if (key === 'cover' && resource.origin !== url.origin) reject(400, 'Serve the cover from the game origin.')
-    external[key] = resource.href
-  }
-  const owner = input.owner ?? current?.data.owner ?? null
-  if (owner !== null && !validAccount(owner)) reject(400, 'Invalid owner ID.')
-  if (current?.data.owner && current.data.owner !== owner) reject(409, 'Owner already assigned.')
-  const active = newId()
-  const project = {
-    id, ...details(input), publisher: titleText(input.publisher, 80, 'a publisher'), owner, external,
-    revision: (current?.data.revision ?? 0) + 1, visibility: 'public', active, featured: active,
-    members: current?.data.members ?? [], versions: [{ id: active, createdAt: new Date(now()).toISOString(), bytes: 0 }],
-  }
-  await Promise.all([featured, directory, ...(owner ? [account(owner)] : [])].map(prefix => store.point(prefix + id)))
-  if (!await store.save(path(id), project, current?.etag)) conflict()
 }

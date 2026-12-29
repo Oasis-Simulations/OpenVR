@@ -18,7 +18,7 @@ export async function database(env = process.env) {
 }
 
 const objectKey = path => path.startsWith('releases/') || path.startsWith('projects/v1/images/')
-export const indexKey = path => /^(?:accounts\/terminals\/[a-f0-9]{32}|projects\/v1\/(?:accounts\/[a-f0-9]{32}|public|featured))\/[a-z0-9-]+$/.test(path)
+export const indexKey = path => /^(?:accounts\/terminals\/[a-f0-9]{32}|projects\/v1\/(?:accounts\/[a-f0-9]{32}|public|listed|official|blocked|featured))\/[a-z0-9-]+$/.test(path)
 const records = [
   ['projects', /^projects\/v1\/records\/([a-z0-9-]{1,64})\.json$/],
   ['statistics', /^projects\/v1\/stats\/([a-z0-9-]{1,64})\.json$/],
@@ -26,6 +26,8 @@ const records = [
   ['credentials', /^accounts\/((?:sessions|devices|codes)\/[a-f0-9]{64})\.json$/],
   ['profiles', /^accounts\/profiles\/([a-f0-9]{32})\.json$/],
   ['handles', /^accounts\/handles\/([a-z0-9_-]{3,20})\.json$/],
+  ['names', /^projects\/v1\/names\/((?=.{3,40}\.)[a-z0-9]+(?:-[a-z0-9]+)*)\.json$/],
+  ['reports', /^reports\/([a-z2-7]{26})\.json$/],
 ]
 export function metadataKey(path) {
   for (const [table, regex] of records) {
@@ -83,11 +85,17 @@ export function postgresStore(objects, sql) {
       rows = await sql`select split_part(id, '/', 2) as id from openvr.credentials
         where terminal and account_id = ${terminals} and id > ${'sessions/' + after}
         and expires_ms > extract(epoch from now()) * 1000 order by 1 limit 51`
+    } else if (prefix === 'reports/') {
+      rows = await sql`select id from openvr.reports where not data ? 'closed' and id > ${after} order by id limit 51`
     } else {
       let condition
       if (account) condition = sql`(owner_id = ${account} or (data->'members') ? ${account}::text)`
       else if (prefix === 'projects/v1/public/') condition = sql`visibility = 'public'`
-      else if (prefix === 'projects/v1/featured/') condition = sql`visibility = 'public' and featured_release = active_release`
+      // Must match the openvr_listed index and onHomepage() in projects.mjs.
+      else if (prefix === 'projects/v1/listed/') condition = sql`visibility = 'public' and data ? 'homepage'`
+      else if (prefix === 'projects/v1/official/') condition = sql`visibility = 'public' and data ? 'official'`
+      else if (prefix === 'projects/v1/blocked/') condition = sql`data ? 'blocked'`
+      else if (prefix === 'projects/v1/featured/') condition = sql`visibility = 'public' and data ? 'homepage' and featured_release is not null`
       else throw Error('Unsupported project index')
       rows = await sql`select id from openvr.projects where not removed and id > ${after} and ${condition}
                        order by id limit 51`
@@ -99,7 +107,7 @@ export function postgresStore(objects, sql) {
     if (indexKey(path)) return
     if (objectKey(path)) return objects.remove(path)
     const { table, id } = metadataKey(path)
-    if (!['credentials', 'statistics'].includes(table)) throw Error('Remove projects with an authorized tombstone')
+    if (!['credentials', 'statistics', 'names'].includes(table)) throw Error('Remove projects with an authorized tombstone')
     await sql`delete from ${sql('openvr.' + table)} where id = ${id}`
   }
   return {

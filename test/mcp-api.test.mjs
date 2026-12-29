@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { prompts, starter } from '../library/agent-guide.js'
+import { prompts, publishPrompt, starter } from '../library/agent-guide.js'
 import { buildAdapter, buildAgentFiles } from '../scripts/build-ports.mjs'
 import { buildFunctions } from '../scripts/build-functions.mjs'
 
@@ -45,7 +45,7 @@ test('the bundled functions turn the starter into a draft the library can open',
     return (await response.json()).result
   }
   const said = (await call('openvr_starter', {})).content.map(block => block.text).join('\n')
-  for (const part of [prompts.build, prompts.port, starter]) assert.ok(said.includes(part))
+  for (const part of [prompts.build, prompts.port, publishPrompt(), starter]) assert.ok(said.includes(part))
 
   const result = await call('openvr_prepare_game', { html: starter, mode: 'first-person' })
   assert.ok(!result.isError, result.content[0].text)

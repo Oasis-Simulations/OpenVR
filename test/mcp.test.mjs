@@ -8,7 +8,7 @@ import { createMcp, maxHtml, quota } from '../library/server/agent-mcp.mjs'
 import { convertGame } from '../porter/convert.mjs'
 
 const endpoint = 'https://openvr.dev/mcp'
-const guide = { prompts: { build: 'BUILD GUIDE', port: 'PORT GUIDE' }, starter: '<!doctype html><title>Starter</title>' }
+const guide = { prompts: { build: 'BUILD GUIDE', port: 'PORT GUIDE', publish: 'PUBLISH GUIDE' }, starter: '<!doctype html><title>Starter</title>' }
 const game = (extra = '') => `<!doctype html><html><head><title>Cube</title></head><body><script type="module">
 import * as THREE from 'three'
 const renderer = new THREE.WebGLRenderer(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100)
@@ -71,8 +71,10 @@ test('the official client completes the whole flow against a stateless server', 
   const said = starter.content.map(block => block.text).join('\n')
   for (const part of ['BUILD GUIDE', 'PORT GUIDE', guide.starter]) assert.ok(said.includes(part))
   const { prompts } = await client.listPrompts()
-  assert.deepEqual(prompts.map(prompt => prompt.name), ['openvr_build', 'openvr_port'])
+  assert.deepEqual(prompts.map(prompt => prompt.name), ['openvr_build', 'openvr_port', 'openvr_publish'])
   assert.equal((await client.getPrompt({ name: 'openvr_port' })).messages[0].content.text, 'PORT GUIDE')
+  assert.equal((await client.getPrompt({ name: 'openvr_publish' })).messages[0].content.text, 'PUBLISH GUIDE')
+  assert.match(client.getInstructions(), /cli\.tgz.*cannot publish/s)
 
   const result = await client.callTool({ name: 'openvr_prepare_game', arguments: { html: game(), mode: 'third-person', unitsPerMeter: 2.5 } })
   assert.ok(!result.isError, JSON.stringify(result))
@@ -85,6 +87,26 @@ test('the official client completes the whole flow against a stateless server', 
   assert.ok(statuses.some(([method, status]) => method === 'GET' && status === 405))
   assert.ok(statuses.some(([method, status]) => method === 'POST' && status === 202))
   await client.close()
+})
+
+test('the server says it cannot publish and points to the CLI, before and after preparing a game', async () => {
+  const { mcp } = fixture()
+  const call = async (method, params) => (await (await post(mcp, { jsonrpc: '2.0', id: 1, method, params })).json()).result
+  const { instructions } = await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })
+  assert.match(instructions, /cannot sign in or publish\. The OpenVR CLI does both/)
+  assert.match(instructions, /npm i -g https:\/\/openvr\.dev\/cli\.tgz/)
+  assert.match(instructions, /https:\/\/openvr\.dev\/agents\.md/)
+  assert.match(instructions, /user approves a sign-in code in their browser/)
+  const { tools } = await call('tools/list')
+  assert.ok(!tools.some(tool => /publish|deploy/.test(tool.name)))
+  assert.match(tools.find(tool => tool.name === 'openvr_prepare_game').description, /not run or publish.*To publish, use the OpenVR CLI/)
+  assert.ok((await call('tools/call', { name: 'openvr_starter', arguments: {} })).content.some(block => /publishing.*PUBLISH GUIDE/s.test(block.text)))
+  const result = await prepare(mcp, { html: game(), mode: 'first-person' })
+  // Some clients show only the text, others only the structured result.
+  for (const said of [result.content[0].text, result.structuredContent.limitations.join('\n')]) {
+    assert.match(said, /this MCP server cannot publish/)
+    assert.match(said, /OpenVR CLI.*npm i -g https:\/\/openvr\.dev\/cli\.tgz.*agents\.md/)
+  }
 })
 
 test('only the exact host and trusted origins reach the server', async () => {

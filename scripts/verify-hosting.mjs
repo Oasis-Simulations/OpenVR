@@ -1,5 +1,5 @@
 // Opt-in production smoke test. Use three FRESH, disposable OPENVR_QA_* values.
-// Creates an account, publishes only unlisted releases, then removes its own
+// Creates an account, publishes only for people with the link, then removes its own
 // game and signs out. The provider account remains for the operator to remove.
 // Never print Playwright errors, server payloads, CLI output or credentials.
 import { execFile } from 'node:child_process'
@@ -17,6 +17,8 @@ const executable = join(import.meta.dirname, '../cli/openvr.mjs')
 const run = promisify(execFile)
 const id = value => typeof value === 'string' && /^[a-z2-7]{26}$/.test(value)
 const gameURL = release => 'https://' + release + '.play.openvr.dev/'
+// The permanent address, https://NAME.openvr.dev/.
+const address = value => typeof value === 'string' && /^https:\/\/[a-z0-9]+(?:-[a-z0-9]+)*\.openvr\.dev\/$/.test(value)
 const emit = (stage, ids = {}) => console.log(JSON.stringify({ stage, ...ids }))
 function check(condition) {
   if (!condition) throw Error('Hosting check failed')
@@ -28,7 +30,7 @@ async function verify({ email, password, handle }, pause) {
   const game = join(folder, 'game')
   const env = { HOME: folder, PATH: process.env.PATH, OPENVR_CONFIG_DIR: join(folder, 'terminal'), OPENVR_ORIGIN: site }
   let browser, page, owner, projectId, authorized = false, signedIn = false, removed = false
-  let step = 'start'
+  let step = 'start', live
   const ids = d => {
     check(id(projectId) && id(d.id) && id(d.releaseId))
     return { projectId, deploymentId: d.id, releaseId: d.releaseId }
@@ -62,12 +64,13 @@ async function verify({ email, password, handle }, pause) {
   const current = async () => owned(await api('projects'), projectId)
   // Use fresh anonymous contexts, including after unpublishing. Never reuse
   // a preview ticket or infer availability from the dashboard's status alone.
-  async function anonymous(release, label) {
+  // A release host leads to the game's address while the game is open.
+  async function anonymous(url, label, landing = url) {
     const guest = await browser.newContext({ serviceWorkers: 'block' })
     try {
       const tab = await guest.newPage()
-      const response = await tab.goto(gameURL(release))
-      check(response.status() === (label ? 200 : 404) && tab.url() === gameURL(release))
+      const response = await tab.goto(url)
+      check(response.status() === (label ? 200 : 404) && tab.url() === landing)
       if (label) await tab.getByText(label, { exact: true }).waitFor()
     } finally { await guest.close() }
   }
@@ -102,24 +105,27 @@ async function verify({ email, password, handle }, pause) {
         await preview.waitForURL(gameURL(release))
         await preview.getByText(label, { exact: true }).waitFor()
       } finally { await preview.close() }
-      await anonymous(release)
+      await anonymous(gameURL(release))
       emit('private-preview-verified', ids(d))
     }
     async function publish(d, label) {
       await click('Confirm details')
       await heading('Confirm details')
       check(await field('Title').inputValue() === title)
-      const visibility = root.getByRole('combobox', { name: 'Visibility' })
+      const visibility = root.getByRole('combobox', { name: 'Who can play' })
       await visibility.selectOption('unlisted')
       check(await visibility.inputValue() === 'unlisted')
       await click('Publish')
       await heading('Published')
-      check(await field('Game link').inputValue() === gameURL(d.releaseId))
+      const url = await field('Game link').inputValue()
       const p = await current()
-      check(p.active === d.releaseId && p.visibility === 'unlisted')
-      await anonymous(d.releaseId, label)
+      check(address(url) && p.url === url && p.active === d.releaseId && p.visibility === 'unlisted')
+      check(!live || live === url)
+      live = url
+      await anonymous(url, label)
+      await anonymous(gameURL(d.releaseId), label, url)
       for (const path of ['archive/0', 'manifest.json', 'parts/0']) {
-        check((await fetch(gameURL(d.releaseId) + path, { redirect: 'error' })).status === 404)
+        check((await fetch(url + path, { redirect: 'error' })).status === 404)
       }
       let cursor
       do {
@@ -127,7 +133,7 @@ async function verify({ email, password, handle }, pause) {
         check(!result.games.some(row => row.id === projectId || row.url === p.url))
         cursor = result.cursor
       } while (cursor)
-      emit('unlisted-verified', ids(d))
+      emit('link-only-verified', ids(d))
     }
 
     step = 'sign-in'
@@ -193,7 +199,7 @@ async function verify({ email, password, handle }, pause) {
     step = 'drop-zip'
     await click('Upload your game')
     await text('Waiting for your agent')
-    await click('Drop')
+    await click('Choose files')
     await field('Choose a .zip').setInputFiles({ name: title + '.zip', mimeType: 'application/zip', buffer: zip })
     await root.getByRole('checkbox').check()
     const [response] = await Promise.all([
@@ -210,7 +216,7 @@ async function verify({ email, password, handle }, pause) {
     await text('Upload paused. Retry with the same build to resume.')
     const [paused] = (await current()).deployments
     check(interrupted && accepted === 3 && paused.stage === 'uploading' && paused.total > paused.loaded)
-    await anonymous(paused.releaseId)
+    await anonymous(gameURL(paused.releaseId))
     await click('Try again')
     step = 'zip-review'
     await heading('Ready to publish')
@@ -231,7 +237,15 @@ async function verify({ email, password, handle }, pause) {
         await fetch(url + '?files=1&project=' + projectId, { headers, redirect: 'error' }),
       ]) check(response.status === 403 && (await response.json()).code === 'deploy_only')
     } finally { await api('accounts', { action: 'token-revoke', id: limited.id }) }
+    const publisher = await api('accounts', { action: 'token-create', name: 'QA publishing', scope: 'publish' })
+    try {
+      const response = await fetch(site + '/api/projects', { method: 'POST', redirect: 'error',
+        headers: { Authorization: 'Bearer ' + publisher.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', project: projectId, revision: (await current()).revision }) })
+      check(response.status === 403 && (await response.json()).code === 'publish_only')
+    } finally { await api('accounts', { action: 'token-revoke', id: publisher.id }) }
     check(!(await current()).active)
+    emit('publish-scope-denied-delete', { projectId })
     emit('deploy-only-denied-publish-and-download', { projectId })
     if (pause) {
       step = 'waiting-for-inspection'
@@ -248,7 +262,8 @@ async function verify({ email, password, handle }, pause) {
     await page.goto(device.verificationUrl)
     await text('@' + handle)
     await text(device.userCode)
-    await text('Deploy-only access can upload private builds. It cannot publish.')
+    await text('Can: Upload private builds.')
+    await text('Can’t: Publish, edit or delete games, or manage your account.')
     await root.getByRole('checkbox').check()
     await click('Allow access')
     await text('Access approved. Return to your terminal to finish signing in.')
@@ -285,23 +300,29 @@ async function verify({ email, password, handle }, pause) {
     step = 'track-update'
     await root.getByRole('link', { name: 'Track deployment', exact: true }).click()
     await review(second.releaseId, nextLabel)
-    await anonymous(first.releaseId, firstLabel)
+    await anonymous(live, firstLabel)
     step = 'publish-update'
     await publish(second, nextLabel)
-    await anonymous(first.releaseId)
+    await anonymous(gameURL(first.releaseId), nextLabel, live)
 
     step = 'roll-back'
     await root.getByRole('link', { name: title, exact: true }).click()
     await heading(title)
     await confirm('Roll back', 'Replace the live release with this version?')
-    await page.waitForFunction(url => document.querySelector('#workspace [aria-label="Game link"]')?.value === url, gameURL(first.releaseId))
-    await anonymous(first.releaseId, firstLabel)
-    await anonymous(second.releaseId)
+    // The link stays the same, so only the project shows when this is done.
+    for (let i = 0; (await current()).active !== first.releaseId; i++) {
+      check(i < 30)
+      await page.waitForTimeout(1000)
+    }
+    check(await field('Game link').inputValue() === live)
+    await anonymous(live, firstLabel)
+    await anonymous(gameURL(second.releaseId), firstLabel, live)
     emit('rollback-verified', ids(first))
     step = 'unpublish'
     await confirm('Unpublish', 'Make this game private? Anyone using its current link will lose access.')
     await root.getByRole('button', { name: 'Restore listing' }).waitFor()
-    await anonymous(first.releaseId)
+    await anonymous(live)
+    await anonymous(gameURL(first.releaseId))
     step = 'delete'
     await text('Manage team and project')
     await root.getByText('Manage team and project').click()
@@ -309,6 +330,7 @@ async function verify({ email, password, handle }, pause) {
     await text('No games yet')
     check(!(await api('projects')).projects.length)
     removed = true
+    await anonymous(live)
     emit('deleted', { projectId })
     step = 'sign-out'
     check((await cli('logout')).revoked)
@@ -355,7 +377,7 @@ if (!args.includes('--confirm-temporary-game') || args.some(arg => !['--confirm-
     !email || !password || !handle || !/^[a-z0-9][a-z0-9_-]{2,19}$/i.test(handle)) {
   console.error('Set OPENVR_QA_EMAIL, OPENVR_QA_PASSWORD and OPENVR_QA_HANDLE to fresh disposable credentials.')
   console.error('Run node scripts/verify-hosting.mjs --confirm-temporary-game [--pause-after-review].')
-  console.error('Creates an account, publishes two unlisted versions, deletes that game and retains the account. Type continue at the optional pause.')
+  console.error('Creates an account, publishes two versions for people with the link, deletes that game and retains the account. Type continue at the optional pause.')
   process.exitCode = 2
 } else {
   await verify({ email, password, handle }, args.includes('--pause-after-review')).catch(() => {

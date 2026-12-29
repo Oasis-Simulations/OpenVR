@@ -120,7 +120,7 @@ async function platform(t) {
   const { fixture, origin } = await import('./project-fixture.mjs')
   const { createAccounts } = await import('../library/api/accounts.mjs')
   const { writeRecord, profilePath } = await import('../library/server/auth.mjs')
-  const { store, projects, account } = await fixture()
+  const { store, projects, account, play, games } = await fixture()
   const viewer = await account('a')
   await writeRecord(store, profilePath(viewer.id), { handle: 'creator' })
   const accounts = createAccounts({ open: async () => store, key: 'cli-test-only'.repeat(4) })
@@ -178,7 +178,7 @@ async function platform(t) {
     assert.equal(completed.user.handle, 'creator')
     assert.equal(completed.token, undefined)
   }
-  return { ...env, api, browser, login, profile: join(env.env.OPENVR_CONFIG_DIR, encodeURIComponent(api.origin)) }
+  return { ...env, api, browser, login, play, games, viewer, account, profile: join(env.env.OPENVR_CONFIG_DIR, encodeURIComponent(api.origin)) }
 }
 
 test('CLI login exposes only the user code, handles pending, denied and expired codes, then confirms the authorized account', async t => {
@@ -256,7 +256,7 @@ test('CLI authorizes a terminal, previews, reviews and publishes with explicit a
   const newLive = await run('publish',second.releaseId,'--visibility','public','--yes','--confirm-details')
   assert.equal(newLive.details.description, 'Edited on the website')
   assert.equal(newLive.details.title, 'Website title')
-  assert.notEqual(newLive.publishedUrl, live.publishedUrl)
+  assert.equal(newLive.publishedUrl, live.publishedUrl, 'every release opens at the same link')
   assert.equal((await run('rollback',first.releaseId,'--yes')).publishedUrl, live.publishedUrl)
   assert.equal((await run('listing','unlisted','--yes')).game.visibility, 'unlisted')
   assert.equal((await run('unpublish','--yes')).game.visibility, 'private')
@@ -320,4 +320,136 @@ test('CLI resumes after a dropped upload and supports discarding a blocked uploa
   assert.equal((await invoke('deploy','--yes')).error.code, 'upload_busy')
   await run('discard',partial.deploymentId,'--yes')
   assert.equal((await run('deploy','--yes')).review, 'passed')
+})
+
+test('one approved publish sign-in takes a game from login to a public link and stops short of deleting it', async t => {
+  const { cwd, home, run, invoke, browser, play, games, viewer } = await platform(t)
+  const pending = await run('login','--scope','publish')
+  assert.equal(pending.scope,'publish')
+  assert.equal((await invoke('whoami')).error.code,'login_required')
+  const shown = await browser('device-info',pending.userCode)
+  assert.equal(shown.scope,'publish')
+  await browser('device-approve',pending.userCode)
+  assert.equal((await run('login','--poll','--wait')).scope,'publish')
+  assert.equal((await run('whoami','--account','creator')).user.scope,'publish')
+  await writeFile(join(cwd,'index.html'),'<!doctype html><title>Ramp</title><script src="play.js"></script>')
+  await writeFile(join(cwd,'play.js'),'window.level = 1')
+  await run('check','.')
+  const uploaded = await run('deploy','.','--no-build','--account','creator','--new','--yes')
+  assert.equal(uploaded.review,'passed')
+  assert.equal(uploaded.publishedUrl,null)
+  const png = join(home,'cover.png')
+  await writeFile(png,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'))
+  assert(( await run('media',png,'--kind','cover','--yes')).media.cover)
+  const args = ['--visibility','public','--confirm-details','--yes']
+  const live = await run('publish',uploaded.releaseId,...args,'--title','Ramp Rider','--description','Ride the ramp.','--genre','Racing')
+  assert.equal(live.details.title,'Ramp Rider')
+  assert.equal(live.game.visibility,'public')
+  assert.equal(live.game.nameHidden,false)
+  assert.match(live.message,/picks the games on its homepage/)
+  assert.equal((await run('status',uploaded.deploymentId)).publishedUrl,live.publishedUrl)
+  const visit = () => play(new Request(live.publishedUrl))
+  assert.equal((await visit()).status,200)
+  assert.deepEqual(await games(),[])
+
+  // An update keeps the link. The name can be hidden and shown when publishing.
+  await writeFile(join(cwd,'play.js'),'window.level = 2')
+  const next = await run('deploy','.','--no-build','--yes')
+  const hidden = await run('publish',next.releaseId,...args,'--hide-name')
+  assert.equal(hidden.publishedUrl,live.publishedUrl)
+  assert.equal(hidden.game.nameHidden,true)
+  assert.match(await (await play(new Request(live.publishedUrl + 'play.js'))).text(),/level = 2/)
+  assert.equal((await run('listing','unlisted','--yes')).game.nameHidden,true)
+  assert.equal((await run('publish',next.releaseId,...args,'--show-name')).game.nameHidden,false)
+  assert.equal((await invoke('publish',next.releaseId,...args,'--show-name','--hide-name')).error.code,'incompatible_options')
+
+  // The terminal says no first, and the server says no if a terminal does not ask.
+  for (const command of [['delete','--game',live.game.id],['remove',uploaded.releaseId],['team','grant','b'.repeat(32)]]) {
+    assert.equal((await invoke(...command,'--yes')).error.code,'scope_required',command[0])
+  }
+  assert.equal((await invoke('tokens')).error.code,'invalid_request')
+  assert.equal((await invoke('tokens','create','--name','more','--scope','full','--yes')).ok,false)
+  assert.equal((await invoke('pull',join(home,'copy'))).ok,false)
+  assert.equal((await viewer.read()).projects.length,1)
+  assert.equal((await visit()).status,200)
+})
+
+test('a game link comes from openvr.json or --link, is checked before asking, and stays through updates and renames', async t => {
+  const { cwd, run, invoke, login, play, account, viewer } = await platform(t)
+  await login('publish')
+  const other = await account('b', { handle: 'someone' })
+  const rival = (await other.upload(await other.create({ title: 'Neon Rally' }))).projects[0]
+  assert.equal((await other.action(rival, 'publish', { version: rival.versions[0].id, visibility: 'public' })).projects[0].link, 'neon-rally')
+
+  const manifest = link => writeFile(join(cwd, 'openvr.json'), JSON.stringify({ version: 1, title: 'Neon Rally', link }))
+  await manifest('neon-rally')
+  await writeFile(join(cwd, 'index.html'), '<!doctype html><title>Neon Rally</title>')
+  const first = await run('deploy', '.', '--no-build', '--new', '--yes')
+  const go = ['--visibility', 'public', '--confirm-details', '--yes']
+  const publish = (...more) => invoke('publish', first.releaseId, ...go, ...more)
+  const refused = (result, message, suggestion) => {
+    assert.equal(result.error.code, 'link_unavailable')
+    assert.match(result.error.message, message)
+    assert.equal(result.suggestion, suggestion)
+    assert.equal(result.error.fix, 'Try --link ' + suggestion + '.')
+    assert.doesNotMatch(JSON.stringify(result), /someone|b{32}/, 'never says who holds a name')
+  }
+  // Nothing goes live while the wanted name is taken, reserved or malformed.
+  refused(await publish(), /taken/, 'neon-rally-game')
+  refused(await publish('--link', 'neon-rally'), /taken/, 'neon-rally-game')
+  refused(await publish('--link', 'admin'), /reserved/, 'neon-rally-game')
+  refused(await publish('--link', 'Neon_Rally'), /3 to 40/, 'neon-rally-game')
+  const secret = await invoke('publish', first.releaseId, '--visibility', 'private', '--confirm-details', '--yes', '--link', 'sky-drift')
+  assert.equal(secret.error.code, 'link_private')
+  assert.equal((await invoke('deploy', '--link', 'sky-drift')).error.code, 'unsupported_option')
+  assert.equal((await run('games')).games[0].active, null)
+
+  // The unconfirmed proposal shows the link. --link wins over openvr.json.
+  await manifest('sky-drift')
+  const ask = ['publish', first.releaseId, '--visibility', 'public', '--yes']
+  const proposal = await invoke(...ask)
+  assert.equal(proposal.error.code, 'confirm_details')
+  assert.equal(proposal.link, 'https://sky-drift.openvr.dev/')
+  assert.equal((await invoke(...ask, '--link', 'night-run')).link, 'https://night-run.openvr.dev/')
+  assert.equal((await viewer.read()).projects[0].link, null, 'asking claims nothing')
+  await manifest(undefined)
+  assert.equal((await invoke(...ask)).link, 'https://neon-rally-game.openvr.dev/')
+  await manifest(7)
+  assert.equal((await invoke(...ask)).error.code, 'invalid_manifest')
+  await manifest('sky-drift')
+  const live = await run('publish', first.releaseId, ...go)
+  assert.equal(live.publishedUrl, 'https://sky-drift.openvr.dev/')
+  assert.equal(live.game.link, 'sky-drift')
+
+  // Once a game has a link, openvr.json no longer moves it.
+  await manifest('other-name')
+  await writeFile(join(cwd, 'index.html'), '<!doctype html><title>Neon Rally 2</title>')
+  const second = await run('deploy', '.', '--no-build', '--yes')
+  assert.equal((await run('publish', second.releaseId, ...go)).publishedUrl, live.publishedUrl)
+
+  // A rename needs a yes, and the old link leads to the new one.
+  const visit = name => play(new Request('https://' + name + '.openvr.dev/'))
+  assert.equal((await invoke('rename')).error.code, 'missing_link')
+  refused(await invoke('rename', 'neon-rally', '--yes'), /taken/, 'neon-rally-game')
+  const asked = await invoke('rename', 'night-run')
+  assert.equal(asked.error.code, 'needs_approval')
+  assert.equal(asked.link, 'https://night-run.openvr.dev/')
+  assert.match(asked.error.message, /old link will lead there.*stays at the old link/)
+  assert.equal((await visit('night-run')).status, 404)
+  assert.equal((await run('rename', 'night-run', '--yes')).game.link, 'night-run')
+  assert.equal((await visit('night-run')).status, 200)
+  const moved = await visit('sky-drift')
+  assert([302, 307, 308].includes(moved.status), String(moved.status))
+  assert.equal(moved.headers.get('location'), 'https://night-run.openvr.dev/')
+  assert.equal((await run('publish', second.releaseId, ...go, '--link', 'sky-drift')).publishedUrl, 'https://sky-drift.openvr.dev/')
+  assert.equal((await visit('night-run')).headers.get('location'), 'https://sky-drift.openvr.dev/')
+})
+
+test('an upload-only terminal cannot choose or change a link', async t => {
+  const { cwd, run, invoke, login } = await platform(t)
+  await login('deploy')
+  await writeFile(join(cwd, 'index.html'), '<!doctype html><title>Quiet</title>')
+  const { releaseId } = await run('deploy', '.', '--no-build', '--new', '--yes')
+  assert.equal((await invoke('rename', 'quiet-place', '--yes')).error.code, 'scope_required')
+  assert.equal((await invoke('publish', releaseId, '--visibility', 'public', '--link', 'quiet-place', '--confirm-details', '--yes')).error.code, 'scope_required')
 })

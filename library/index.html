@@ -17,6 +17,7 @@
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.25"/><path d="m15.5 15.5 5.25 5.25"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="mark" viewBox="564 503 74 73"><path transform="matrix(1,0,0,-1,0,1080)" d="M613.2893 554.2896C610.3943 557.5256 600.5643 561.6686 590.9503 551.3896 582.4143 542.2626 589.4993 527.8876 575.5623 521.4596 561.5443 514.9946 555.0593 558.2176 590.0893 572.0276 600.9063 576.2916 618.9003 575.1966 628.5743 564.1616 640.5333 550.5206 635.7533 526.9286 621.4013 514.9226 613.9043 508.6516 607.3253 505.4016 597.1133 505.6776 589.5443 505.8816 584.7663 509.7766 584.6943 515.1986 584.6233 520.5246 587.5363 528.7896 604.2893 532.7246 614.9773 535.2356 619.9593 546.8346 613.2893 554.2896" fill="currentColor"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M9 5 16 12 9 19"/></symbol>
     <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><path d="M12 11v5M12 7.5v.1"/></symbol>
     <symbol id="triangle" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 4.2c0-1.55 1.68-2.48 2.99-1.68l12.74 7.8a1.97 1.97 0 0 1 0 3.36l-12.74 7.8A1.97 1.97 0 0 1 5 19.8z"/></symbol>
@@ -33,7 +34,7 @@
   </svg>
   <header>
     <a id="home" href="/" class="brand" aria-label="OpenVR home">
-      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="564 503 74 73" style="stroke:none"><g><path transform="matrix(1,0,0,-1,0,1080)" d="M613.2893 554.2896C610.3943 557.5256 600.5643 561.6686 590.9503 551.3896 582.4143 542.2626 589.4993 527.8876 575.5623 521.4596 561.5443 514.9946 555.0593 558.2176 590.0893 572.0276 600.9063 576.2916 618.9003 575.1966 628.5743 564.1616 640.5333 550.5206 635.7533 526.9286 621.4013 514.9226 613.9043 508.6516 607.3253 505.4016 597.1133 505.6776 589.5443 505.8816 584.7663 509.7766 584.6943 515.1986 584.6233 520.5246 587.5363 528.7896 604.2893 532.7246 614.9773 535.2356 619.9593 546.8346 613.2893 554.2896" fill="currentColor"/></g></svg>OpenVR
+      <svg aria-hidden="true" style="stroke:none"><use href="#mark"/></svg>OpenVR
     </a>
     <nav aria-label="OpenVR">
       <a class="repo" href="https://github.com/Oasis-Simulations/OpenVR" target="_blank" rel="noopener" aria-label="View open-source repo on GitHub">
@@ -41,6 +42,7 @@
         <span>GitHub</span>
       </a>
       <button id="port"><svg aria-hidden="true"><use href="#plus"/></svg>Port game</button>
+      <a id="admin" href="#admin" aria-haspopup="dialog" hidden>Admin</a>
       <a id="signin" href="#creator" aria-haspopup="dialog">Sign in</a>
     </nav>
   </header>
@@ -51,28 +53,31 @@
         <h1>Anything you want.<br>In VR.</h1>
         <p>Play on your headset or in your browser. Create a new world or bring your own game to VR.</p>
         <div class="actions">
-          <button class="pill solid" id="enter-picker"><svg aria-hidden="true"><use href="#headset"/></svg><span>Enter VR</span></button>
-          <button class="pill glass" id="start"><svg aria-hidden="true"><use href="#triangle"/></svg>Play in browser</button>
+          <button class="pill solid" id="start"><svg aria-hidden="true"><use href="#triangle"/></svg><span>Play</span></button>
+          <button class="pill glass" id="enter-picker"><svg aria-hidden="true"><use href="#headset"/></svg><span>Browse games in VR</span></button>
         </div>
+        <p id="next-step" hidden>Then choose Enter VR on the game’s page.</p>
       </div>
+      <div id="byline"></div>
       <div id="status-card" role="status">Loading games…</div>
       <div id="previewbar" hidden>
         <button class="pill glass" id="return" hidden><svg aria-hidden="true"><use href="#arrow"/></svg>Back to games</button>
         <button id="details" aria-haspopup="dialog"><span id="selection" aria-live="polite" aria-atomic="true"></span><svg aria-hidden="true"><use href="#info"/></svg></button>
         <button class="round glass" id="pause-live" aria-label="Pause scene"><svg aria-hidden="true"><use href="#pause"/></svg></button>
         <button class="round glass" id="motion" aria-label="Expand scene"><svg aria-hidden="true"><use href="#expand"/></svg></button>
-      </div>
-    </section>
-    <section class="tools" hidden aria-labelledby="shelf-heading">
-      <div class="shelf-head">
-        <h2 id="shelf-heading">Games</h2>
-        <button id="browse" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#search-icon"/></svg>All games</button>
         <button class="round glass" id="previous" aria-label="Previous game"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
         <button class="round glass" id="next" aria-label="Next game"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
       </div>
-      <div class="shelf">
-        <div id="rail" role="group" aria-label="Game covers"></div>
-        <a class="shortcut port-game" href="#port" hidden>
+    </section>
+    <div class="tools" hidden>
+      <div id="shelves"></div>
+      <section id="make" class="shelf" aria-labelledby="make-title">
+        <div class="shelf-head"><div>
+          <h2 id="make-title">Make your own</h2>
+          <p>Bring a game you have, or let an agent build one and publish it for you.</p>
+        </div></div>
+        <div class="makers">
+        <a class="shortcut port-game" href="#port">
           <div class="art">
             <svg viewBox="0 0 480 270" aria-hidden="true">
               <defs>
@@ -96,7 +101,7 @@
           <strong>Port a game</strong>
           <small>Convert an HTML file or ZIP</small>
         </a>
-        <a class="shortcut build-game" href="#agent" hidden>
+        <a class="shortcut build-game" href="#agent">
           <div class="art">
             <svg viewBox="0 0 480 270" aria-hidden="true">
               <defs>
@@ -120,10 +125,12 @@
             </svg>
           </div>
           <strong>Build with an agent</strong>
-          <small>Start with an idea and your favorite AI</small>
+          <small>It makes the game and publishes it for you</small>
         </a>
-      </div>
-    </section>
+        </div>
+      </section>
+      <button id="browse" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#search-icon"/></svg>All games</button>
+    </div>
   </main>
   <dialog id="creator" class="glass" aria-labelledby="creator-heading">
     <button class="round glass dismiss" aria-label="Close dashboard"><svg><use href="#cross"/></svg></button>
@@ -140,7 +147,9 @@
     </div>
     <div id="categories" role="group" aria-label="Filter games"></div>
     <div id="games"></div>
-    <p id="empty" hidden>No games found. Try another title or genre.</p>
+    <p id="empty" hidden>No games found. Try another title or category.</p>
+    <p id="count" role="status"></p>
+    <button class="pill glass" id="more" hidden>Show more</button>
   </dialog>
   <dialog id="vr-help" class="glass" aria-labelledby="vr-title">
     <button class="round glass dismiss" aria-label="Close headset help"><svg><use href="#cross"/></svg></button>
@@ -149,7 +158,7 @@
       <h2 id="vr-title">Open on your headset</h2>
       <p id="vr-message"></p>
       <button class="pill glass wide" id="copy"><span>Copy game link</span></button>
-      <button class="pill solid wide" id="fallback"><svg aria-hidden="true"><use href="#triangle"/></svg>Play in browser</button>
+      <button class="pill solid wide" id="fallback"><svg aria-hidden="true"><use href="#triangle"/></svg><span>Play</span></button>
     </div>
   </dialog>
   <dialog id="detail" aria-labelledby="game-name" class="glass">
@@ -160,8 +169,9 @@
       <h2 id="game-name"></h2>
       <p id="about"></p>
       <p class="help" id="how"></p>
-      <button class="solid pill wide" id="detail-enter"><svg><use href="#headset"/></svg>Enter VR</button>
-      <button class="glass pill wide" id="detail-play"><svg><use href="#triangle"/></svg>Play in browser</button>
+      <button class="solid pill wide" id="detail-play"><svg><use href="#triangle"/></svg><span>Play</span></button>
+      <button class="link" id="detail-report" hidden>Report game</button>
+      <div id="report"></div>
     </div>
   </dialog>
   <dialog id="porter" aria-labelledby="port-title" class="glass">

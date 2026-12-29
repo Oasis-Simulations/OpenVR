@@ -7,7 +7,9 @@ import test from 'node:test'
 import { database, frozenStore, metadataKey, postgresStore } from '../library/server/metadata.mjs'
 import { hash, profilePath, publicHandle, sessionPath, sessionValid, writeRecord } from '../library/server/auth.mjs'
 import { findProfile, handleAction, terminalAction } from '../library/server/identity.mjs'
-import { authorizedRecord, changeProject, createProject, curate, myProjects, projectRecord, publicGames } from '../library/server/projects.mjs'
+import { authorizedRecord, changeProject, createProject, myProjects, officialGames, projectRecord, publicGames } from '../library/server/projects.mjs'
+import { curate, dismissReport, openReports, overview, saveReport, takeOffline } from '../library/server/moderation.mjs'
+import { checkName, nameHolder, namePath } from '../library/server/names.mjs'
 import { recordPlay, stats, statsKey } from '../library/server/presentation.mjs'
 import { fixture, game } from './project-fixture.mjs'
 
@@ -16,6 +18,9 @@ const accountIndex = id => 'projects/v1/accounts/' + id + '/'
 const terminalIndex = id => 'accounts/terminals/' + id + '/'
 const publicIndex = 'projects/v1/public/'
 const featuredIndex = 'projects/v1/featured/'
+const listedIndex = 'projects/v1/listed/'
+const officialIndex = 'projects/v1/official/'
+const blockedIndex = 'projects/v1/blocked/'
 const hex = n => randomBytes(n).toString('hex')
 
 test('migration freeze preserves reads and binary operations while refusing all metadata writes', async () => {
@@ -54,8 +59,11 @@ test('only known OpenVR keys and supported index cursors reach metadata storage'
     [projectPath('room-3'),'projects','room-3'],
     [statsKey('room-3'),'statistics','room-3'],
     ['projects/v1/quotas/' + account + '.json','quotas',account],
+    ['reports/' + 'b'.repeat(26) + '.json','reports','b'.repeat(26)],
+    ['projects/v1/names/night-garden.json','names','night-garden'],
   ]) assert.deepEqual(metadataKey(path),{ table,id })
   for (const path of ['', '../accounts', projectPath('../game'), projectPath('invalid/id'), projectPath('a'.repeat(65)),
+    'projects/v1/names/ab.json', 'projects/v1/names/a--b.json', 'projects/v1/names/A.B.json', 'projects/v1/names/' + 'a'.repeat(41) + '.json',
     'projects/v1/stats/../credentials.json', profilePath('wrong'), sessionPath(digest.slice(1)),
     'accounts/handles/two/parts.json','accounts/passwords/' + digest + '.json','accounts/sessions/' + digest,
     'releases/id/manifest.json','projects/v1/images/id/cover']) {
@@ -172,7 +180,44 @@ async function projects(store, tx, owner, teammate) {
   assert.equal(listed.id,id)
   assert.equal(listed.publisher,owner.handle)
   assert.equal((await publicGames(store,teammate.id)).length,0)
+  assert.equal(await visible(listedIndex),false)
+  await curate(store,{ id,action:'add',version })
+  assert.equal(await visible(listedIndex),true)
+  assert.equal(await visible(featuredIndex),false)
+  assert((await overview(store)).games.some(p => p.id === id && p.homepage && p.loads === 0))
+  await curate(store,{ id,action:'official',version })
+  assert.equal(await visible(officialIndex),true)
+  assert((await officialGames(store)).some(p => p.id === id && p.official && p.handle === 'openvr'))
+  assert.equal((await publicGames(store,owner.id)).length,0)
+  await curate(store,{ id,action:'unofficial' })
+  assert.equal(await visible(officialIndex),false)
+  // The title gives a name, and a rename keeps the old one for this game.
+  const { link } = (await project()).data, next = 'renamed-' + hex(6)
+  assert.match(link,/^[a-z0-9-]+$/)
+  assert.equal(await nameHolder(store,link),id)
+  await assert.rejects(change('rename',{ link:'login' }),{ status:409 })
+  assert.deepEqual((await change('rename',{ link:next })).links,[link])
+  assert.deepEqual([await nameHolder(store,link),await nameHolder(store,next)],[id,id])
+  assert.equal((await checkName(store,{ id:'other', owner:teammate.id },link,'')).available,false)
+  await curate(store,{ id,action:'remove' })
+  assert.equal(await visible(listedIndex),false)
+  await saveReport(store,{ game:id, reason:'broken', details:'It’s stuck' })
+  await saveReport(store,{ game:id, reason:'other', details:'' })
+  const reports = (await openReports(store)).filter(r => r.game.id === id)
+  assert.equal(reports.length,2)
+  await dismissReport(store,reports[0].id)
+  assert.deepEqual((await openReports(store)).filter(r => r.game.id === id).map(r => r.id),[reports[1].id])
+  await takeOffline(store,id)
+  assert.equal((await openReports(store)).filter(r => r.game.id === id).length,0)
+  assert.equal(await visible(blockedIndex),true)
+  assert.equal(await visible(publicIndex),false)
+  assert((await overview(store)).offline.some(p => p.id === id))
+  await assert.rejects(change('publish',{ version, visibility:'public' }),{ status:403 })
+  await curate(store,{ id,action:'allow' })
+  assert.equal(await visible(blockedIndex),false)
+  await change('publish',{ version, visibility:'public' })
   await curate(store,{ id,version })
+  assert.equal(await visible(listedIndex),true)
   assert.equal(await visible(featuredIndex),true)
   const [release] = await tx`select release_id, visibility, review from openvr.releases where project_id = ${id}`
   assert.equal(release.release_id,version)
@@ -193,6 +238,7 @@ async function projects(store, tx, owner, teammate) {
   await assert.rejects(authorizedRecord(store,teammate,{ action:'read', project:id }),{ status:404 })
   await change('unpublish')
   assert.equal(await visible(publicIndex),false)
+  assert.equal(await visible(listedIndex),false)
   assert.equal(await visible(featuredIndex),false)
   await change('delete')
   assert.equal(await project(),null)
@@ -227,5 +273,22 @@ test('Postgres keeps identity, authorization, discovery, releases and statistics
     assert.equal(await readback.record(projectPath(projectId)),null)
   } finally {
     await sql.end({ timeout:5 })
+  }
+})
+
+// Separate connections, so this commits. The random name is removed again.
+test('Postgres gives a name to one of two simultaneous claims', { skip: process.env.OPENVR_TEST_POSTGRES !== '1' }, async () => {
+  const connections = await Promise.all([database(),database()])
+  const stores = connections.map(sql => postgresStore({},sql))
+  const name = 'race-' + hex(8)
+  try {
+    for (let round = 0; round < 5; round++) {
+      const results = await Promise.all(stores.map((store,i) => store.save(namePath(name),{ project:'racer-' + i, owner:'a'.repeat(32) })))
+      assert.deepEqual(results.sort(),[false,true])
+      await stores[0].remove(namePath(name))
+    }
+  } finally {
+    await stores[0].remove(namePath(name)).catch(() => {})
+    await Promise.all(connections.map(sql => sql.end()))
   }
 })

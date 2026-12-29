@@ -93,6 +93,16 @@ export function projectRules(request, user, input, owner, bytes = 0) {
   )
   return rules
 }
+// Each check can look up several names.
+export const nameRules = (request, user) => [['link-check', user.id, 240], ['link-check-ip', clientNetwork(request), 600]]
+// The sitewide cap bounds stored text. The per-game rule stops one network
+// from burying a game under repeated reports.
+export function reportRules(request, game) {
+  const ip = clientNetwork(request)
+  return [['report', ip, 5], ['report-day', ip, 20, 86400], ['report-game', [ip, game], 2, 86400],
+    ['report-site-day', '*', 1000, 86400]]
+}
+export const adminRules = user => [['admin', user.id, 240, 60]]
 export function deliveryRules(request, size) {
   return [
     ['download', clientNetwork(request), 32 * GiB, 86400, size],

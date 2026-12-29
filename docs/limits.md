@@ -8,13 +8,14 @@ Configure rate limits per client IP on the production project before allowing pu
 
 | Route or host | Requests per IP | Window |
 | --- | ---: | --- |
-| POST to `/api/release` or `/api/assist` | 20 | 600 seconds |
+| `/api/release`, `/api/report` or POST to `/api/assist` | 20 | 600 seconds |
 | `/api/accounts` | 120 | 1 minute |
 | `/api/projects` | 600 | 1 minute |
 | `/mcp`, `/mcp/`, `/api/mcp`, `/api/draft` | 100 | 1 minute |
 | `/api/pair` | 180 | 1 minute |
 | `/api/catalog` | 600 | 1 minute |
-| `*.play.openvr.dev` | 1,800 | 1 minute |
+| `/api/admin` | 300 | 1 minute |
+| Any host except `openvr.dev`, which covers `*.openvr.dev` and `*.play.openvr.dev` | 1,800 | 1 minute |
 
 ## Server limits
 
@@ -37,14 +38,16 @@ Follow [deployment setup](releasing.md#activate-creator-storage). The [server](.
 | Preview grants | 60 per creator per 10 minutes |
 | Creator upload bytes per day | 16 GiB per uploader, 24 GiB per owner, 32 GiB per network, 128 GiB sitewide |
 | Game files, creator downloads and catalog image delivery per day | 32 GiB per network, 512 GiB sitewide |
-| Anonymous publication attempts | 10 per network and 60 sitewide per 10 minutes, also 20 per network and 200 sitewide per day |
+| Player reports | 5 per network per 10 minutes and 20 per day, 2 per network and game per day, 1,000 sitewide per day |
+| Link name checks | 240 per creator and 600 per network per 10 minutes |
+| Admin page requests | 240 per admin per minute |
 | Preparing MCP drafts | 20 per network and 120 sitewide per 10 minutes |
 | Pairing starts and offers combined | 20 per network per minute |
 | Optional AI repair | 5 per network and 25 sitewide per day |
 
 Upload accounting covers submitted parts, legacy creator ZIP bodies and submitted catalog image data URLs, including retries. Delivery accounting covers requested file bodies, byte ranges and catalog images. Requests rejected before accounting and other infrastructure traffic are outside these totals.
 
-[Storage reservations](storage.md#files-and-deletion) have separate limits. Managed releases share 12 GiB per owner and 256 GiB sitewide. New anonymous ports share a separate 16 GiB for converted packs and manifests. Earlier anonymous games are excluded. If the pool fills, publishing returns 503 and local ZIP downloads remain available. Deletion never refunds transfer allowances.
+[Storage reservations](storage.md#files-and-deletion) have separate limits. Managed releases share 12 GiB per owner and 256 GiB sitewide. Games published earlier without an account stay in a separate ledger that takes no new entries. Deletion never refunds transfer allowances.
 
 ## Operating safely
 

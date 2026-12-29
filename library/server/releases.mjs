@@ -28,10 +28,21 @@ export function requestHost(request) {
   }
   return url.protocol === 'https:' ? url.host : undefined
 }
-export function releaseId(host) {
+function playLabel(host) {
   const suffix = '.' + playHost
-  const id = host?.endsWith(suffix) && host.slice(0, -suffix.length)
+  return host?.endsWith(suffix) ? host.slice(0, -suffix.length) : undefined
+}
+export function releaseId(host) {
+  const id = playLabel(host)
   if (validId(id)) return id
+}
+// Each game keeps one address for all its releases, so shared links and saves
+// in the browser survive an update. The prefix means that a host is either a
+// game or a single release, and a private build never shares the game's origin.
+export const gameURL = id => 'https://g-' + id + '.' + playHost + '/'
+export function gameId(host) {
+  const label = playLabel(host)
+  if (label?.startsWith('g-') && validId(label.slice(2))) return label.slice(2)
 }
 
 // Only formats a browser game needs. Anything else is refused at publication
@@ -68,7 +79,6 @@ export function contentType(path) {
 }
 
 export class ReleaseError extends Error {}
-export class StorageFull extends Error {}
 
 // One pack plus one manifest per game keeps publication to two writes. The
 // manifest goes last: a game exists only once its manifest does.
@@ -117,15 +127,12 @@ export function packFiles(files) {
   return { entries, size, pack: Buffer.concat(parts, size) }
 }
 
-async function savePack(store, files, authority, ledger) {
+// A managed build has no anonymous deletion token. Even when just uploaded,
+// it can only be served after checking the current project's membership.
+export async function saveBuild(store, files, project) {
   const { entries, size, pack } = packFiles(files)
   const id = newId()
-  const manifest = Buffer.from(JSON.stringify({ ...authority, size, files: entries }))
-  // Reserve the exact serialized content before either write. A timed-out
-  // write could still complete after cleanup, so never refund on write error.
-  if (ledger && !await ledger.reserve(digest(id).toString('hex'), pack.length + manifest.length)) {
-    throw new StorageFull()
-  }
+  const manifest = Buffer.from(JSON.stringify({ version: 2, project, size, files: entries }))
   try {
     await store.put(packPath(id), pack, 'application/octet-stream')
     await store.put(manifestPath(id), manifest, 'application/json')
@@ -136,19 +143,6 @@ async function savePack(store, files, authority, ledger) {
     throw error
   }
   return { id, size }
-}
-
-export async function publish(store, files, ledger) {
-  const deleteToken = randomBytes(32).toString('base64url')
-  // Store nothing about the publisher, and only a hash of the deletion token.
-  const { id } = await savePack(store, files, { version: 1, deleteHash: digest(deleteToken).toString('hex') }, ledger)
-  return { id, deleteToken, url: `https://${id}.${playHost}/` }
-}
-
-// A managed build has no anonymous deletion token. Even when just uploaded,
-// it can only be served after checking the current project's membership.
-export function saveBuild(store, files, project) {
-  return savePack(store, files, { version: 2, project })
 }
 
 const partPath = (id, part) => `releases/${id}/parts/${part}`
@@ -238,6 +232,8 @@ export async function openRange(store, id, manifest, start, length) {
   })
 }
 
+// Anonymous version 1 releases are no longer created. Links published before
+// sign-in was required keep playing and stay removable with their token.
 export async function unpublish(store, id, token, ledger, log = console.error) {
   const manifest = await readManifest(store, id)
   if (!manifest?.deleteHash || !timingSafeEqual(digest(token), Buffer.from(manifest.deleteHash, 'hex'))) return false

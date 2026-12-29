@@ -57,33 +57,30 @@ try {
   if (!production) await page.getByRole('button', { name: 'Try again' }).click()
   await id('deck').waitFor()
   assert.equal(await id('selection').textContent(), games[0].title)
-  assert.equal(await page.locator('#rail button:enabled').count(), games.length)
-  assert.equal(await page.locator('#rail button:disabled').count(), 0)
-  assert.equal(await page.locator('.shortcut:visible').count(), games.length === 1 ? 2 : 0)
+  if (games.length < 8) assert.equal(await page.locator('.rail .tile').count(), games.length)
+  assert.equal(await page.locator('.shortcut:visible').count(), 2)
   assert.equal(await id('signin').isVisible(), !local)
   assert.equal(await id('signin').getAttribute('href'), '#creator')
   assert.doesNotMatch(await page.locator('body').innerText(), /oasis/i)
   assert(await page.evaluate(async () => (await document.fonts.load('490 24px "Space Grotesk"')).length > 0))
-  for (const selector of ['.brand','header nav','#deck h1','#deck p','#enter-picker','#start','#details','#shelf-heading','#browse']) {
-    const [family, weight] = await page.locator(selector).evaluate(el => {
+  for (const selector of ['.brand','header nav','#deck h1','#deck h1+p','#enter-picker','#start','#details','.shelf-head h2','#browse']) {
+    const [family, weight] = await page.locator(selector).first().evaluate(el => {
       const style = getComputedStyle(el)
       return [style.fontFamily, style.fontWeight]
     })
     assert.match(family, /^"Space Grotesk"/, selector)
     assert.equal(weight, '490', selector)
   }
-  if (games.length === 1) {
-    assert.equal(await page.locator('.port-game').getAttribute('href'), '#port')
-    assert.equal(await page.locator('.build-game').getAttribute('href'), '#agent')
-  }
+  assert.equal(await page.locator('.port-game').getAttribute('href'), '#port')
+  assert.equal(await page.locator('.build-game').getAttribute('href'), '#agent')
   if (games[0].preview) {
     assert.equal(await page.locator('#landscape iframe').getAttribute('src'), games[0].preview)
     await page.frameLocator('#landscape iframe').locator('canvas').first().waitFor({ state: 'attached' })
     await page.locator('#landscape iframe.ready').waitFor()
     assert(await id('pause-live').isHidden())
   }
-  await page.locator('#rail img').first().evaluate(img => img.decode())
-  assert.equal(await page.locator('#rail img').first().evaluate(img => img.naturalWidth > 0), true)
+  await page.locator('.rail img').first().evaluate(img => img.decode())
+  assert.equal(await page.locator('.rail img').first().evaluate(img => img.naturalWidth > 0), true)
   assert.equal(await id('next').isHidden(), games.length === 1)
   for (const [width, height] of [[1440,900],[768,1024],[390,844],[320,568],[844,390]]) {
     await page.setViewportSize({ width, height })
@@ -139,14 +136,17 @@ try {
     await page.reload()
     await id('next').click()
     assert.equal(await id('selection').textContent(), games[1].title)
-    assert.equal(await page.locator('#rail button').count(), 2)
-    assert.equal(await page.locator('.shortcut:visible').count(), 0)
-    assert.match(await page.locator('#rail button').nth(1).innerText(), /Browser/)
+    assert.equal(await page.locator('.rail .tile').count(), 2)
+    assert.equal(await page.locator('.shortcut:visible').count(), 2, 'making a game stays in reach')
+    assert.match(await page.locator('.rail .tile button').nth(1).innerText(), /Browser/)
     assert(await id('pause-live').isHidden())
-    assert.equal(await page.locator('#rail strong img').count(), 0)
+    assert.equal(await page.locator('.rail strong img').count(), 0)
     assert.equal(await page.locator('#landscape iframe').count(), 0)
+    assert.equal(await id('start').innerText(), 'Play ' + games[1].title)
     await page.keyboard.press('ArrowLeft')
     assert.equal(await id('selection').textContent(), fixture.title)
+    assert.equal(await id('start').innerText(), 'Play ' + fixture.title)
+    assert(await id('next-step').isHidden(), 'no headset hint on a computer')
   }
   assert.deepEqual(errors, [])
   console.log('Launcher, layout, game selection, browser handoff, conversion and retired routes passed.')

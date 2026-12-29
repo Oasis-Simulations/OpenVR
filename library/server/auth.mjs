@@ -42,7 +42,7 @@ export async function getUser(request, store, allowPending = false) {
   const handle = await publicHandle(store, user.id)
   if (user.onboard && !handle && !allowPending) return null
   return { id: user.id, name: handle || user.name, email: user.email, handle, session,
-    scope: user.scope || 'full', terminal: Boolean(user.terminal) }
+    scope: user.scope || 'full', terminal: Boolean(user.terminal), provider: user.provider }
 }
 
 export const profilePath = id => 'accounts/profiles/' + id + '.json'

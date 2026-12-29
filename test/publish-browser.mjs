@@ -1,4 +1,4 @@
-// Publishes a probe game through the real handlers, then opens it in Chromium
+// Hosts a probe game the way anonymous releases were stored, then opens it in Chromium
 // under its production hostname. Checks that WebXR and ordinary game features
 // work, and that the page cannot reach anything else. Uses local storage and a
 // throwaway certificate. Nothing leaves this machine.
@@ -9,10 +9,11 @@ import { createServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { strToU8, unzipSync, zipSync } from 'fflate'
+import { strToU8 } from 'fflate'
 import { chromium } from 'playwright'
 import { createPlay } from '../library/api/play.mjs'
 import { createRelease } from '../library/api/release.mjs'
+import { oldRelease } from './old-release.mjs'
 
 const blobs = new Map(), rows = new Map()
 const store = {
@@ -22,9 +23,7 @@ const store = {
   remove: async path => { blobs.delete(path) },
 }
 const cache = { get: async key => rows.get(key), set: async (key, value) => { rows.set(key, value) } }
-const release = createRelease(async () => ({
-  store, cache, adapter: strToU8(''), secret: 'test', convert: async bytes => ({ files: unzipSync(bytes) }),
-}))
+const release = createRelease(async () => ({ store, cache, secret: 'test' }))
 const play = createPlay(async () => store, { ttl: 0 })
 
 const probe = `
@@ -78,11 +77,11 @@ document.body.append(form); form.submit()
 document.body.append(Object.assign(document.createElement('iframe'), { src: evil + 'frame' }))
 setTimeout(() => { window.results = results }, 500)
 `
-const game = zipSync({
+const game = {
   'index.html': strToU8(`<!doctype html><meta charset="utf-8"><title>Probe</title><body><script>window.inline = true</script>
 <script type="importmap">{"imports":{"mapped":"./mapped.js"}}</script><script type="module" src="./probe.js"></script>`),
   'probe.js': strToU8(probe), 'mapped.js': strToU8('export {}'), 'worker.js': strToU8('postMessage(1)'), 'data.json': strToU8('{"ok":true}'),
-})
+}
 
 const directory = await mkdtemp(join(tmpdir(), 'openvr-publish-'))
 let server, browser
@@ -115,15 +114,9 @@ try {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, permissions: ['camera', 'geolocation'] })
   const page = await context.newPage()
   await page.goto('https://openvr.dev/')
-  const upload = zip => page.evaluate(async base64 => {
-    const response = await fetch('/api/release', {
-      method: 'POST', body: Uint8Array.from(atob(base64), c => c.charCodeAt(0)),
-      headers: { 'Content-Type': 'application/zip', 'X-OpenVR-Rights': 'confirmed', 'X-OpenVR-Mode': 'first-person', 'X-OpenVR-Units': '1' },
-    })
-    return { status: response.status, ...await response.json() }
-  }, Buffer.from(zip).toString('base64'))
-  const first = await upload(game), second = await upload(game)
-  assert.equal(first.status, 201)
+  const refused = await page.evaluate(async () => (await fetch('/api/release', { method: 'POST', body: 'x' })).status)
+  assert.equal(refused, 410, 'hosting without an account has ended')
+  const first = await oldRelease(store, game), second = await oldRelease(store, game)
 
   seen.length = 0
   const warnings = []
@@ -162,7 +155,7 @@ try {
   })).status, first)
   assert.equal(removed, 200)
   assert.equal((await tab.goto(first.url)).status(), 404)
-  console.log('Published game works in Chromium with isolation in place:\n  ' + Object.entries(results).map(entry => entry.join(' ')).join('\n  '))
+  console.log('An existing anonymous game works in Chromium with isolation in place:\n  ' + Object.entries(results).map(entry => entry.join(' ')).join('\n  '))
 } finally {
   await browser?.close()
   await new Promise(resolve => server ? server.close(resolve) : resolve())

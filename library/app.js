@@ -1,6 +1,9 @@
-import { localMode } from './services.js'
-import { games, art, mode, loadCatalog } from './catalog.js'
+import { hosted, localMode } from './services.js'
+import { games, art, mode, loadCatalog, popular } from './catalog.js'
 import { createPicker } from './picker.js'
+import { closeCredit, credit } from './credit.js'
+import { kinds, sections } from './sections.js'
+import { createShelves, tile } from './shelves.js'
 import { droppedFile } from './port-files.js'
 
 const $ = selector => document.querySelector(selector)
@@ -8,14 +11,17 @@ const detail = $('#detail'), porter = $('#porter'), catalog = $('#all')
 let picker
 const preview = () => picker?.updatePreview()
 const dashboard = $('#creator')
-const creatorRoute = /^#(?:creator|upload|settings|return-upload|signin-error|device|game|deployment|preview)(?:\/|$)/
+const creatorRoute = /^#(?:creator|upload|settings|return-upload|signin-error|device|game|deployment|preview|publish|admin)(?:\/|$)/
 const profileRoute = () => !location.hash && /^\/@[a-zA-Z0-9_-]+\/?$/.test(location.pathname)
-const signIn = $('#signin')
+const signIn = $('#signin'), adminLink = $('#admin')
 if (signIn) {
   signIn.hidden = localMode
   try { if (!localMode && localStorage.getItem('openvr.account')) signIn.textContent = 'Your games' } catch {}
+  // Only a shortcut. The server decides who can open the page.
+  try { adminLink.hidden = localMode || !localStorage.getItem('openvr.admin') } catch {}
 }
-async function openDashboard(file) {
+/** publish continues from the upload to the public details. */
+async function openDashboard(file, publish) {
   if (localMode) return
   if (file) history.pushState(null, '', '/#upload')
   for (const modal of [porter, detail, catalog, $('#vr-help')]) modal.close()
@@ -23,7 +29,7 @@ async function openDashboard(file) {
   preview()
   try {
     const { show } = typeof __OPENVR_LOCAL__ !== 'undefined' && __OPENVR_LOCAL__ ? {} : await import('./creator.js')
-    if (dashboard.open) await show($('#workspace'), file)
+    if (dashboard.open) await show($('#workspace'), file, publish)
   } catch {
     $('#workspace').textContent = 'The dashboard is unavailable. Close this window and try again.'
   }
@@ -164,19 +170,26 @@ function showGame(index) {
   picker.select(index)
   $('#cover').src = art(game)
   $('#game-name').textContent = game.title
-  $('#credit').textContent = [game.by, game.genre, mode(game)].filter(Boolean).join(' · ')
+  $('#credit').replaceChildren(...[credit(game), game.category, mode(game)].filter(Boolean).flatMap((part, i) => i ? [' · ', part] : [part]))
   $('#about').textContent = game.summary
   $('#how').textContent = game.how
-  $('#detail-play').onclick = () => { detail.close(); picker.browser() }
-  $('#detail-enter').hidden = game.webxr === false
-  $('#detail-enter').onclick = () => { detail.close(); void picker.enter() }
+  $('#detail-play span').textContent = 'Play ' + game.title
+  $('#detail-play').onclick = () => { detail.close(); picker.play() }
+  const report = $('#detail-report')
+  report.hidden = localMode
+  $('#report').replaceChildren()
+  report.onclick = () => {
+    report.hidden = true
+    $('#report').append(hosted.reportForm(game))
+    $('#report select').focus()
+  }
   detail.showModal()
   preview()
 }
 $('#port').onclick = () => showImporter()
 for (const modal of [dashboard, catalog, detail, porter, $('#vr-help')]) {
   modal.querySelector('.dismiss').onclick = () => modal.close()
-  modal.addEventListener('close', preview)
+  modal.addEventListener('close', () => { closeCredit(); preview() })
   modal.addEventListener('click', e => {
     if (e.target !== modal) return
     const { top, left, right, bottom } = modal.getBoundingClientRect()
@@ -184,33 +197,56 @@ for (const modal of [dashboard, catalog, detail, porter, $('#vr-help')]) {
   })
 }
 
-const query = $('#query')
-let genre = 'All'
-function filter() {
+// The full list. It opens on everything, one homepage row or one category, and
+// adds a page of games only when asked.
+const query = $('#query'), more = $('#more'), page = 24
+const everything = { title: 'All games' }
+let view = everything, category = 'All', shown = page
+function found() {
   const value = query.value.trim().toLowerCase()
+  return (view.games ?? games).filter(game => (category === 'All' || category === game.category) &&
+    [game.title, game.genre, game.category, game.credit, mode(game)].join(' ').toLowerCase().includes(value))
+}
+function filter() {
+  const list = found(), visible = list.slice(0, shown)
   $('#clear').hidden = !query.value
   $('kbd').hidden = !!query.value
-  let count = 0
-  games.forEach((game, index) => {
-    const match = (genre === 'All' || genre === game.genre) &&
-      [game.title, game.genre, game.by, mode(game)].join(' ').toLowerCase().includes(value)
-    $('#games').children[index].hidden = !match
-    if (match) count++
-  })
-  $('#empty').hidden = count > 0
-  for (const button of $('#categories').children) button.setAttribute('aria-pressed', String(button.textContent === genre))
+  $('#all-title').textContent = view.title
+  $('#games').replaceChildren(...visible.map(game => tile(game, showGame)))
+  $('#empty').hidden = list.length > 0
+  more.hidden = visible.length === list.length
+  $('#count').textContent = list.length > page ? 'Showing ' + visible.length + ' of ' + list.length + ' games' : ''
+  for (const button of $('#categories').children) button.setAttribute('aria-pressed', String(button.textContent === category))
 }
-function browse() {
+function show(next, only = 'All') {
+  view = next
+  category = only
+  shown = page
+  $('#categories').replaceChildren(...['All', ...kinds(view.games ?? games).map(kind => kind.name)].map(name => {
+    const button = document.createElement('button')
+    button.textContent = name
+    button.onclick = () => { category = name; shown = page; filter() }
+    return button
+  }))
+  filter()
+}
+function browse({ category: only, ...row } = {}) {
   if (!picker) return
   query.value = ''
-  genre = 'All'
-  filter()
+  show(row.games ? row : everything, only)
   catalog.showModal()
   catalog.scrollTop = 0
   preview()
 }
-$('#browse').onclick = browse
-query.oninput = () => { genre = 'All'; filter() }
+$('#browse').onclick = () => browse()
+more.onclick = () => {
+  const next = $('#games').children.length
+  shown += page
+  filter()
+  $('#games').children[next]?.firstChild.focus()
+}
+// Typing searches every game, wherever the list was opened from.
+query.oninput = () => show(everything)
 $('#clear').onclick = () => { query.value = ''; query.focus(); query.oninput() }
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -219,7 +255,7 @@ document.addEventListener('keydown', e => {
     if (!catalog.open) browse()
     query.focus()
   } else if (e.target === query && e.key === 'Enter') {
-    $('#games button:not([hidden])')?.click()
+    $('#games .tile button')?.click()
   }
 })
 route()
@@ -245,24 +281,10 @@ async function initialize() {
   }
   status.hidden = true
   $('#deck').hidden = $('.tools').hidden = false
-  picker = createPicker({ showGame })
-  for (const name of new Set(['All', ...games.map(g => g.genre)])) {
-    const button = document.createElement('button')
-    button.textContent = name
-    button.onclick = () => { genre = name; filter() }
-    $('#categories').append(button)
-  }
-  games.forEach((game, i) => {
-    const button = document.createElement('button')
-    const cover = document.createElement('img'), title = document.createElement('strong'), genre = document.createElement('small')
-    cover.alt = ''
-    cover.src = art(game)
-    title.textContent = game.title
-    genre.textContent = game.genre + ' · ' + mode(game)
-    button.append(cover, title, genre)
-    button.setAttribute('aria-label', game.title)
-    button.onclick = () => showGame(i)
-    $('#games').append(button)
-  })
+  const layout = sections(games, popular)
+  // One or two games share their line with the ways to make one.
+  if (games.length < 3) $('.tools').dataset.games = games.length
+  const shelves = createShelves($('#shelves'), layout, { open: showGame, focus: index => picker.select(index), seeAll: browse })
+  picker = createPicker({ showGame, onSelect: shelves.select })
 }
 void initialize()

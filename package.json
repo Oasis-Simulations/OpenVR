@@ -40,7 +40,7 @@
     "build:library": "node scripts/build-library.mjs",
     "build:ports": "node scripts/build-ports.mjs",
     "convert": "node scripts/convert-ports.mjs",
-    "test:library": "npm run build:library && node test/library.mjs && node test/picker-xr.mjs && node test/creator.mjs",
+    "test:library": "npm run build:library && node test/library.mjs && node test/picker-xr.mjs && node test/creator.mjs && node test/publish-flow.mjs && node test/credit.mjs && node test/homepage.mjs",
     "test:porter": "node test/importer-browser.mjs && node test/adapter-browser.mjs && node test/port-worker.mjs && node test/port-ui.mjs && node test/port-roundtrip.mjs && node test/publish-browser.mjs && node test/upload-ui.mjs && node test/project-preview.mjs && npm run test:agents",
     "test:agents": "node test/agent-ui.mjs && node test/single-browser.mjs",
     "build:local": "node scripts/build-library.mjs --local",

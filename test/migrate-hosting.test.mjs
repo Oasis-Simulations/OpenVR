@@ -5,7 +5,8 @@ import test from 'node:test'
 import { inventory, verifySource } from '../scripts/migrate-hosting.mjs'
 import { handleAction, terminalAction } from '../library/server/identity.mjs'
 import { recordPlay } from '../library/server/presentation.mjs'
-import { newId, publish, reserveBuild, saveBuild } from '../library/server/releases.mjs'
+import { newId, reserveBuild, saveBuild } from '../library/server/releases.mjs'
+import { oldRelease } from './old-release.mjs'
 import { fixture } from './project-fixture.mjs'
 
 const projectPath = id => 'projects/v1/records/' + id + '.json'
@@ -48,14 +49,14 @@ test('inventory follows both pagination streams, ignores derived indexes and ima
   await recordPlay(store,project.id)
   await store.point('projects/v1/featured/' + project.id)
   await store.put('projects/v1/images/' + project.id + '/banner',Buffer.from([1,2,3]),'image/png')
-  await publish(store,files) // anonymous releases have their own lifecycle
+  await oldRelease(store,files) // anonymous releases have their own lifecycle
   const source = observed(store)
   const rows = await inventory(source)
   for (const prefix of ['accounts/','projects/v1/']) {
     assert.ok(source.scanned.some(([name,cursor]) => name === prefix && cursor !== undefined))
   }
   assert.deepEqual([...rows.values()].map(r => r.table).sort(),
-    ['credentials','credentials','handles','profiles','projects','quotas','statistics'])
+    ['credentials','credentials','handles','names','profiles','projects','quotas','statistics'])
   assert.equal(rows.get('accounts/handles/maker_1.json').data.id,creator.id)
   assert.equal(rows.get(projectPath(project.id)).data.active,version)
   assert.ok([...rows.values()].every(row => row.etag))
@@ -110,7 +111,7 @@ test('verification rejects mismatched project IDs, absent active versions and mi
   await assert.rejects(verifySource(source,rows),/Active version missing/)
   assert.deepEqual(source.manifests,[])
   const other = await saveBuild(store,files,newId())
-  const anonymous = await publish(store,files)
+  const anonymous = await oldRelease(store,files)
   for (const id of [newId(),other.id,anonymous.id]) {
     data.active = id
     data.versions = [{ id }]

@@ -78,7 +78,7 @@ header nav>* {display:flex;align-items:center;gap:.52vw;min-height:clamp(42px,2.
   margin:clamp(15px,1.23vw,35px) 0 clamp(21px,1.53vw,40px);width:min(28.6em,100%);text-wrap:pretty;
   font-size:clamp(15px,calc(1.225vw * var(--scale)),25px);letter-spacing:-.012em;line-height:1.49;color:#f0f0f3
 }
-.actions,#previewbar,.shelf-head,.shelf-head button,#details {display:flex;align-items:center}
+.actions,#previewbar,.shelf-head,.see-all,#browse,#details {display:flex;align-items:center}
 .actions {gap:clamp(8px,.8vw,20px)}
 .actions .pill {
   font-size:clamp(14px,calc(1.175vw * var(--scale)),24px);font-weight:inherit;letter-spacing:-.022em;
@@ -86,17 +86,57 @@ header nav>* {display:flex;align-items:center;gap:.52vw;min-height:clamp(42px,2.
   border-radius:clamp(10px,.74vw,17px)
 }
 .actions svg {width:1.31em;height:1.31em}
-#start {min-width:13.04vw;gap:.54vw;background:rgba(68,70,78,.83);box-shadow:none;border:none}
+#enter-picker {min-width:13.04vw;gap:.54vw;background:rgba(68,70,78,.83);box-shadow:none;border:none}
+#start {min-width:0;max-width:27em}
+.actions #start {flex:0 1 auto}
+.pill span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #start svg {width:1.07em;height:1.07em}
+#deck #next-step {margin:14px 0 0;font-size:var(--label);color:#dddee3}
+
+/* Who made a game. A solid pill keeps the name readable on any cover, and
+   blue is only ever OpenVR itself. */
+.tile {position:relative;min-width:0;scroll-snap-align:start}
+.by {
+  display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:100%;height:32px;padding:0 12px 0 5px;border-radius:99px;
+  background:#0d1016d9;box-shadow:inset 0 0 0 1px #ffffff3d;color:#fff;
+  font:560 13px/1 Inter,Arial,sans-serif;letter-spacing:-.01em;vertical-align:middle
+}
+.by>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.4}
+.by>span:first-child {padding-left:8px;color:#d3d7df}
+.by.official {background:#2850ec;box-shadow:inset 0 0 0 1px #ffffff5c}
+.badge {display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;font-style:normal;font-size:12px;font-weight:650;color:#fff}
+.badge svg {width:15px;height:15px;stroke:none}
+.official .badge,.badge:has(svg) {background:#fff;color:#1c3fd0}
+.tile>.by {position:absolute;z-index:1;top:10px;right:10px;max-width:calc(100% - 20px)}
+#byline {position:absolute;top:calc(env(safe-area-inset-top) + clamp(82px,6.3vw,150px));right:var(--edge);max-width:min(60vw,340px)}
+#byline .by {height:38px;font-size:15px;padding-right:15px}
+#byline .badge {width:27px;height:27px;font-size:14px}
+#byline .badge svg {width:18px;height:18px}
+.profile-card {
+  position:fixed;inset:auto;margin:0;width:276px;padding:16px;border-radius:16px;color:#fff;background:#181a20f7;
+  font:400 14px/1.4 Inter,Arial,sans-serif;letter-spacing:-.01em;box-shadow:0 16px 50px #0008;text-align:left
+}
+.profile-card:popover-open {animation:fade .14s ease-out}
+.profile-card .who {display:flex;align-items:center;gap:11px;min-width:0}
+.profile-card .who>div {min-width:0}
+.profile-card .badge {width:38px;height:38px;font-size:18px}
+.profile-card .badge svg {width:26px;height:26px}
+.profile-card.glass :is(strong,small) {display:block;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profile-card.glass strong {font-size:16px;font-weight:620}
+.profile-card.glass :is(small,p) {color:#b8c1d0;font-size:13px}
+.profile-card p {margin:10px 0 8px}
+.profile-card .covers {display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.profile-card .covers img {display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:7px;background:#25282f}
+.profile-card .pill {height:40px;font-size:14px;margin-top:13px}
 #previewbar {gap:clamp(8px,.7vw,16px);flex:none;padding-block:clamp(3px,.3vw,8px)}
 #details {gap:max(7px,.63vw);min-height:42px;font-size:var(--label);letter-spacing:-.025em;padding-right:.53vw}
 #selection {max-width:24vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #previewbar .round {width:clamp(42px,2.9vw,68px);height:clamp(42px,2.9vw,68px);background:#1e202454;box-shadow:none;border-color:#ffffff60}
 #previewbar svg {width:clamp(17px,1.2vw,28px);height:clamp(17px,1.2vw,28px)}
 #previewbar #details svg,#browse svg {width:1.14em;height:1.14em}
-#return svg,#previous svg {transform:rotate(180deg)}
+#return svg,#previous svg,.turn:has(+ .turn) svg {transform:rotate(180deg)}
 .previewing {overflow:hidden}
-.previewing header,.previewing #deck,.previewing .tools {visibility:hidden}
+.previewing header,.previewing #deck,.previewing #byline,.previewing .tools {visibility:hidden}
 .previewing #featured {position:fixed;inset:0;min-height:0;padding-bottom:32px}
 .previewing #landscape::after {opacity:0}
 .previewing #previewbar {position:absolute;inset:auto var(--edge) 32px;justify-content:space-between}
@@ -105,29 +145,56 @@ header nav>* {display:flex;align-items:center;gap:.52vw;min-height:clamp(42px,2.
 #status-card .pill {letter-spacing:-.02em}
 #status-card button:not(.pill) {font-size:18px;text-decoration:underline;letter-spacing:-.01em}
 
-/* Show creation tools alongside the launch title until the game shelf fills. */
-.tools {padding:clamp(8px,1.3vw,36px) var(--edge) max(60px,env(safe-area-inset-bottom));--gap:clamp(16px,1.5vw,38px)}
-.shelf-head {gap:10px;margin-bottom:clamp(13px,1.67vw,40px)}
-.shelf-head h2 {font-size:clamp(20px,calc(1.69vw * var(--scale)),35px);font-weight:inherit;letter-spacing:-.035em;margin-right:auto}
-.shelf-head .round {width:38px;height:38px;background:#ffffff0a;border-color:#ffffff2b}
+/* Each row holds a few games and never grows downwards. */
+.tools {padding:clamp(8px,1.3vw,36px) var(--edge) max(60px,env(safe-area-inset-bottom));--gap:clamp(16px,1.5vw,38px);display:grid;gap:clamp(34px,3.6vw,84px)}
+#shelves {display:contents}
+.shelf {min-width:0;position:relative}
+.shelf-head {gap:10px;margin-bottom:clamp(13px,1.3vw,30px)}
+.shelf-head>div {min-width:0;margin-right:auto}
+.shelf-head h2 {font-size:clamp(21px,calc(1.69vw * var(--scale)),35px);font-weight:inherit;letter-spacing:-.035em;line-height:1.2}
+.shelf-head p {margin-top:4px;font-size:var(--label);color:#adafb8;letter-spacing:-.01em;line-height:1.4;text-wrap:pretty}
+.shelf-head .round {width:44px;height:44px;background:#ffffff0a;border-color:#ffffff2b}
+.shelf-head .round:disabled {opacity:.3}
 .shelf-head svg {width:17px;height:17px}
-#browse {gap:max(7px,.52vw);min-height:40px;font-size:var(--label);color:#dddee3;letter-spacing:-.025em}
-#browse:has(+ button:not([hidden])) {margin-right:12px}
-.shelf {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
-#rail {position:relative;display:grid;grid-auto-flow:column;gap:var(--gap);align-items:start;min-width:0}
-#rail.single {grid-auto-columns:100%}
-#rail:not(.single) {
-  grid-column:1/-1;grid-auto-columns:calc((100% - 2 * var(--gap)) / 3);
-  overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#484951 transparent;
-  padding:5px 5px 20px;margin:-5px
+.see-all,#browse {flex:none;gap:max(7px,.52vw);min-height:44px;padding-inline:6px;font-size:var(--label);color:#dddee3;letter-spacing:-.025em;white-space:nowrap}
+.rail {
+  --view:min(var(--cards),var(--fit,4));
+  display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - (var(--view) - 1) * var(--gap)) / var(--view));gap:var(--gap);align-items:start;
+  overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding:5px;scrollbar-width:none;padding:5px;margin:-5px
 }
-#rail button,.shortcut {display:block;scroll-snap-align:start;text-align:left;min-width:0;border-radius:10px}
-.shelf strong,.shelf small {display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-.shelf strong {margin-top:14px;font-size:clamp(16px,calc(1.28vw * var(--scale)),24px);font-weight:inherit;letter-spacing:-.03em}
-.shelf small {color:#adafb8;font-size:var(--label);letter-spacing:-.01em;margin-top:5px}
+.rail button,.shortcut {display:block;width:100%;text-align:left;min-width:0;border-radius:12px}
+:is(.rail,.makers) :is(strong,small) {display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+:is(.rail,.makers) strong {margin-top:14px;font-size:clamp(16px,calc(1.28vw * var(--scale)),24px);font-weight:inherit;letter-spacing:-.03em}
+:is(.rail,.makers) small {color:#adafb8;font-size:var(--label);letter-spacing:-.01em;margin-top:5px}
+.chips {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:clamp(14px,1.4vw,30px)}
+.chips button {flex:none;min-height:44px;padding:0 18px;border-radius:99px;background:#ffffff14;font-size:max(14px,var(--label));letter-spacing:-.015em;white-space:nowrap}
+.chips [aria-pressed=true] {color:#101118;background:white}
+/* Two wide cards, however many games there are above them. */
+.makers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
+.makers .shortcut {
+  display:grid;grid-template-columns:clamp(110px,14vw,280px) minmax(0,1fr);column-gap:clamp(14px,1.5vw,32px);
+  align-content:center;padding:10px;border-radius:16px;background:#ffffff0d
+}
+.makers .shortcut .art {grid-row:1/3;border-radius:9px}
+.makers .shortcut strong {margin:0;align-self:end}
+.makers .shortcut small {white-space:normal;text-wrap:pretty}
+/* One or two games share a line with them. */
+@media (min-width:1001px) {
+  .tools[data-games] {grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto auto;column-gap:var(--gap);row-gap:clamp(13px,1.3vw,30px)}
+  .tools[data-games="1"] {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tools[data-games] .shelf {display:grid;grid-template-rows:subgrid;grid-row:span 2;grid-column:span 2;align-items:start}
+  .tools[data-games="1"] #first-shelf {grid-column:span 1}
+  .tools[data-games] .shelf-head {margin:0;align-items:flex-start}
+  .tools[data-games] #browse {margin-block:-8px}
+  .tools[data-games="2"] .rail {--cards:2!important}
+  .tools[data-games="1"] .rail {--cards:1!important}
+  .tools[data-games] .makers .shortcut {display:block;padding:0;border-radius:12px;background:none}
+  .tools[data-games] .makers .art {border-radius:12px}
+  .tools[data-games] .makers strong {margin-top:14px}
+}
 .art {position:relative;border-radius:12px;aspect-ratio:16/9;overflow:hidden;background:#1e2229}
 .art:after {content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff14}
-#rail:not(.single) [aria-pressed=true] .art:after {box-shadow:inset 0 0 0 3px #fff}
+[aria-current=true] .art:after {box-shadow:inset 0 0 0 3px #fff}
 .art img[src^="/assets/icon.svg"] {object-fit:contain;padding:9%;background:#171f32}
 .art img,.art svg {width:100%;height:100%;display:block;object-fit:cover;transition:transform .45s var(--ease)}
 .port-game .art {background:radial-gradient(ellipse at 70% 40%,#276efa 0,#153c98 60%,#12265a)}
@@ -144,10 +211,9 @@ header nav>* {display:flex;align-items:center;gap:.52vw;min-height:clamp(42px,2.
 .search input::-webkit-search-cancel-button {display:none}
 kbd {min-width:22px;text-align:center;border:1px solid #ffffff55;border-radius:6px;font:500 13px/21px Inter,sans-serif}
 #clear {padding:4px}
-#games img {display:block;width:100%;object-fit:cover}
 #all #categories {flex-wrap:wrap;row-gap:6px;margin:12px -6px 18px}
 #all #categories button {white-space:nowrap}
-#detail button.wide+#detail-play,#fallback {margin-top:12px}
+#fallback {margin-top:12px}
 .mask {width:52px;height:52px;margin-bottom:16px}
 #copy {overflow-wrap:anywhere;min-height:48px;height:auto;padding:10px 14px}
 
@@ -156,12 +222,15 @@ h2 {font-size:clamp(36px,3.6vw,60px);letter-spacing:-.059em;line-height:1.1;font
 #categories button {border-radius:99px;background:#ffffff12;font-size:14px;padding:11px 18px;letter-spacing:-.01em;font-weight:530}
 #categories [aria-pressed=true] {color:#101118;background:white}
 #games {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px clamp(16px,1.5vw,30px)}
-#games button {text-align:left;border-radius:15px;align-self:start}
-#games img {height:auto;aspect-ratio:16/9;border-radius:15px;background:#191c24}
+#games .tile {transition:transform .28s var(--ease)}
+#games button {display:block;width:100%;text-align:left;border-radius:12px}
 #games strong,#games small {display:block}
 #games strong {font-size:clamp(17px,1.38vw,24px);letter-spacing:-.035em;font-weight:600;margin-top:15px}
 #games small,#empty {color:#b8bcc5;font-size:14px;margin-top:6px;letter-spacing:-.012em}
 #empty {font-size:18px}
+#count {color:#b8bcc5;font-size:14px;margin-top:28px;text-align:center}
+#count:empty {display:none}
+#more {margin:14px auto 0;min-width:180px;height:48px;font-size:16px}
 
 dialog.glass {
   color:white;position:fixed;width:min(510px,94vw);max-width:94vw;max-height:92svh;padding:0;
@@ -181,6 +250,11 @@ dialog::backdrop {background:#060b14aa;backdrop-filter:blur(12px)}
 .inner .help {font-size:14px;color:#b8c1d0}
 .inner .pill {height:48px;font-size:16px}
 #detail-play,#play,#direct {width:100%;margin-top:24px}
+#detail-report {display:block;margin-top:14px}
+#credit .by {margin-right:2px}
+.report label {display:block;margin-top:16px;font-size:14px;font-weight:550}
+#report :is(select,textarea) {display:block;width:100%;margin-top:7px;padding:12px 14px;border:1px solid #ffffff2e;border-radius:11px;background:#0b0d14b8;color:#fff;font:inherit;font-size:15px;resize:vertical;color-scheme:dark}
+#report .fine {font-size:13px;margin:10px 0 14px;color:#b8c1d0}
 #porter:has(#player:not([hidden])) {width:min(850px,94vw)}
 #porter h2 {padding-right:32px}
 #porter label {display:block;margin:17px 0 8px;font-size:14px;font-weight:570;letter-spacing:-.012em}
@@ -263,6 +337,13 @@ code {background:#ffffff18;border-radius:4px;padding:1px 4px;white-space:nowrap}
   display:block;width:100%;resize:vertical;padding:12px 15px;color:inherit;font:inherit;font-size:16px;line-height:1.45;
   border-radius:13px;border:1px solid #ffffff42;background:#070a124d;scrollbar-width:thin;
 }
+.port-publish-agent h3 {margin:26px 0 8px;font-size:17px;font-weight:620;letter-spacing:-.02em}
+.inner .port-lead {font-size:18px;line-height:1.4;color:#fff;letter-spacing:-.025em}
+.port-goals li {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:center;padding:14px 0}
+.port-goals .pill {grid-area:1/2/span 2;min-width:128px;padding:0 16px}
+.port-goals p {margin:2px 0 0}
+.inner .port-steps {padding-left:20px;margin:0 0 14px;font-size:14px}
+.port-steps li+li {margin-top:6px}
 [data-view=agent]>.wide {margin-top:12px}
 [data-view=agent] .download {color:#a7dfff}
 #importer .port-warning {font-size:14px;margin:14px 0 0;padding:12px 16px;border-radius:14px;color:#ffe3b0;background:#ffc75a1c;text-wrap:pretty}
@@ -313,13 +394,15 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
 @media (hover:hover) {
   .drop:hover {background:linear-gradient(150deg,#ffffff2b,#ffffff14)}
   .pill.danger:hover {background:#c93a31}
-  .inner .pill.glass:hover,.round:hover,#categories button[aria-pressed=false]:hover {background:#ffffff40}
+  .inner .pill.glass:hover,.round:hover,:is(#categories,.chips) button[aria-pressed=false]:hover {background:#ffffff40}
   .solid:enabled:hover,.solid[href]:hover {background:#476eff}
-  #signin:hover,#start:hover,#previewbar .round:hover {background:#ffffff38}
-  .repo:hover,#port:hover,#details:hover,#browse:hover,.download:hover {text-decoration:underline;text-underline-offset:4px}
-  #games button:hover {transform:translateY(-4px)}
-  #rail button:hover img,.shortcut:hover svg {transform:scale(1.05)}
+  #signin:hover,#enter-picker:hover,#previewbar .round:hover {background:#ffffff38}
+  .repo:hover,#port:hover,#details:hover,#browse:hover,.see-all:hover,.download:hover {text-decoration:underline;text-underline-offset:4px}
+  #games .tile:hover {transform:translateY(-4px)}
+  a.by:hover {box-shadow:inset 0 0 0 2px #fff}
+  .tile button:hover img,.shortcut:hover svg {transform:scale(1.05)}
 }
+@media (max-width:1100px) {.rail {--fit:3}}
 @media (max-width:1000px) {
   #games {grid-template-columns:repeat(3,minmax(0,1fr))}
   #deck p {max-width:410px}
@@ -335,11 +418,12 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   #deck h1 {font-size:clamp(40px,6.45vw,52px)}
   #deck p {max-width:365px}
   .actions {gap:8px}
-  #start {gap:8px}
+  #start,#enter-picker {gap:8px}
   .actions .pill {font-size:15px;height:48px;padding-inline:17px;gap:8px}
   #details {padding:0}
   #details svg {display:none}
-  #rail:not(.single) {grid-auto-columns:calc((100% - var(--gap)) / 2)}
+  .rail {--fit:2}
+  .makers .shortcut {grid-template-columns:clamp(92px,15vw,130px) minmax(0,1fr)}
 }
 @media (max-width:710px) {
   #featured {display:block;align-content:end;min-height:max(500px,79svh);padding-bottom:26px}
@@ -347,9 +431,8 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   #details {margin-right:auto}
   #selection {max-width:58vw}
   #details svg {display:block}
-  .shelf {grid-template-columns:repeat(2,minmax(0,1fr));row-gap:26px}
-  #rail.single {grid-column:1/-1}
   #deck h1 {font-size:clamp(32px,9.5vw,57px)}
+  #byline {top:calc(env(safe-area-inset-top) + 74px)}
   #deck p {max-width:465px;font-size:16px;margin:16px 0 21px}
   #landscape::after {background:linear-gradient(to top,#101113 0%,#0d1016db 21%,#0d101695 53%,transparent 74%),linear-gradient(to bottom,#0a0c17ca,transparent 22%)}
 }
@@ -363,9 +446,16 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   #port {gap:4px}
   #port svg {width:16px}
   .repo svg {width:19px}
-  .actions .pill {flex:1 0 auto;padding-inline:10px;font-size:15px}
-  .shelf {grid-template-columns:100%;row-gap:24px}
-  #rail:not(.single) {grid-auto-columns:87%}
+  .actions {flex-wrap:wrap}
+  .actions .pill,.actions #start {flex:1 1 auto;max-width:100%;padding-inline:14px;font-size:15px}
+  #byline .by {height:34px;font-size:13px}
+  #byline .badge {width:24px;height:24px}
+  .rail {grid-auto-columns:82%;--gap:14px;margin-inline:calc(-1 * var(--edge));padding-inline:var(--edge);scroll-padding:var(--edge)}
+  .rail:has(>:only-child) {grid-auto-columns:100%}
+  .turn {display:none}
+  .chips {flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:calc(-1 * var(--edge));padding-inline:var(--edge)}
+  .makers {grid-template-columns:100%;gap:10px}
+  .makers .shortcut {grid-template-columns:112px minmax(0,1fr)}
   #featured {padding-bottom:14px}
   #previewbar {margin-top:13px}
   #previewbar .round {width:36px;height:36px}
@@ -373,7 +463,10 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   .shelf-head {margin-bottom:11px}
   .tools {padding-top:10px}
   #games {column-gap:12px}
-  #games img {border-radius:10px}
+  #games .tile>.by {top:6px;right:6px;max-width:calc(100% - 12px);height:26px;gap:5px;padding:0 9px 0 4px;font-size:11px}
+  #games .tile .badge {width:18px;height:18px;font-size:10px}
+  #games .tile .badge svg {width:12px;height:12px}
+  #games .tile>.by>span:first-child {padding-left:5px}
   #games strong {font-size:16px;margin-top:10px}
   #games small {font-size:12px}
   #all #categories {gap:6px}
@@ -389,6 +482,8 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   #port svg {display:none}
   #signin {padding-inline:9px}
   header nav {gap:12px}
+  /* Only admins see a fourth item, and it needs the room more. */
+  header nav:has(#admin:not([hidden])) .repo {display:none}
   .actions .pill {font-size:14px;gap:6px}
   #deck p {font-size:15px;margin-block:12px 15px}
   .port-choices {grid-template-columns:1fr}
@@ -401,6 +496,8 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   #featured {min-height:max(310px,95svh);padding-block:75px 17px;display:flex}
   #deck h1 {font-size:clamp(31px,9.7svh,48px)}
   #deck p {font-size:14px;max-width:375px;margin-block:10px 14px}
+  #deck #next-step {margin:8px 0 0}
+  #byline {top:62px}
   #previewbar {gap:7px}
   #details {max-width:17vw}
   #details svg {display:none}

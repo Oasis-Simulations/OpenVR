@@ -12,7 +12,7 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright'
 import { fixture, game, origin } from './project-fixture.mjs'
 
-const { account, play, projects, store, games } = await fixture()
+const { account, pick, play, projects, store, games } = await fixture()
 const owner = await account('a'), teammate = await account('b')
 const dashboard = await build({
   stdin: { contents: `import { show } from './library/creator.js'
@@ -53,7 +53,7 @@ try {
       const loggedIn = await store.record(owner.session)
       return res.end(JSON.stringify({ user: !loggedIn ? null : { id: owner.id, name: 'Author a', handle:'author' } }))
     }
-    const gameOrigin = req.headers.host.endsWith('.play.openvr.dev')
+    const gameOrigin = req.headers.host.endsWith('.openvr.dev')
     if (!gameOrigin && !url.startsWith(origin + '/api/projects')) { res.writeHead(404); return res.end() }
     if (gameOrigin) assert(!req.headers.cookie?.includes(owner.cookie))
     const response = await (gameOrigin ? play : projects)(new Request(url, {
@@ -66,7 +66,7 @@ try {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
   const target = '127.0.0.1:' + server.address().port
   browser = await chromium.launch({ args: ['--ignore-certificate-errors',
-    '--host-resolver-rules=MAP *.play.openvr.dev:443 ' + target + ', MAP openvr.dev:443 ' + target + ', MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+    '--host-resolver-rules=MAP *.openvr.dev:443 ' + target + ', MAP openvr.dev:443 ' + target + ', MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   ] })
   const context = await browser.newContext({ ignoreHTTPSErrors: true })
   context.setDefaultTimeout(6000)
@@ -78,7 +78,7 @@ try {
   const button = name => page.getByRole('button', { name, exact: true })
   const click = name => button(name).click()
   const upload = async label => {
-    await click('Drop')
+    await click('Choose files')
     await page.getByLabel('Choose a .zip').setInputFiles({ name: 'build.zip', mimeType: 'application/zip', buffer: Buffer.from(game(label)) })
     await page.getByRole('checkbox').check()
     if (label === 'next') {
@@ -90,7 +90,7 @@ try {
   }
   const name = 'A <strong>literal</strong> name'
   const manage = () => page.getByRole('link', { name, exact:true }).click()
-  await click('Upload a private game')
+  await click('Upload a game')
   await upload('first')
   const [tab] = await Promise.all([context.waitForEvent('page'), click('Play private preview')])
   await tab.waitForLoadState()
@@ -105,13 +105,25 @@ try {
   assert.equal((await guest.goto(firstURL)).status(), 404)
   await click('Confirm details')
   await page.getByLabel('Title', {exact:true}).fill(name)
-  await page.getByLabel('Visibility').selectOption('public')
+  const who = page.getByLabel('Who can play')
+  const choices = () => who.locator('option').allInnerTexts()
+  assert.equal(await who.inputValue(), 'public', 'a new game starts as Public')
+  assert.deepEqual(await choices(), ['Public', 'Anyone with the link', 'Only me'])
+  await page.getByText('Available', { exact: true }).waitFor()
+  assert.equal(await page.getByLabel('Link name').inputValue(), 'a-strong-literal-strong-name')
+  await page.getByText('Anyone can play. The game shows on your profile unless you hide your name, and OpenVR may put it on the homepage.').waitFor()
   await click('Publish')
-  await page.getByLabel('Game link').waitFor()
-  assert.equal((await games('?scope=public'))[0].url, firstURL)
-  assert.equal((await games())[0].url, firstURL)
+  const link = await page.getByLabel('Game link').inputValue()
+  assert.equal(link, 'https://a-strong-literal-strong-name.openvr.dev/')
+  assert.deepEqual(await games(), [])
+  await pick((await owner.read()).projects[0])
+  assert.equal((await games('?scope=public'))[0].url, link)
   assert.deepEqual(await games('?scope=featured'), [])
+  // The release link shared before leads to the permanent one. Save there.
   assert.equal((await guest.reload()).status(), 200)
+  assert.equal(guest.url(), link)
+  assert.equal(await guest.evaluate(() => window.statusText), 'first')
+  await guest.evaluate(() => localStorage.setItem('save', 'level 7'))
   await manage()
   const team = () => page.getByText('Manage team and project').click()
   await team()
@@ -123,35 +135,45 @@ try {
   await teamAfterChange('revoke')
   assert.deepEqual((await teammate.read()).projects, [])
   async function teamAfterChange(action) {
-    await page.locator('#workspace details:not([open])').waitFor()
+    await page.locator('#workspace details:not([open])').last().waitFor()
     if (action === 'grant') await team()
   }
   await click('Upload a new release')
   await upload('next')
   assert.equal((await guest.reload()).status(), 200, 'upload did not replace the live game')
+  assert.equal(await guest.evaluate(() => window.statusText), 'first')
   await click('Confirm details')
   assert.equal(await page.getByLabel('Title', { exact: true }).inputValue(), name)
-  await page.getByLabel('Visibility').selectOption('unlisted')
+  assert.equal(await who.inputValue(), 'public', 'an update keeps the current choice')
+  await who.selectOption('unlisted')
+  await page.getByText('The game also leaves the OpenVR homepage.', { exact: false }).waitFor()
   await click('Publish')
-  const nextURL = await page.getByLabel('Game link').inputValue()
+  assert.equal(await page.getByLabel('Game link').inputValue(), link)
   assert.deepEqual(await games('?scope=public'), [])
-  assert.equal((await guest.reload()).status(), 404)
-  assert.notEqual(firstURL, nextURL)
-  assert.equal((await guest.goto(nextURL)).status(), 200)
-  assert.equal(await guest.evaluate(() => window.statusText), 'next')
+  // The same link opens the update, and the player's save is still there.
+  const updated = async label => {
+    assert.equal(await guest.evaluate(() => window.statusText), label)
+    assert.equal(await guest.evaluate(() => localStorage.getItem('save')), 'level 7')
+    assert.equal(guest.url(), link)
+  }
+  assert.equal((await guest.reload()).status(), 200)
+  await updated('next')
+  await guest.goto(firstURL)
+  await updated('next')
   await manage()
   await page.getByRole('heading', { name:/1.1.0.*New level/ }).waitFor()
   await click('Roll back')
-  await page.waitForFunction(url => document.querySelector('[aria-label="Game link"]')?.value === url, firstURL)
-  assert.equal((await guest.reload()).status(), 404)
+  await page.waitForFunction(id => [...document.querySelectorAll('#workspace .panel')].some(row =>
+    row.textContent.includes(id) && row.textContent.includes('Published')), new URL(firstURL).hostname.split('.')[0])
+  await guest.reload()
+  await updated('first')
   assert.deepEqual(await games(), [])
-  assert.equal((await guest.goto(firstURL)).status(), 200)
   await button('Remove version').first().click()
-  await page.waitForFunction(() => document.querySelectorAll('#workspace .panel h3').length === 2)
+  await page.waitForFunction(() => document.querySelectorAll('#workspace .panel:not(.agent-help) h3').length === 2)
   assert.equal((await owner.read()).projects[0].versions.length, 1)
   await click('Unpublish')
   await button('Restore listing').waitFor()
-  assert.equal((await guest.goto(firstURL)).status(), 404)
+  for (const url of [firstURL, link]) assert.equal((await guest.goto(url)).status(), 404)
   const [last] = await Promise.all([context.waitForEvent('page'), click('Play private preview')])
   await last.waitForLoadState()
   assert.equal(await last.evaluate(() => window.statusText), 'first')

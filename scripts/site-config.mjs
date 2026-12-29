@@ -9,11 +9,12 @@ export function siteConfig(host = 'openvr.dev') {
     host,
     define: { __OPENVR_HOST__: JSON.stringify(host) },
     vercel(config) {
-      const match = config.routes.find(route => route.dest === '/api/play')?.has?.find(item => item.type === 'host')
+      const match = config.routes.find(route => route.dest === '/api/play')?.missing?.find(item => item.type === 'host')
       if (!match) throw Error('Missing game host route')
-      match.value = '(?:.+\\.)?play\\.' + host.replaceAll('.', '\\.') + '\\.?'
+      // Every other host is a game. Anchored, so a name in front never counts.
+      match.value = '^' + host.replaceAll('.', '\\.') + '$'
       for (const group of config.headers ?? []) for (const header of group.headers) {
-        if (header.key === 'Content-Security-Policy') header.value = header.value.replaceAll('*.play.openvr.dev', '*.play.' + host).replaceAll('*.openvr.dev', '*.' + host)
+        if (header.key === 'Content-Security-Policy') header.value = header.value.replaceAll('*.play.openvr.dev', '*.play.' + host).replace('https://electrical.openvr.dev', "'none'")
       }
       return config
     },

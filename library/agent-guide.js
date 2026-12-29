@@ -1,5 +1,6 @@
 // Prompts and a starter game for people who build with a coding agent.
-// Plain strings with no imports, so a page, a server or a build script can use them.
+// Plain strings, so a page, a server or a build script can use them.
+import { categories } from '../cli/categories.mjs'
 
 const rules = `Rules for a game that converts well
 - Three.js with one WebGLRenderer, one Scene and one PerspectiveCamera, created once at the top level. Import it with: import * as THREE from 'three'
@@ -23,7 +24,7 @@ Give me a downloadable game file to drop into my local OpenVR window. For a sing
 Tell me whether to choose First person or Third person, and the units per metre if it is not 1. Say what you tested and what still needs a headset check.` : `Deliver
 1. If the game fits in one HTML file up to 64 KiB with no remote scripts and you have openvr_prepare_game, tell me it sends the game's code to ${host} and ask before you call it. If I agree, give me the returned link. Anyone with that link can read the code for up to 30 minutes. I will review, convert and decide whether to publish.
 2. Otherwise give me a real downloadable file. If you cannot attach files, print the complete HTML in one code block and tell me to save it as game.html. I will drop it at https://${host}/#port
-Tell me whether to choose First person or Third person there, and the units per metre if it is not 1. Never assume a tool, repository or account exists. Never ask for passwords or keys, and never upload or publish anything without my consent. Say plainly what you tested and what you did not. A headset check is still needed.`
+Tell me whether to choose First person or Third person there, and the units per metre if it is not 1. If I ask you to publish and you can run commands on my computer, follow https://${host}/agents.md. Never assume a tool, repository or account exists. Never ask for passwords or keys, and never upload or publish anything without my consent. Say plainly what you tested and what you did not. A headset check is still needed.`
   const starterHint = local
     ? 'Use the attached OpenVR starter HTML if I supplied it. Otherwise the rules below are enough.'
     : `Start from the openvr_starter tool if it is available, or from https://${host}/openvr-starter.html if you can open links. More detail is at https://${host}/llms.txt. If you can reach neither, the rules below are enough.`
@@ -63,8 +64,45 @@ ${deliver}`,
 }
 
 export const hostedPrompts = host => makePrompts(host)
-export const prompts = hostedPrompts(typeof __OPENVR_HOST__ === 'undefined' ? 'openvr.dev' : __OPENVR_HOST__)
+const currentHost = typeof __OPENVR_HOST__ === 'undefined' ? 'openvr.dev' : __OPENVR_HOST__
+export const prompts = hostedPrompts(currentHost)
 export const localPrompts = makePrompts(null)
+
+export const installCommand = (host = currentHost) => 'npm i -g https://' + host + '/cli.tgz'
+// The CLI uploads files as they are, so the agent adds VR itself.
+const addVR = host => `Add VR with OpenVR’s adapter. Save https://${host}/openvr-adapter.js in the web build and load it with a plain <script> tag before the game’s code. After the game creates its renderer, scene and camera, call OpenVRAdapter.attachOpenVR({ renderer, scene, camera }). For a chase or overhead view add mode: 'third-person'. This adds the Enter VR button, the headset view and controller input. Ship a local copy of Three.js and check that Enter VR shows on the page.`
+
+/**
+ * One request that takes an agent from an idea or a local game to a public
+ * link. The page, the dashboard, llms.txt and the MCP server all use it.
+ * goal is new, existing, convert or update. handle and project come from a
+ * signed-in creator. upload stops at a private preview.
+ */
+export function publishPrompt({ host = currentHost, goal = 'existing', upload = false, handle, project } = {}) {
+  const login = 'openvr login --scope ' + (upload ? 'deploy' : 'publish') + ' --json'
+  const end = upload ? 'upload it to OpenVR as a private preview' : 'publish it on OpenVR and give me its link'
+  const update = goal === 'update'
+  return [
+    {
+      new: `Build a new VR game with me, then ${end}. First ask for my game idea. If I have none, propose three genres with a core loop, hook and visual direction for each. Wait for my choice. Aim for smooth play on average laptops.`,
+      existing: `Take the game in this folder and ${end}.`,
+      convert: `Convert the Three.js game in this folder to VR, then ${end}. Keep the gameplay, art and controls, and keep an untouched copy of the original.`,
+      update: `Take the game in this folder and ${upload ? 'upload it as a private preview of the next version of my OpenVR game' : 'publish it as the next version of my OpenVR game. Tell me when it’s live and give me its link'}.`,
+    }[goal],
+    ...(goal === 'new' ? [rules, addVR(host)] : goal === 'convert' ? [addVR(host)] : []),
+    `This request covers installing or updating the OpenVR CLI and ${upload ? 'uploading' : 'uploading and publishing'} this one game once, so don’t ask again for those steps. Still ask before you delete anything, replace a different game or change who can play a game that is already live.`,
+    `1. Run ${installCommand(host)} (Node.js 22.13 or newer). Read https://${host}/agents.md or run openvr skills show.` +
+      (/^openvr\.dev$/.test(host) ? '' : ` Set OPENVR_ORIGIN=https://${host} for every openvr command.`),
+    '2. Read the build scripts before you run them. Make a web build with index.html at the root, relative paths and no secrets or source files. Run openvr check, then play the game with openvr dev and fix what breaks.',
+    `3. Run openvr whoami --json. If this terminal isn’t signed in${upload ? '' : ' or its scope is deploy'}, run ${login} and show me the link and the code. I check them in my browser and choose Allow access. Never approve it yourself. Then run openvr login --poll --wait --json.`,
+    `4. Run openvr games and openvr limits. ${project ? `The game is ${project} on @${handle}. Link this folder with openvr link ${project} --account ${handle}.` : (handle ? `The account should be @${handle}. ` : '') + 'Link an existing game by its ID, or use --new for a new one. Never match a game by title.'} Tell me the account, the game, ${upload ? 'and its title' : 'its title and who can play'}, and ask me once to confirm them and that I have the rights to upload it.`,
+    '5. Upload the build you tested with openvr deploy and --no-build, then wait for the checks with openvr status --watch. If they fail, fix the game and upload it again.',
+    upload ? '6. Give me the title, the tracking link and the private preview link. Stop there and don’t publish.'
+      : `6. Set the title, description, controls and genre. The genre is one of ${categories.join(', ')}. Add a cover made from a real screenshot of the game with openvr media. ${update ? 'The game keeps its link.' : `Suggest a short name for its link, https://NAME.${host}/, from the title.`} Show me the title, who can play, the link and the private preview link.`,
+    ...(upload ? [] : [`7. Publish with openvr publish${update ? '' : ' and pass the name with --link NAME'}. ${update || project ? 'If the game is live, keep who can play as it is. Otherwise use Public' : 'Use Public for a new game'} unless I say otherwise. The choices are Public (--visibility public), Anyone with the link (unlisted) and Only me (private).`,
+      '8. Check that the new release is live and give me its permanent link. Say what you tested and what still needs a headset.']),
+  ].join('\n\n')
+}
 
 // Only fixed instructions go to the clipboard. A game's title, code, file paths
 // and the converter's diagnostic text are all untrusted.

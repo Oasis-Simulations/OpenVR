@@ -1,33 +1,47 @@
 # Play a browser game on Meta Quest 3
 
-Open [openvr.dev](https://openvr.dev) in Quest Browser. Playing a public title requires no account or paired computer. Choose **Play in browser** to open the featured game directly.
+Open [openvr.dev](https://openvr.dev) in Quest Browser. Playing a public game requires no account or paired computer.
 
-## Pick a game in VR
+## Play a game
 
-1. Choose **Enter VR** on the home screen and approve headset access.
-2. Point at the **Hands-On Practice** cover. Pull the trigger or pinch to select it, then choose **Play in VR**.
-3. The picker closes and opens the workshop on the publisher’s site. Choose **Enter VR** there to start a new session. Select **Start here** to try the introductory lesson.
-4. Leave the game’s VR session using the headset controls. Use browser Back to return to the picker.
+1. Choose **Play** with the game’s name. This goes straight to the game’s page.
+2. Choose **Enter VR** there and approve headset access. In **Hands-On Practice**, select **Start here** to try the introductory lesson.
+3. Leave VR using the headset controls. Use browser Back to return to OpenVR.
 
-The two **Enter VR** actions belong to separate sites. The workshop supplies its own controls and lessons. To leave the picker without launching anything, choose **Exit VR**. On a computer, **Play in browser** opens the same workshop with mouse controls.
+A browser lets only the page with the game start its VR session, so **Enter VR** is on that page. On a computer, **Play** opens the same page with mouse and keyboard controls. Games marked **Browser** have no headset mode.
+
+## Browse games in VR
+
+**Browse games in VR** opens a gallery around you. It is optional and never on the way to a game.
+
+1. Point at a cover and pull the trigger or pinch to select it. The thumbstick and arrows turn to the next game. The selected game shows who made it.
+2. Choose **Play**. A notice says that you choose **Enter VR** on the game’s page. The gallery then closes and that page opens.
+
+Choose **Exit VR** to leave without opening a game. The gallery shows every game on the homepage in one ring.
+
+## Find a game or its creator
+
+The homepage groups games into rows once there are enough. **See all** and **All games** open the full list with search and [categories](publishers.md#categories). Choose the name at the top right of a cover to see that creator’s public games. OpenVR’s own games carry the OpenVR mark. “Creator name hidden” means the creator chose not to show their name.
+
+To report a public game, open its details and choose **Report game**. No account is needed, and OpenVR doesn’t store who sent it.
 
 ## Port a game
 
 Use a game you made or have permission to change. Drop a single Three.js HTML game or a ZIP of the finished web build anywhere on [openvr.dev](https://openvr.dev). A play page alone doesn't include the files for a standalone port.
 
-If you want an agent to help, [copy a prompt](https://openvr.dev/#agent) and give it your idea or game files. You can bring the resulting file back here, or use [the MCP server](mcp.md) to get a temporary review link. Only open drafts from people you trust.
+If you want an agent to help, [copy a prompt](https://openvr.dev/#agent). An agent that can use your computer can also [publish the game for you](agents.md#let-your-agent-publish-for-you). You can bring a finished file back here, or use [the MCP server](mcp.md) to get a temporary review link. Only open drafts from people you trust.
 
 1. On a computer or in Quest Browser, open [openvr.dev](https://openvr.dev) and choose **Port game**.
 2. Choose an HTML file or ZIP, or paste a direct HTTPS link ending in `.html`, `.htm` or `.zip`. The host must allow cross-origin downloads (CORS) without credentials or redirects. Use a self-contained HTML page up to 4 MiB or a ZIP up to 100 MiB with its assets. If the host blocks downloads, choose the local file instead.
 3. Choose **First person** if the camera is the player's eyes or **Third person** if it follows a character. If one unit in your game isn't a metre, set the scale under **Advanced**. Select **Convert to VR**.
-4. Read any warnings. Then download the converted ZIP for your own HTTPS host, or publish to an unlisted link if the original ZIP is 4 MB or smaller.
+4. Read any warnings. Then download the converted ZIP for your own HTTPS host, or choose **Publish** to host it on OpenVR.
 5. Open the game in Quest Browser and choose **Enter VR**.
 
 Converting a local file keeps it on your device. If you use MCP to prepare a draft, your agent sends the full HTML to OpenVR. Anyone with the draft link can read the code for up to 30 minutes.
 
-**Publish and play** uploads the original ZIP, including any files OpenVR packaged with an HTML game. Anyone with the resulting link can play the game and copy its files. The key that deletes a published game is kept in the browser you used. If you clear that browser's data, you can no longer delete the game yourself.
+**Publish** asks you to sign in and continues with the same game. You then choose who can play, the game’s link and whether to show your name. Anyone who can play can copy the game’s browser files. Games published earlier without an account still work. Their deletion keys are kept in the browser that published them, so clearing its data means you can no longer delete them yourself.
 
-For a private preview or a release with version history, choose **Add to a project**. The [creator dashboard](publishers.md) asks you to sign in and uploads the converted ZIP after you approve.
+To stop at a private upload, choose **Add to a project**. Either way the [creator dashboard](publishers.md) uploads the converted ZIP only after you confirm your rights to it.
 
 If the converter can't find the game's camera, AI can suggest which variables to use. It sends identifiers and code structure only after you agree. [How ports work](architecture.md) covers other fixes, supported games and hosting.
 
