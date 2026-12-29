@@ -115,12 +115,12 @@ test('refuse a damaged Three.js package', () => {
   assert.throws(() => packHTML(html, 'zip'), TypeError)
 })
 
-test('the starter is a small offline game that converts as it is', async () => {
+test('the starter is an offline template that converts as it is', async () => {
   assert.ok(strToU8(starter).length < 64 * 1024)
   assert.doesNotMatch(starter, /https?:|\bxr\b|webxr|navigator\.xr/i)
   const { report } = await port(starter)
   assert.deepEqual([report.title, report.attach, report.loop, report.requiresRemoteScripts, report.warnings],
-    ['Lantern Keeper', 'definition', 'setAnimationLoop', false, []])
+    ['OpenVR Starter', 'definition', 'setAnimationLoop', false, []])
 })
 
 test('prompts work with or without the hosted tools', () => {

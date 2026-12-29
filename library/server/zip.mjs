@@ -20,7 +20,7 @@ export function safePath(path) {
     path.split('/').every(part => part && part !== '.' && part !== '..')
 }
 
-export function inspectZip(bytes, limits = zipLimits) {
+export function inspectZip(bytes, limits = zipLimits, onFile) {
   const zip = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (zip.length > limits.upload) reject('The ZIP file is larger than 4 MB.')
   if (zip.length < 22 || zip.readUInt32LE(0) !== 0x04034b50) reject('Choose a ZIP file containing the built game.')
@@ -84,6 +84,12 @@ export function inspectZip(bytes, limits = zipLimits) {
       try { data = inflateRawSync(data, { maxOutputLength: Math.max(1, size) }) } catch { damaged() }
     }
     if (data.length !== size || crc32(data) !== crc) damaged()
+    if (onFile && rawName.at(-1) !== 47) {
+      let name
+      try { name = new TextDecoder('utf-8', { fatal: true }).decode(rawName) }
+      catch { reject('Use UTF-8 filenames in the game ZIP.') }
+      onFile(name.replaceAll('\\', '/').replace(/^(?:\.\/)+/, ''), data)
+    }
   }
   return { entries: count, size: total }
 }

@@ -1,4 +1,4 @@
-// Pack, convert and play the starter in Chromium with the network blocked, on the
+// Pack, convert and render the template in Chromium with the network blocked, on the
 // desktop and then in an emulated Quest 3. Add a folder path to save screenshots.
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -40,15 +40,6 @@ async function open(bytes) {
     if (!pathname.endsWith('favicon.ico')) missing.push(route.request().url())
     return route.fulfill({ status: 204 })
   })
-  // The sign is the game's only text, so it shows what the player is told.
-  await tab.addInitScript(() => {
-    window.sign = []
-    const { fillText } = CanvasRenderingContext2D.prototype
-    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
-      if (this.canvas.width === 1024 && this.canvas.height === 512) window.sign = [...window.sign, text].slice(-3)
-      return fillText.call(this, text, ...rest)
-    }
-  })
   const done = async () => {
     assert.deepEqual(missing, [], 'nothing is requested from the network')
     assert.deepEqual(errors, [])
@@ -57,29 +48,14 @@ async function open(bytes) {
   return { tab, done }
 }
 const shot = (tab, name) => shots && tab.screenshot({ path: join(shots, name + '.png') })
-const scored = () => /^[1-9]\d*$/.test(sign[0])
-
 try {
   {
     const { tab, done } = await open(packed)
     await tab.goto('http://localhost/games/starter/')
-    await tab.waitForFunction(() => sign[0] === 'LANTERN KEEPER')
-    await shot(tab, 'title')
-    await tab.mouse.move(300, 400)
-    await tab.mouse.down()
-    await tab.waitForFunction(() => sign[0] === '0')
-    // Turn to the nearest lantern while throwing.
-    await tab.mouse.move(718, 209)
-    await tab.waitForFunction(scored)
-    await shot(tab, 'play')
-    await tab.mouse.up()
-    // Left alone, three lanterns go out, then a click starts another night.
-    await tab.waitForFunction(() => sign[0] === 'THE NIGHT WINS', undefined, { timeout: 90_000 })
-    await tab.waitForTimeout(1500)
-    await tab.mouse.click(500, 300)
-    await tab.waitForFunction(() => /^\d+$/.test(sign[0]))
+    await tab.waitForFunction(() => document.querySelector('canvas')?.width === innerWidth)
+    await shot(tab, 'starter')
     await done()
-    console.log('✓ the starter plays, ends and restarts with a mouse')
+    console.log('✓ the starter scene renders offline')
   }
   {
     const { tab, done } = await open(converted.bytes)
@@ -93,20 +69,10 @@ try {
     await tab.goto('http://localhost/games/starter/')
     await tab.getByRole('button', { name: 'Enter VR' }).click()
     await tab.getByRole('button', { name: 'Exit VR' }).waitFor()
-    await tab.waitForTimeout(500)
-    await tab.evaluate(() => device.controllers.right.updateButtonValue('trigger', 1))
-    await tab.waitForFunction(() => sign[0] === '0')
-    // Point the right controller at the same lantern: yaw first, then pitch.
-    await tab.evaluate(() => {
-      const yaw = -0.92 / 2, pitch = 0.42 / 2
-      device.controllers.right.quaternion.set(Math.cos(yaw) * Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
-    })
-    await tab.waitForFunction(scored)
     await shot(tab, 'vr')
-    await tab.evaluate(() => device.controllers.right.updateButtonValue('trigger', 0))
     await tab.getByRole('button', { name: 'Exit VR' }).click()
     await tab.getByRole('button', { name: 'Enter VR' }).waitFor()
     await done()
-    console.log('✓ the converted starter starts and scores with Quest controllers')
+    console.log('✓ the converted starter enters and leaves a Quest session')
   }
 } finally { await browser.close() }

@@ -1,21 +1,19 @@
 # Contributing to OpenVR
 
-Useful contributions include small games that reproduce conversion problems, better controller mappings, improvements to the viewer and tests on real headsets.
+OpenVR welcomes fixes to the converter, launcher, WebXR controls and publishing tools. To share a finished game, use [Port game](https://openvr.dev/#port) or the [creator dashboard](https://openvr.dev/#creator). Publishers manage their games separately from this repository.
 
-Start with the [game porting principles](docs/principles.md). For a new engine, show how the same action works in the original and the port. Include the camera, input mapping, limitations and a reproducible gameplay check. Keep engine-specific code out of the shared simulation and launcher.
+## Reproduce the problem
 
-1. Start with a minimal example you wrote or have permission to distribute. Remove keys, signed URLs, analytics and personal data. Keep large models and third-party game downloads out of Git.
-2. Include the Three.js revision, camera type, desktop controls, expected behavior and what happened. For headset reports include device, browser version, how you entered VR and whether leaving and re-entering worked.
-3. For a converter change, add a failing case to `test/importer.test.mjs` or `test/single.test.mjs`. Preserve the input ZIP and avoid executing imported code during detection. Use `npm test` to run the build and unit checks.
-4. Use `npm run test:browser` for viewer changes and `npm run test:porter` for adapter and converter changes. Use `npm run test:ports` for the full set of converted games. Note which tests used a physical device.
-
-To share a finished game with players, use [Port game](https://openvr.dev/#port). A pull request changes the project. Publishing a game gives you an unlisted link.
+1. Start with the [porting principles](docs/principles.md). Describe the original action, the expected result and what changed in VR. Include the engine, version, camera type and controls. For headset reports, include the device, browser version and what happened on exit and re-entry.
+2. Add the smallest redistributable test fixture you can. Remove credentials, personal data, signed URLs and analytics. Keep creator projects, uploads, real draft links, account data and game archives out of Git and issues.
+3. For converter changes, add a failing case in `test/importer.test.mjs` or `test/single.test.mjs`. Preserve the original input. Detection must work without executing imported code.
+4. Run the [relevant checks](README.md#build-and-verify) and say which tests used real hardware.
 
 ## Where changes belong
 
-- Keep the viewer and adapter in `src/` and the file converter in `porter/`. They must work without the site or credentials.
-- Put launcher changes in `library/`. Check both `npm run test:local` and `npm run test:library` when changing the interface. Keep server dependencies in `library/api/` and `library/server/`.
-- Use the fixtures and in-memory stores in `test/` for hosted features. Avoid paid requests and production writes. Never add private game files, provider credentials, user uploads, draft links or deletion tokens to an issue or pull request.
-- Use original or redistributable assets with attribution and license notices. Update the asset list in `scripts/build-library.mjs` when adding catalog artwork.
+- Keep the viewer and WebXR adapter in `src/` and conversion in `porter/`. Both must work locally without credentials. Run `npm run test:browser` for the viewer and `npm run test:porter` for conversion and adapter changes.
+- Put launcher changes in [library](library/README.md). Check both `npm run test:local` and `npm run test:library`. Test the empty catalog, keyboard input and immersive picker.
+- Keep hosted handlers in `library/api/` and shared server logic in `library/server/`. Use in-memory stores and isolated test accounts. Exercise signed-out behavior, owner and editor permissions, denied requests and cross-origin isolation. Avoid production writes and paid requests in tests.
+- Use original or redistributable artwork with license notices. The runtime catalog supplies publisher covers and destinations. The static asset list is for the launcher itself.
 
-See the [build and deployment guide](docs/releasing.md) for package checks and deployment boundaries.
+See [architecture](docs/architecture.md), [publisher permissions](docs/publishers.md) and [release checks](docs/releasing.md).

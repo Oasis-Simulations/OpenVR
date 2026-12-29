@@ -6,12 +6,10 @@
   <meta name="theme-color" content="#081832">
   <meta name="description" content="Choose a game in a panoramic WebXR gallery, play in your browser or port a Three.js game for Quest.">
   <meta property="og:title" content="OpenVR — Play in VR">
-  <meta property="og:image" content="https://openvr.dev/assets/tactical-cover.webp">
   <title>OpenVR — Play in VR</title>
   <link rel="icon" href="/assets/icon.svg">
   <link rel="preload" as="font" type="font/woff2" href="/assets/inter.woff2" crossorigin>
-  <link rel="preload" as="image" href="/assets/tactical-cover.webp">
-  <link rel="preload" as="image" href="/assets/twilight.webp">
+  <link rel="preload" as="font" type="font/woff2" href="/assets/instrument-serif.woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/library.js"></script>
 </head>
@@ -35,7 +33,7 @@
   </svg>
   <header>
     <a id="home" href="#featured" class="brand" aria-label="OpenVR home">
-      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m20 2 16 9v18l-16 9-16-9V11zM4 11l16 9 16-9M20 20v18"/><path d="m12 15.5 8-4.5 8 4.5v9L20 29l-8-4.5z" stroke-width="2"/></svg>OpenVR
+      <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="564 503 74 73" style="stroke:none"><g><path transform="matrix(1,0,0,-1,0,1080)" d="M613.2893 554.2896C610.3943 557.5256 600.5643 561.6686 590.9503 551.3896 582.4143 542.2626 589.4993 527.8876 575.5623 521.4596 561.5443 514.9946 555.0593 558.2176 590.0893 572.0276 600.9063 576.2916 618.9003 575.1966 628.5743 564.1616 640.5333 550.5206 635.7533 526.9286 621.4013 514.9226 613.9043 508.6516 607.3253 505.4016 597.1133 505.6776 589.5443 505.8816 584.7663 509.7766 584.6943 515.1986 584.6233 520.5246 587.5363 528.7896 604.2893 532.7246 614.9773 535.2356 619.9593 546.8346 613.2893 554.2896" fill="currentColor"/></g></svg>OpenVR
     </a>
     <nav aria-label="OpenVR">
       <a class="pill glass repo" href="https://github.com/Oasis-Simulations/OpenVR" target="_blank" rel="noopener" aria-label="View open-source repo on GitHub">
@@ -47,10 +45,14 @@
   </header>
   <main id="featured" aria-label="Choose a game">
     <div id="landscape" aria-hidden="true"></div>
-    <div id="deck">
+    <div id="status-card" role="status">Loading games…</div>
+    <div id="previewbar" hidden>
+      <button class="pill glass" id="return"><svg aria-hidden="true"><use href="#grid"/></svg>Back to games</button>
+      <button class="round glass" id="pause-live" aria-label="Pause scene"><svg><use href="#pause"/></svg></button>
+    </div>
+    <div id="deck" hidden>
       <div class="carousel" aria-roledescription="carousel" role="region" aria-label="Games">
         <div id="rail" role="group" aria-label="Game covers"></div>
-        <span id="backdrop" hidden><video muted playsinline preload="none" loop poster="/assets/tactical-cover.webp" src="/assets/tactical.mp4"></video></span>
         <div class="controls">
           <button id="motion" class="round glass" aria-label="Play preview" title="Play preview"><svg><use href="#triangle"/></svg></button>
           <button id="details" class="round glass" aria-label="Game details" title="Game details"><svg><use href="#info"/></svg></button>
@@ -65,12 +67,16 @@
       </div>
       <h1 id="selection" class="sr-only" aria-live="polite" aria-atomic="true"></h1>
     </div>
-    <div class="tools">
+    <div class="tools" hidden>
       <button class="tool" id="browse" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#grid"/></svg>All games</button>
       <span id="hint"><svg aria-hidden="true"><use href="#hand"/></svg><span>Drag</span><span>Swipe</span> to browse</span>
       <button class="tool" id="fullscreen" hidden><svg aria-hidden="true"><use href="#expand"/></svg><span>Fullscreen</span></button>
     </div>
   </main>
+  <dialog id="creator" class="glass" aria-labelledby="creator-heading">
+    <button class="round glass dismiss" aria-label="Close dashboard"><svg><use href="#cross"/></svg></button>
+    <div class="inner"><h2 id="creator-heading">Creator dashboard</h2><div id="workspace"></div></div>
+  </dialog>
   <dialog id="all" class="glass" aria-labelledby="all-title">
     <button class="round glass dismiss" aria-label="Close game library"><svg><use href="#cross"/></svg></button>
     <h2 id="all-title">All games</h2>
@@ -104,7 +110,6 @@
       <p class="help" id="how"></p>
       <button class="solid pill wide" id="detail-enter"><svg><use href="#headset"/></svg>Enter VR</button>
       <button class="glass pill wide" id="detail-play"><svg><use href="#triangle"/></svg>Play in browser</button>
-      <button class="glass pill wide" id="detail-pair" hidden>Use a computer for VR</button>
     </div>
   </dialog>
   <dialog id="porter" aria-labelledby="port-title" class="glass">
@@ -119,7 +124,6 @@
         <p id="port-help">Some games can’t be converted. Your computer can run the original page while your Quest tracks your head and controllers.</p>
         <label for="url">Game link</label>
         <input id="url" type="url" required maxlength="4096" autocomplete="off" placeholder="https://…" autocapitalize="off" spellcheck="false">
-        <button id="sample" type="button">Try Cats vs. Dogs</button>
         <div id="pairing">
           <label for="pair-code">Computer code</label>
           <input id="pair-code" type="text" inputmode="numeric" required maxlength="9" autocomplete="off" placeholder="0000 0000" pattern="[0-9]{4} ?[0-9]{4}">

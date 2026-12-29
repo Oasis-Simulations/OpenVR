@@ -1,14 +1,15 @@
 import { games, art, mode } from './catalog.js'
-import { localMode } from './services.js'
 
 const $ = selector => document.querySelector(selector)
 const wrap = n => (n + games.length) % games.length
 const icon = name => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>'
 
 // The two views share a selection. Only catalog entries can become destinations.
-export function createPicker({ showGame, showComputer }) {
+export function createPicker({ showGame }) {
   const rail = $('#rail'), dots = $('#dots'), enterButton = $('#enter-picker')
-  const film = $('#backdrop'), video = film.querySelector('video'), motion = $('#motion')
+  const landscape = $('#landscape'), motion = $('#motion'), bar = $('#previewbar')
+  const single = games.length === 1
+  let frame, paused = matchMedia('(prefers-reduced-motion: reduce)').matches
   const help = $('#vr-help'), copy = $('#copy')
   let selected = -1, playing = false, immersive = false
 
@@ -27,7 +28,20 @@ export function createPicker({ showGame, showComputer }) {
       dots.children[i].setAttribute('aria-pressed', String(i === index))
     }
     $('#selection').textContent = game.title
-    motion.hidden = game.id !== 'tactical'
+    motion.hidden = !game.preview
+    frame?.remove()
+    frame = undefined
+    if (game.preview) {
+      frame = document.createElement('iframe')
+      frame.title = game.title + ' preview'
+      frame.tabIndex = -1
+      frame.sandbox = 'allow-scripts allow-same-origin'
+      frame.referrerPolicy = 'no-referrer'
+      frame.allow = "autoplay 'none'; camera 'none'; microphone 'none'"
+      frame.onload = updatePreview
+      frame.src = game.preview
+      landscape.append(frame)
+    }
     updatePreview()
     // Back from a different game origin should keep your place. Never put draft tokens in a share link.
     const url = new URL(location.href)
@@ -36,18 +50,15 @@ export function createPicker({ showGame, showComputer }) {
   }
 
   function updatePreview() {
-    const show = playing && !document.hidden && !immersive && !document.querySelector('dialog[open]')
-    film.hidden = !show
-    motion.innerHTML = icon(playing ? 'pause' : 'triangle')
-    motion.dataset.caption = playing ? 'Pause' : 'Preview'
-    motion.title = playing ? 'Pause preview' : 'Play preview'
-    motion.setAttribute('aria-label', motion.title)
-    if (show) {
-      video.play().catch(err => {
-        if (err.name !== 'AbortError') { playing = false; updatePreview() }
-      })
-    } else video.pause()
+    const stop = paused || document.hidden || immersive || !!document.querySelector('dialog[open]')
+    if (frame) frame.contentWindow?.postMessage({ type: 'openvr-preview', paused: stop }, new URL(frame.src).origin)
+    document.body.classList.toggle('previewing', playing)
+    bar.hidden = !playing
+    $('#deck').inert = $('header').inert = $('.tools').inert = playing
+    $('#pause-live').innerHTML = icon(paused ? 'triangle' : 'pause')
+    $('#pause-live').setAttribute('aria-label', paused ? 'Resume scene' : 'Pause scene')
   }
+  // A separate publisher origin requests its own XR session after navigation.
   function browser() { location.assign(games[selected].url) }
   function explain(title, message) {
     $('#vr-title').textContent = title
@@ -77,9 +88,8 @@ export function createPicker({ showGame, showComputer }) {
       const entry = '/picker-xr.js'
       const module = await Promise.race([import(entry), ended.then(() => null)])
       if (!module) return
-      const result = await module.openPicker({ session, games, selected, select, localMode })
-      if (result === 'browser') browser()
-      if (result === 'pair') showComputer(games[selected].url)
+      const result = await module.openPicker({ session, games, selected, select })
+      if (result === 'play' || result === 'browser') browser()
     } catch (error) {
       await session?.end().catch(() => {})
       if (error.name === 'NotSupportedError') {
@@ -106,7 +116,10 @@ export function createPicker({ showGame, showComputer }) {
   $('#fallback').onclick = () => { help.close(); browser() }
   $('#start').onclick = browser
   enterButton.onclick = enter
-  motion.onclick = () => { playing = !playing; updatePreview() }
+  motion.dataset.caption = 'Preview'
+  motion.onclick = () => { playing = true; paused = false; updatePreview(); $('#return').focus() }
+  $('#return').onclick = () => { playing = false; updatePreview(); motion.focus() }
+  $('#pause-live').onclick = () => { paused = !paused; updatePreview() }
   document.addEventListener('visibilitychange', updatePreview)
   $('#details').onclick = () => showGame(selected)
   $('#previous').onclick = () => select(selected - 1)
@@ -116,18 +129,42 @@ export function createPicker({ showGame, showComputer }) {
   games.forEach((game, i) => {
     const tile = document.createElement('button'), dot = document.createElement('button')
     tile.setAttribute('aria-label', game.title)
-    tile.innerHTML = '<img draggable="false" alt="" src="' + art(game) + '">' +
-      '<span class="caption"><small>' + game.genre + '<i></i>' + mode(game) +
-      '</small><strong>' + game.title + '</strong></span>'
-    tile.style.setProperty('--cover', 'url("' + art(game) + '")')
-    tile.firstElementChild.fetchPriority = i === 0 ? 'high' : i === 1 || i === games.length - 1 ? 'auto' : 'low'
-    if (game.id === 'tactical') tile.prepend(film)
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.alt = ''
+    img.draggable = false
+    img.fetchPriority = i === 0 ? 'high' : 'auto'
+    img.onerror = () => { img.onerror = null; img.src = '/assets/icon.svg' }
+    img.src = art(game)
+    const caption = document.createElement('span'), meta = document.createElement('small'), title = document.createElement('strong')
+    caption.className = 'caption'
+    for (const value of [game.by, game.genre, mode(game)].filter(Boolean)) {
+      if (meta.childNodes.length) meta.append(document.createElement('i'))
+      meta.append(String(value))
+    }
+    title.textContent = game.title
+    tile.style.setProperty('--title-size', Math.min(.132, 1.96 / game.title.length))
+    caption.append(meta, title)
+    tile.append(img, caption)
     tile.onclick = () => i === selected ? showGame(i) : select(i)
     dot.setAttribute('aria-label', 'Select ' + game.title)
     dot.onclick = () => select(i)
     rail.append(tile)
     dots.append(dot)
   })
+  if (single) {
+    $('#previous').hidden = $('#next').hidden = $('#hint').hidden = true
+    dots.firstElementChild.disabled = true
+    rail.classList.add('single')
+    for (const slot of [-1, 1]) {
+      const soon = document.createElement('button')
+      soon.disabled = true
+      soon.dataset.slot = slot
+      soon.className = 'soon'
+      soon.textContent = 'Coming soon'
+      rail.append(soon)
+    }
+  }
   const initial = history.state?.game || new URLSearchParams(location.search).get('game')
   select(Math.max(0, games.findIndex(g => g.id === initial)))
   addEventListener('pageshow', () => {
@@ -137,10 +174,9 @@ export function createPicker({ showGame, showComputer }) {
   requestAnimationFrame(() => requestAnimationFrame(() => rail.classList.add('ready')))
 
   // A short swipe pulls a cover into place. Suppress the synthetic click after a drag.
-  const landscape = $('#landscape')
   let drag, blockClick = false
   rail.onpointerdown = e => {
-    if (!e.isPrimary || e.button !== 0) return
+    if (single || !e.isPrimary || e.button !== 0) return
     blockClick = false
     drag = { id: e.pointerId, x: e.clientX, width: rail.clientWidth, time: e.timeStamp }
     e.target.closest('button')?.setPointerCapture(e.pointerId)
@@ -174,6 +210,11 @@ export function createPicker({ showGame, showComputer }) {
   }, true)
   document.addEventListener('keydown', e => {
     if (immersive || e.metaKey || e.ctrlKey || e.altKey || $('dialog[open]')) return
+    if (playing) {
+      if (e.key === 'Escape') $('#return').click()
+      return
+    }
+    if (single) return
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
       select(selected + (e.key === 'ArrowRight' ? 1 : -1))

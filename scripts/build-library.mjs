@@ -2,14 +2,12 @@ import { build } from 'esbuild'
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { zipSync, strToU8 } from 'fflate'
-import '../arena/build.mjs'
 import { openvrLicense } from './license.mjs'
-import { games } from '../library/catalog.js'
 import { siteConfig } from './site-config.mjs'
 import { buildFunctions } from './build-functions.mjs'
-import { buildPorts, describePorts, threeBanner, writeFiles, writePorts } from './build-ports.mjs'
+import { buildPorts, threeBanner, writeFiles, writePorts } from './build-ports.mjs'
 
-// Convert every sample and bundle the page before replacing the last good build.
+// Assemble the toolkit and launcher before replacing the last good build.
 const local = process.argv.includes('--local')
 const config = local ? { define: { __OPENVR_HOST__: '"localhost"' } } : siteConfig(process.env.OPENVR_HOST)
 const out = local ? 'dist/local' : 'dist/openvr'
@@ -37,8 +35,8 @@ const notices = {
 
 // Serve only these files. Local credentials, source files and extra artwork stay out.
 const assets = [
-  'icon.svg', 'Inter-LICENSE.txt', 'inter.woff2', 'tactical.mp4', 'twilight.webp',
-  ...games.map(game => game.id + '-cover.webp'),
+  'icon.svg', 'Inter-LICENSE.txt', 'inter.woff2', 'twilight.webp',
+  'instrument-serif.woff2', 'instrument-serif-LICENSE.txt', 'azeret-mono.woff2', 'azeret-mono-LICENSE.txt',
 ]
 const html = await readFile('library/index.html', 'utf8')
 const staticFiles = await Promise.all(['style.css', ...assets.map(name => 'assets/' + name)]
@@ -55,24 +53,9 @@ for (const file of [...library.outputFiles, ...worker.outputFiles]) {
 }
 await writePorts(out, ports)
 
-// Keep game assets relative to their subdirectory even without a trailing slash.
-await mkdir(site + '/tactical')
-for (const file of ['fonts/barlow.woff2', 'fonts/condensed.woff2', 'fonts/OFL.txt', 'game.js']) {
-  await cp('dist/tactical/' + file, site + '/tactical/' + file, { recursive: true })
-}
-const game = await readFile('dist/tactical/index.html', 'utf8')
-await writeFile(site + '/tactical/index.html', game
-  .replace('<head>', '<head>\n  <base href="/tactical/">')
-  .replace('</style>', `
-    #library{display:none;position:fixed;top:3vh;left:min(20vw,31vh);z-index:3;background:#0a1825c9;color:white;text-decoration:none;border:1px solid #fff4;border-radius:30px;font:600 14px Barlow,sans-serif;padding:9px 15px}
-    @media(max-width:910px){#library{top:min(23vw,36vh);left:3vw}}
-    body:has([data-action="start"]):has([data-action="sound"]) #library{display:block}
-  </style>`)
-  .replace('</body>', '<a href="/" id="library">← All games</a>\n</body>'))
-
-if (!local) await stageServices()
-console.log('Built ' + site + (local ? ' for local use' : ' with services for ' + config.host) +
-  ' and ' + ports.catalog.length + ' standalone ports\n' + describePorts(ports))
+if (local) await writeFile(site + '/catalog.json', JSON.stringify({ games: [] }))
+else await stageServices()
+console.log('Built ' + site + (local ? ' for local use' : ' with services for ' + config.host))
 
 // A static build has no deployment manifest, API handlers or computer helper.
 async function stageServices() {

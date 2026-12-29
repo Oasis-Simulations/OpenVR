@@ -1,20 +1,18 @@
 # OpenVR
 
-Turn a Three.js web game into a standalone Quest game, or bring an interactive part of a web page into WebXR. OpenVR includes the browser launcher, converter, viewer, original games and the services behind [openvr.dev](https://openvr.dev).
+[Play in the browser or on Quest](https://openvr.dev) · [Port a game](https://openvr.dev/#port) · [Build with an agent](https://openvr.dev/#agent) · [Creator dashboard](https://openvr.dev/#creator)
 
-Our goal is to help anyone **build a new game or bring an existing game into VR**, whatever engine it started in. The [porting principles](docs/principles.md) explain how to preserve the rules, controls and viewpoint. Automatic conversion currently supports compatible Three.js games. For other engines and 2D games, the [port prompt](https://openvr.dev/#agent) helps a coding agent work from your source.
+OpenVR is an open-source WebXR launcher, viewer and game converter. Use it to build a new experience, put an existing Three.js world into VR or bring a live web interface into a headset. A good port keeps the original rules, controls and point of view. See the [porting principles](docs/principles.md) for other engines and 2D games.
 
-**[Port a game](https://openvr.dev/#port)** · [Play the starter](https://openvr.dev/starter/) · [Build with an agent](https://openvr.dev/#agent) · [Quest controls](docs/game.md) · [Contribute](CONTRIBUTING.md)
+## Play
 
-## Choose a game
+[OpenVR](https://openvr.dev) features **Hands-On Practice** from Oasis. Choose **Play in browser** to open the workshop directly. On Quest 3, choose **Enter VR** to open the picker, point at the cover and select **Play in VR**. The picker closes and opens the publisher’s site. Choose **Enter VR** there to start the game’s own session. [Quest guide](docs/game.md)
 
-Open [the game picker](https://openvr.dev) and choose **Enter VR** to see the covers around you. Point at a cover, then pull the trigger or pinch. The thumbstick and arrows let you browse while seated. For **OpenVR Tactical**, choose **Play in VR** and start a match. Pause and select **Games** to return in the same session.
-
-**Play in browser** opens the selected game directly. Other publishers host their own games and control their VR entry. Use Back to return to your selection. You can also drag the covers, swipe, use the arrow keys or open **All games** to search.
+Playing public games and converting files require no account. The publisher hosts the workshop separately. Cloning this repository gives you the platform and tools. Each publisher keeps their own project, assets and deployment.
 
 ## Run locally
 
-Use Node.js 22.13 or newer. No sign-in, cloud project or API key is required.
+Use Node.js 22.13 or newer. No cloud project, API key or sign-in is required.
 
 ```sh
 git clone https://github.com/Oasis-Simulations/OpenVR.git
@@ -23,57 +21,45 @@ npm ci
 npm run dev
 ```
 
-Open the printed address, then choose **Port game → Try an example → Convert**. Download the ZIP or play a sample directly. You can also drop a Three.js HTML file or ZIP anywhere on the page. Conversion runs in a browser worker and your files stay on your device. For an AI coding agent, choose **Use an AI agent** and copy a prompt.
+Open the printed loopback address. The local catalog starts empty so you can go straight to **Choose HTML or ZIP**. You can also drop a file anywhere. Conversion runs in a worker on your device. To try the workflow from scratch, choose **Port game → Use an AI agent → Download starter template** and add your scene and controls to the empty Three.js project.
 
-The local launcher serves only the built static files on loopback. It works after installation without a network connection. External games and remote ZIP links still need their hosts. Restart the command to rebuild after editing. Use `npm run dev -- --port 0` to pick a free port.
+Run the command again to rebuild after edits. Use `npm run dev -- --port 0` to pick a free port. The [static build](docs/releasing.md#serve-the-static-launcher) includes the converter, adapter and prompts. Remote ZIP links still need a network connection.
 
-For Quest, extract your converted ZIP on a trusted HTTPS host reachable by the headset. Open the address in Quest Browser and choose **Enter VR**. Keep games you didn't write isolated from your other apps.
+## Port a Three.js game
 
-## Choose what to use
+1. Choose a game you own or have permission to adapt. Drop a single HTML file importing from `'three'`, or a ZIP of the finished web build with `index.html` and its assets. A direct HTTPS ZIP link works if the host permits cross-origin downloads.
+2. Select **First person** for the player’s viewpoint or **Third person** to keep the game’s follow camera. Set game units per metre under **Advanced** if needed, then choose **Convert to VR**.
+3. Review any warnings. Choose **Download ZIP** and serve the extracted files on a separate HTTPS origin. Open it in Quest Browser and select **Enter VR**.
 
-| Goal | Start here |
-| --- | --- |
-| Convert a game from code or the CLI | [Importer](docs/importer.md) and [ten sample games](samples/README.md) |
-| Add stereo depth and controllers to a Three.js scene | [WebXR adapter](docs/adapter.md) |
-| Put an interactive panel, canvas or video in VR | [Viewer guide](docs/porting.md) and `npm start` |
-| Build with Claude, GPT or another agent | [Prompts and starter](docs/agents.md) and [optional MCP](docs/mcp.md) |
-| Host a copy of the launcher or operate the full platform | [Build and deployment guide](docs/releasing.md) |
-| Work on the platform | [Architecture](docs/architecture.md), [launcher](library/README.md) and [Tactical](arena/README.md) |
+The [importer](docs/importer.md) looks for a Three.js WebGL renderer, main scene and perspective camera without executing the game. The [adapter](docs/adapter.md) adds stereo rendering, head tracking and controller input. Games with other renderers, native executables, unbuilt projects and games with complex HUDs may need source changes. Check gameplay and comfort on a headset before sharing.
 
-Publishing, temporary MCP drafts, AI repair and computer pairing are optional hosted features. The local build leaves them out. You can use them at [openvr.dev](https://openvr.dev) or configure your own deployment.
-
-## Use a hosted agent draft
-
-Open [Use an AI agent](https://openvr.dev/#agent) and copy the prompt for a new game or an existing one. Paste it into your coding agent together with your idea or authorized files. Drop the resulting HTML or ZIP anywhere on [OpenVR](https://openvr.dev/#port). To see a working example, [play Lantern Keeper](https://openvr.dev/starter/) or [download the starter HTML](https://openvr.dev/openvr-starter.html).
-
-If your agent supports remote MCP, connect it to `https://openvr.dev/mcp` over Streamable HTTP. With your permission it can send one HTML file up to 64 KiB to check conversion and create a review link. Anyone with the link can read the draft for up to 30 minutes. You decide whether to publish.
-
-## Port your Three.js game
-
-1. Use a single HTML file that imports from `'three'`, or ZIP a finished web build with `index.html` and everything it loads. Use a game you made or have permission to change.
-2. Drop the file anywhere on [openvr.dev](https://openvr.dev) or choose **Port game** and pick it. You can also paste an HTTPS link to a ZIP if its host allows cross-origin downloads.
-3. Choose first person or third person, then **Convert to VR**. The conversion runs in your browser.
-4. Download the converted ZIP and put its files on any HTTPS host. If the original ZIP is 4 MB or smaller, you can publish to an unlisted link instead.
-5. Open the game in Quest Browser and choose **Enter VR**.
-
-The converter reads your code but doesn't run it. It connects the game's existing renderer, scene and camera to a small WebXR adapter, and the headset draws both eyes from the game's own loop. Choose **Try an example** to see ten original games that go through the same converter.
-
-**Compatibility is experimental.** A port needs a static build with one main `WebGLRenderer` scene and a `PerspectiveCamera`. Other engines, WebGPU, 2D games, native executables and unbuilt source projects aren't converted. Menus and scores written in HTML don't appear in the headset automatically. Play every port on a real Quest before you share it. See [what it supports](docs/architecture.md#what-it-supports) and [what to do when conversion fails](docs/architecture.md#when-automatic-conversion-is-not-enough).
-
-To convert from a checkout, use Node.js 22.13 or newer.
+To convert a ZIP from the command line, run this from your checkout.
 
 ```sh
-npm run build:ports
-npm run convert -- dist/openvr/public/ports/ember-isles.zip --mode third-person
+npm run convert -- ../my-game.zip --mode third-person
 ```
 
-This writes `ember-isles-quest.zip` next to the sample. Substitute a path to your own ZIP and choose `--mode first-person` or `--mode third-person`. The converter never replaces an existing file.
+This writes `../my-game-quest.zip` without replacing existing files. Use `--mode first-person` for a player camera. If detection fails, [supply bindings or call the adapter yourself](docs/architecture.md#when-automatic-conversion-is-not-enough).
 
-## Play from a link with a computer
+A play-page link alone cannot supply a standalone build. For compatible pages, the optional [computer helper](docs/game.md#pair-without-usb) can stream the original page to your headset.
 
-If you have only a link to a compatible Three.js game, a computer can run the original page and stream it to the headset. This older route is optional. [Cats vs. Dogs](https://opengame.io/@bloo/cats-vs-dogs) is one game to try it with.
+## Build with an agent
 
-Choose **Port game** → **Use a computer instead** and follow the [pairing guide](docs/game.md#pair-without-usb). It covers the computer helper, controls, privacy and a [local USB alternative](docs/game.md#connect-locally-over-usb). From this checkout, run `npm ci`, `npx playwright install chromium` and `npm run pair` instead of downloading the helper.
+[Copy a prompt](https://openvr.dev/#agent) and give it to your coding agent with your idea or authorized project files. Drop its HTML or finished ZIP into the launcher. The [starter template](https://openvr.dev/openvr-starter.html) supplies an empty Three.js scene and render loop.
+
+Agents that support [MCP](docs/mcp.md) can use `https://openvr.dev/mcp`. With your permission, an agent can upload up to 64 KiB of HTML for review. Anyone with that link can read the draft for up to 30 minutes. You decide whether to publish. [Agent guide](docs/agents.md)
+
+## Publish
+
+| What you want | What to use |
+| --- | --- |
+| Host your own build | Download the ZIP and use your own HTTPS host. Keep confidential logic on your server. |
+| Share a one-off port | **Publish and play** creates an [unlisted link](docs/publishing.md) without an account. The deletion key stays in the publishing browser. |
+| Manage builds with a team | **Add to a project** or open the [creator dashboard](https://openvr.dev/#creator). Use a passkey to preview private builds, publish a version, change its visibility or roll back. |
+
+Anyone with an unlisted link can play. Private project previews require project access. Public versions appear in the public directory. The browser and headset pickers share a curated feed that updates without rebuilding the site. Browser-delivered files can be inspected by players. Keep source projects, private assets and credentials out of public builds and Git.
+
+See [publisher controls](docs/publishers.md), [architecture](docs/architecture.md), [deployment](docs/releasing.md) and [contributing](CONTRIBUTING.md).
 
 ## Try the standalone viewer
 
@@ -119,21 +105,19 @@ Run `npm start` alone for the demo, or append `--port 0` after the selector for 
 ## Build and verify
 
 ```sh
-npm test                     # TypeScript build, packaging, input and server tests
-npx playwright install chromium  # once, if your machine needs it
-npm run test:browser         # desktop and emulated Quest 3
-npm run test:local           # static launcher with external requests blocked
-npm run test:library         # launcher, stereo picker and same-session Tactical
-npm run test:package         # install the viewer and importer in a separate project
-npm run test:porter          # converter, WebXR adapter, worker, interface and publishing isolation
-npm run test:samples         # play the original games through a win, loss and restart
-npm run test:ports           # ten sample ports on desktop and in emulated VR
+npm ci
+npm --prefix library ci
+npx playwright install chromium
+npm test
+npm run test:package
+npm run test:browser
+npm run test:local
+npm run test:library
+npm run test:porter
 ```
 
-`npm run build` writes the browser script, ES modules, type declarations and demo ZIP to `dist/` and the standalone fan example to `demo/scene.js`. Run it after editing source. `npm run build:library` packages the hosted game library, converted samples, functions and computer helper in `dist/openvr/`. It stops if any sample fails to convert.
-
-The browser checks cover input, shared state, idle repaints, video, denied entry, VR, passthrough, the native Three.js scene and the game launcher. Game tests exercise real tab capture, WebRTC, the XR eye buffers and camera motion against local fixtures. Emulation cannot establish real-device comfort, tracking accuracy or frame rate.
+The browser suites use Chromium and emulated WebXR. The [verification checklist](docs/architecture.md#verification) covers the physical headset and deployment checks that remain. See [launcher internals](library/README.md) for the shared catalog and [viewer integration](docs/porting.md) for an existing site.
 
 ## License
 
-OpenVR's original code, examples and artwork are available under the [MIT License](LICENSE). Third-party packages and fonts retain their own licenses. The catalog links to independently published games. Converting a game does not change the rights to its code or assets.
+The [MIT License](LICENSE) covers OpenVR’s original code. Third-party packages and fonts retain their own licenses. Each publisher retains the rights to their games and assets. Converting or listing a game grants no additional rights to it.

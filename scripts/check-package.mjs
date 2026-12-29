@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { packHTML } from '../porter/single.mjs'
 import { buildAdapter, buildAgentFiles } from './build-ports.mjs'
 
 const app = await mkdtemp(join(tmpdir(), 'openvr-consumer-'))
@@ -15,7 +16,7 @@ const npm = (cwd, ...args) => execFileSync('npm', args, {
 try {
   const assets = await buildAgentFiles(await buildAdapter(), { local: true })
   const starter = join(app, 'starter.zip')
-  await writeFile(starter, assets['openvr-starter.zip'])
+  await writeFile(starter, packHTML(new TextDecoder().decode(assets['openvr-starter.html']), assets['openvr-three.zip']))
   const [pack] = JSON.parse(npm(process.cwd(), 'pack', '--ignore-scripts', '--json', '--pack-destination', app))
   assert(pack.files.some(f => f.path === 'LICENSE'))
   for (const { path } of pack.files) {
@@ -33,9 +34,9 @@ try {
     assert([mount, attachOpenVR, packHTML].every(f => typeof f === 'function'))
     const adapter = await readFile(new URL(import.meta.resolve('@oasis-simulations/openvr/openvr-adapter.js')))
     const { report } = await convertGame(await readFile(process.argv[1]), { adapter })
-    assert.equal(report.title, 'Lantern Keeper')
+    assert.equal(report.title, 'OpenVR Starter')
   `, starter], { cwd: app, stdio: 'inherit' })
-  console.log('Installed the packed viewer and converter into a separate app and converted Lantern Keeper.')
+  console.log('Installed the packed viewer and converter into a separate app and converted OpenVR Starter.')
 } finally {
   await rm(app, { recursive: true, force: true })
 }

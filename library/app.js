@@ -1,25 +1,41 @@
 import { localMode } from './services.js'
-import { games, art, mode } from './catalog.js'
+import { games, art, mode, loadCatalog } from './catalog.js'
 import { createPicker } from './picker.js'
 import { droppedFile } from './port-files.js'
 
 const $ = selector => document.querySelector(selector)
 const detail = $('#detail'), porter = $('#porter'), catalog = $('#all')
-const sample = games.find(g => g.port)
-const picker = createPicker({ showGame, showComputer })
-const preview = picker.updatePreview
+let picker
+const preview = () => picker?.updatePreview()
+const dashboard = $('#creator')
+async function openDashboard(file) {
+  if (localMode) return
+  porter.close()
+  dashboard.showModal()
+  preview()
+  try {
+    const { show } = typeof __OPENVR_LOCAL__ !== 'undefined' && __OPENVR_LOCAL__ ? {} : await import('./creator.js')
+    await show($('#workspace'), file)
+  } catch {
+    $('#workspace').textContent = 'The dashboard is unavailable. Close this window and try again.'
+  }
+}
+dashboard.addEventListener('close', () => { if (location.hash === '#creator') clearHash() })
 
 const portHelp = $('#port-help').textContent
 function findGame(link) {
   const key = url => (url.origin + url.pathname).replace(/\/$/, '')
-  return games.find(game => key(new URL(game.url, location.origin)) === key(link))
+  return games.find(game => {
+    const route = new URL(game.url, location.origin)
+    // Some sites serve several games at '/' and select one with a query flag.
+    return key(route) === key(link) && (!route.search || route.search === link.search)
+  })
 }
 function chooseRoute() {
   // Known WebXR titles can skip the computer. Navigate only to catalog URLs.
   let native
   try {
     native = findGame(new URL($('#url').value))
-    if (native?.port) native = undefined
   } catch { /* The user may still be entering the URL. */ }
   $('#direct').hidden = !native
   $('#pairing').hidden = $('#pair-code').disabled = !!native
@@ -43,7 +59,7 @@ async function showImporter(next = 'focus', value) {
   openPorter(false)
   try {
     importer ??= import('./port.js').then(({ createPorter }) => createPorter($('#importer'), {
-      find: findGame, computer: showComputer,
+      find: findGame, computer: showComputer, dashboard: openDashboard,
     }))
     const api = await importer
     api.refresh()
@@ -82,6 +98,8 @@ $('#to-importer').onclick = () => leaveComputer()
 const clearHash = () => history.replaceState(history.state, '', location.pathname + location.search)
 function route() {
   const { hash } = location, draft = hash.startsWith('#draft=')
+  if (!localMode && hash === '#creator') return void openDashboard()
+  dashboard.close()
   if (draft) clearHash()
   else if (hash !== '#port' && hash !== '#agent') {
     if (!hash && porter.open) porter.close() // Back from a shared link.
@@ -128,6 +146,7 @@ addEventListener('drop', event => {
   let drop
   try { drop = droppedFile(event.dataTransfer) } catch (problem) { drop = problem }
   detail.close()
+  dashboard.close()
   leaveComputer('drop', drop)
 })
 function showGame(index) {
@@ -141,14 +160,11 @@ function showGame(index) {
   $('#how').textContent = game.how
   $('#detail-play').onclick = () => { detail.close(); picker.browser() }
   $('#detail-enter').onclick = () => { detail.close(); void picker.enter() }
-  $('#detail-pair').hidden = localMode || !game.port
-  $('#detail-pair').onclick = () => showComputer(game.url)
   detail.showModal()
   preview()
 }
 $('#port').onclick = () => showImporter()
-$('#sample').onclick = () => { $('#url').value = sample.url; chooseRoute(); $('#pair-code').focus() }
-for (const modal of [catalog, detail, porter, $('#vr-help')]) {
+for (const modal of [dashboard, catalog, detail, porter, $('#vr-help')]) {
   modal.querySelector('.dismiss').onclick = () => modal.close()
   modal.addEventListener('close', preview)
   modal.addEventListener('click', e => {
@@ -174,20 +190,8 @@ function filter() {
   $('#empty').hidden = count > 0
   for (const button of $('#categories').children) button.setAttribute('aria-pressed', String(button.textContent === genre))
 }
-for (const name of new Set(['All', ...games.map(g => g.genre)])) {
-  const button = document.createElement('button')
-  button.textContent = name
-  button.onclick = () => { genre = name; filter() }
-  $('#categories').append(button)
-}
-games.forEach((game, i) => {
-  const button = document.createElement('button')
-  button.innerHTML = '<img alt="" src="' + art(game) + '"><strong>' + game.title + '</strong><small>' + game.genre + ' · ' + mode(game) + '</small>'
-  button.setAttribute('aria-label', game.title)
-  button.onclick = () => showGame(i)
-  $('#games').append(button)
-})
 function browse() {
+  if (!picker) return
   query.value = ''
   genre = 'All'
   filter()
@@ -200,7 +204,7 @@ query.oninput = () => { genre = 'All'; filter() }
 $('#clear').onclick = () => { query.value = ''; query.focus(); query.oninput() }
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return
-  if (e.key === '/' && (!$('dialog[open]') || catalog.open && e.target !== query)) {
+  if (picker && e.key === '/' && (!$('dialog[open]') || catalog.open && e.target !== query)) {
     e.preventDefault()
     if (!catalog.open) browse()
     query.focus()
@@ -209,3 +213,46 @@ document.addEventListener('keydown', e => {
   }
 })
 route()
+// Draft links and file drops work even when the catalog cannot be reached.
+async function initialize() {
+  const status = $('#status-card')
+  try { await loadCatalog() } catch {
+    status.textContent = 'Couldn’t load the games. '
+    const retry = document.createElement('button')
+    retry.textContent = 'Try again'
+    retry.onclick = () => { retry.disabled = true; void initialize() }
+    status.append(retry)
+    return
+  }
+  if (!games.length) {
+    status.textContent = localMode ? 'Port a game on this device' : 'Coming soon'
+    const link = document.createElement('button')
+    link.className = 'pill solid'
+    link.textContent = 'Choose HTML or ZIP'
+    link.onclick = () => showImporter()
+    status.append(link)
+    return
+  }
+  status.hidden = true
+  $('#deck').hidden = $('.tools').hidden = false
+  picker = createPicker({ showGame })
+  for (const name of new Set(['All', ...games.map(g => g.genre)])) {
+    const button = document.createElement('button')
+    button.textContent = name
+    button.onclick = () => { genre = name; filter() }
+    $('#categories').append(button)
+  }
+  games.forEach((game, i) => {
+    const button = document.createElement('button')
+    const cover = document.createElement('img'), title = document.createElement('strong'), genre = document.createElement('small')
+    cover.alt = ''
+    cover.src = art(game)
+    title.textContent = game.title
+    genre.textContent = game.genre + ' · ' + mode(game)
+    button.append(cover, title, genre)
+    button.setAttribute('aria-label', game.title)
+    button.onclick = () => showGame(i)
+    $('#games').append(button)
+  })
+}
+void initialize()

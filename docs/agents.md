@@ -1,8 +1,8 @@
 # Build or port a game with a coding agent
 
-For local use, run `npm ci` and `npm run dev`. The static launcher includes the starter, file-based agent prompts and conversion. See [build modes](releasing.md) for the optional hosted services.
+For local use, run `npm ci` and `npm run dev`. The static launcher includes an empty Three.js template, file-based agent prompts and conversion. See [build modes](releasing.md) for the optional hosted services.
 
-Any coding agent can prepare a game for OpenVR. It does not need this repository, an account or a hosted tool. The agent makes one HTML file or a finished ZIP, and a person reviews, converts and publishes it at [openvr.dev](https://openvr.dev/#port).
+Use any coding agent to create an HTML file or ZIP, then review and convert it locally or at [openvr.dev](https://openvr.dev/#port). Neither workflow requires a ChatGPT login.
 
 Only build original games, or port games you made or have permission to change.
 
@@ -19,7 +19,7 @@ For a 2D game, the prompt asks the agent to preserve the simulation and add a sp
 3. Save the file it returns. If it prints code, save all of it as `game.html`.
 4. Drop the file at [openvr.dev/#port](https://openvr.dev/#port). It is converted in your browser and stays there until you choose to publish.
 
-[Play Lantern Keeper](https://openvr.dev/starter/) to try the starter on desktop or Quest. To change it, [download the HTML](https://openvr.dev/openvr-starter.html) and give it to your agent. Drop the result on OpenVR to supply the local copy of Three.js that the file needs.
+To start with an empty scene, [download the starter template](https://openvr.dev/openvr-starter.html). It contains a grid, camera and render loop. Add your own game logic and controls. Drop the HTML into OpenVR to package Three.js and its import map.
 
 ## With the hosted MCP server
 
@@ -27,10 +27,10 @@ Add `https://openvr.dev/mcp` as a remote Streamable HTTP server in an agent that
 
 | Tool | What it does |
 | --- | --- |
-| `openvr_starter` | Returns the starter game and both prompts. Sends nothing about your game. |
+| `openvr_starter` | Returns the empty template and both prompts. Sends nothing about your game. |
 | `openvr_prepare_game` | Sends one HTML file, up to 64 KiB, to openvr.dev. Returns a link to a review draft that lasts 30 minutes. |
 
-An agent should say that `openvr_prepare_game` uploads the code and wait for a yes. Anyone with the draft link can read the draft while it lasts. The tool does not run or publish the game. Open the link, review the VR settings, then choose **Convert to VR**. You can download a ZIP or confirm your rights and choose **Publish and play**.
+An agent should say that `openvr_prepare_game` uploads the code and wait for a yes. Anyone with the draft link can read the draft while it lasts. The tool does not run or publish the game. Open the link, review the VR settings, then choose **Convert to VR**. Choose **Download ZIP**, **Publish and play** for an anonymous unlisted release, or **Add to a project** for a [managed version](publishers.md). The creator confirms their rights before uploading a build.
 
 Agents should not ask for passwords or keys, and should not assume these tools exist. If they are missing, follow the steps above.
 
@@ -57,7 +57,7 @@ const { bytes, report } = await convertGame(zip, { adapter })
 - An import of the standard Three.js build from unpkg, jsDelivr, esm.sh, Skypack or cdnjs uses the local copy when it has the same release or no version. Other releases stay remote, because changing the version can break a game. If any other Three.js address remains, such as an add-on, all of them stay as they were so the game never loads two copies.
 - Everything else in the page is unchanged. The converter warns about scripts that still come from another site, and the MCP tool refuses them.
 
-It throws `PortError` with a message for people and one of these codes:
+Common `PortError` codes are listed below.
 
 | Code | Cause |
 | --- | --- |
@@ -77,4 +77,4 @@ node --test test/single.test.mjs
 node test/single-browser.mjs
 ```
 
-The second plays the starter in Chromium with the network blocked, first with a mouse and then, after conversion, in an emulated Quest 3. It has not been checked on a physical headset.
+The browser check renders the template in Chromium with outside requests blocked. It then converts the same HTML and enters and exits VR on an emulated Quest 3.

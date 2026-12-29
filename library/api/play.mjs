@@ -1,4 +1,5 @@
 import { contentType, openRange, openStore, readManifest, releaseId, requestHost } from '../server/releases.mjs'
+import { acceptsTicket, checkAccess } from '../server/preview.mjs'
 
 // Applies to every response from a game host. The author controls the scripts,
 // so the policy limits where they can reach rather than how they are written.
@@ -56,7 +57,7 @@ function byteRange(value, length) {
   return first < length ? { first, last } : null
 }
 
-export function createPlay(open, { now = Date.now, log = console.error, ttl = 60_000 } = {}) {
+export function createPlay(open, { now = Date.now, log = console.error, ttl = 60_000, secret = process.env.OPENVR_SESSION_KEY } = {}) {
   // Refresh on HTML navigation, including conditional requests. A stale
   // manifest could otherwise validate a deleted page or point at a missing
   // pack. Share the refreshed list across the page's asset requests.
@@ -76,7 +77,9 @@ export function createPlay(open, { now = Date.now, log = console.error, ttl = 60
   return async function handlePlay(request) {
     const id = releaseId(requestHost(request))
     if (!id) return fail(404, 'Not found.')
-    if (request.method !== 'GET' && request.method !== 'HEAD') return fail(405, 'Method not allowed.', { Allow: 'GET, HEAD' })
+    if (request.method !== 'GET' && request.method !== 'HEAD' && !acceptsTicket(request)) {
+      return fail(405, 'Method not allowed.', { Allow: 'GET, HEAD' })
+    }
     // A service worker would outlive the publication on the visitor's device.
     if (request.headers.has('service-worker') || request.headers.get('sec-fetch-dest') === 'serviceworker') {
       return fail(403, 'Service workers are not available.')
@@ -91,6 +94,17 @@ export function createPlay(open, { now = Date.now, log = console.error, ttl = 60
       const page = /\.html?$/i.test(path)
       const release = await manifest(store, id, page)
       if (!release) return fail(404, 'This game is not available. It may have been removed by its publisher.')
+      // Only the immutable pack layout is cached. Re-check the current ACL for
+      // every managed file before looking up a path, range or conditional GET.
+      if (release.project) {
+        const access = await checkAccess(store, request, release.project, id, secret, now())
+        if (!access) return fail(404, 'This game is not available. It may have been removed by its publisher.')
+        if (request.method === 'POST') {
+          return new Response(null, { status: 303, headers: {
+            ...gameHeaders, 'Set-Cookie': access, Location: '/', 'Cache-Control': 'private, no-store',
+          } })
+        }
+      } else if (request.method === 'POST') return fail(405, 'Method not allowed.', { Allow: 'GET, HEAD' })
       // The path is only looked up in this game's file list. It never becomes
       // part of a storage path.
       const file = release.files.get(path)
@@ -101,7 +115,8 @@ export function createPlay(open, { now = Date.now, log = console.error, ttl = 60
       const etag = `"${start}-${length}"`
       const headers = {
         ...gameHeaders, 'Content-Type': type, 'Accept-Ranges': 'bytes', ETag: etag,
-        'Cache-Control': type.startsWith('text/html') ? 'private, no-cache' : 'private, max-age=3600',
+        'Cache-Control': release.project ? 'private, no-store' :
+          type.startsWith('text/html') ? 'private, no-cache' : 'private, max-age=3600',
       }
       const known = request.headers.get('if-none-match')?.split(',').map(tag => tag.trim().replace(/^W\//, ''))
       if (known?.includes(etag) || known?.includes('*')) return new Response(null, { status: 304, headers })

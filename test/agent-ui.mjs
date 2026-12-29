@@ -26,7 +26,7 @@ const three = zipSync({
   'THREE-LICENSE.txt': await readFile('node_modules/three/LICENSE'),
 })
 // A page that would announce itself if anything ran it.
-const page1 = starter.replace('<title>Lantern Keeper</title>', '<title>&lt;img src=x onerror=hacked=1&gt; Lanterns</title><script>top.hacked = true</script>')
+const page1 = starter.replace('<title>OpenVR Starter</title>', '<title>&lt;img src=x onerror=hacked=1&gt; Lanterns</title><script>top.hacked = true</script>')
 const packed = packHTML(starter, three)
 
 const browser = await chromium.launch({ channel: 'chromium' })
@@ -48,8 +48,7 @@ async function open(options, site = origin, bundles = hosted) {
     }
     if (url.pathname === '/api/draft') { await server.hold; return json(server.draftStatus === 200 ? server.draft : { error: 'x' }, server.draftStatus) }
     if (url.pathname === '/api/release') return json({ id: 'lamp', url: 'https://lamp.play.' + url.hostname + '/', deleteToken: 'k' })
-    if (url.pathname === '/ports/catalog.json') return json([{ id: 'lamp', title: 'Lantern Keeper', mode: 'first-person' }])
-    if (url.pathname === '/ports/lamp.zip') return route.fulfill({ body: Buffer.from(packed) })
+    if (['/catalog.json', '/api/catalog'].includes(url.pathname)) return json({ games: [{ id: 'one', title: 'Workshop', url: 'https://workshop.example/' }] })
     return route.fulfill({ path: resolve('library' + (url.pathname === '/' ? '/index.html' : url.pathname)) })
   })
   const page = await context.newPage()
@@ -235,7 +234,7 @@ try {
   await act('mcp').click()
   await says('[data-act=mcp]', 'Copied')
   assert.equal(await clipboard(), 'https://openvr.dev/mcp')
-  assert.equal(await page.getByRole('link', { name: 'Download starter game' }).getAttribute('href'), '/openvr-starter.html')
+  assert.equal(await page.getByRole('link', { name: 'Download starter template' }).getAttribute('href'), '/openvr-starter.html')
   await fits('agent')
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), act('choose').click()])
   await chooser.setFiles({ name: 'made.html', mimeType: 'text/html', buffer: Buffer.from(small) })
@@ -396,10 +395,6 @@ try {
   const [localFile] = await Promise.all([page.waitForEvent('download'), act('download').click()])
   assert.deepEqual(await readFile(await localFile.path()), await readFile(await saved.path()))
   await act('reset').click()
-  await act('samples').click()
-  await page.getByRole('button', { name: 'Convert Lantern Keeper' }).click()
-  await titled('Ready for VR')
-  assert(await act('download').isVisible())
   await drop('two-scenes.html', strToU8(`<html><head></head><body><script type="module">
     import * as T from 'three'
     const r = new T.WebGLRenderer(), a = new T.Scene(), b = new T.Scene()

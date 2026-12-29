@@ -52,7 +52,7 @@ function coverImage(game, image, signal) {
     ctx.fillStyle = white
     ctx.font = font(550, 33)
     ctx.fillText(game.genre, 58, h - 167)
-    ctx.font = font(700, 81)
+    ctx.font = '80px Instrument, Georgia, serif'
     ctx.fillText(game.title, 54, h - 66, w - 108)
   }, image, signal)
 }
@@ -126,7 +126,7 @@ function environment(scene, image, signal) {
   return { sky, base }
 }
 
-export function createGallery(games, selected, localMode) {
+export function createGallery(games, selected) {
   const skyImage = new Image()
   skyImage.src = '/assets/twilight.webp'
   const images = [...document.querySelectorAll('#rail img')]
@@ -164,7 +164,6 @@ export function createGallery(games, selected, localMode) {
   control('previous', 'previous', -1.095, -.745, .267)
   control('next', 'next', 1.095, -.745, .267)
   control('play', 'Play in VR', -.45, -.745, .8, true)
-  control('pair', 'Pair computer', -.47, -.745, .85)
   control('browser', 'Play in browser', .44, -.745, .9)
   control('exit', 'Exit VR', 0, -1.12, .61)
   const tip = panel(2.54, .207, null)
@@ -190,13 +189,8 @@ export function createGallery(games, selected, localMode) {
     selected = index
     ring.rotation.y += rotate * step
     toolbar.rotation.y = -selected * step
-    const game = games[index], native = game.id === 'tactical'
-    actions.play.visible = native
-    actions.pair.visible = !!game.port && !localMode
-    actions.browser.position.x = native || actions.pair.visible ? .46 : 0
-    message(native ? 'Point and pull the trigger or pinch. Use the stick to browse.' :
-      actions.pair.visible ? 'Pair a computer for VR or play the original in your browser.' :
-        game.port ? 'This game opens in your browser.' : 'Opens in your browser. Choose VR on the game’s site.')
+    actions.previous.visible = actions.next.visible = games.length > 1
+    message('Choose Play in VR, then confirm in the game.')
     for (const [i, poster] of posters.entries()) {
       poster.userData.size = selected === i ? 1 : .78
       poster.material.color.setScalar(selected === i ? 1 : .72)

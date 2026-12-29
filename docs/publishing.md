@@ -1,12 +1,12 @@
-# Publishing a ported game
+# Anonymous publishing for a ported game
 
 This guide uses the official hosted domain. For a self-hosted build, [set your own hostname](releasing.md#host-the-services) and substitute it throughout. Commands marked `--production` target openvr.dev.
 
-A creator can publish a converted game to an unlisted link such as `https://<id>.play.openvr.dev/`. There are no accounts. The response includes a deletion token, and only its holder can remove the game through the API.
+A creator can publish a converted game to an unlisted link such as `https://<id>.play.openvr.dev/` without signing in. The response includes a deletion token, and only its holder can remove the game through this API. [Creator projects](publishers.md) support private previews, teams, version changes and a public directory through a separate API.
 
 ## API
 
-`POST /api/release` takes the **original** ZIP, not a converted one. The server checks it, converts it with the same [converter](../porter/convert.mjs) as the browser and stores the result. It never runs uploaded code.
+`POST /api/release` takes the **original** ZIP. The server checks it, converts it with the same [converter](../porter/convert.mjs) as the browser and stores the result. It never runs uploaded code. Include only files you intend to distribute. Anyone with the link can inspect the game's browser code and runtime assets.
 
 | Header | Value |
 | --- | --- |
@@ -44,13 +44,13 @@ The runtime cache has no atomic increment, so these counts are best effort acros
 
 ## Isolation
 
-Each game has its own 128-bit random hostname, and so its own origin, storage and process. `play.mjs` serves a request only if the URL, `Host` and `X-Forwarded-Host` agree on one exact valid name. It looks the path up in that game's file list. Request paths never become storage paths.
+Each game has its own 128-bit random hostname and a distinct browser origin. `play.mjs` serves a request only if the URL, `Host` and `X-Forwarded-Host` agree on one exact valid name. It looks the path up in that game's file list. Request paths never become storage paths.
 
 [vercel.json](../library/vercel.json) sends every path on `play.openvr.dev` and its subdomains to `/api/play`. This is a `routes` entry on purpose. Vercel checks static files before `rewrites`, so a rewrite would serve the library's home page and assets from game hosts.
 
-Games are cross-origin to the library but **same-site** with it. The release API therefore requires an exact `Origin` and sends no CORS headers. Do not rely on `SameSite` cookies on `openvr.dev`. A game can also set a cookie for the whole domain, so do not trust incoming cookies there. Before adding accounts or cookies, move games to a separate domain or add `play.openvr.dev` to the Public Suffix List.
+Game hosts and the library share a registrable domain. The release and project APIs require an exact library `Origin` for writes and send no CORS headers. The account and preview cookies use the [`__Host-` prefix](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes), Secure, HttpOnly and a root path with no Domain attribute. Never trust domain-wide cookies. A game can still set unrelated parent-domain cookies or try to disrupt the browser's cookie storage. A separately registered domain for game hosts would provide a stronger site boundary.
 
-Every game response carries headers that:
+The headers on each game response enforce the following restrictions.
 
 - load scripts, assets and connections from the game's own origin only, without `eval`
 - allow WebXR, gamepad, fullscreen, pointer lock and audio, and deny camera, microphone, location, payments and other device APIs
@@ -63,11 +63,11 @@ These headers do not make an untrusted game safe in every respect. A game can na
 
 ## Storage
 
-Each game is two private blobs under `releases/<id>/`: `pack` holds the converted files end to end, and `manifest.json` lists names and offsets with the token hash. The manifest is written last, so a game appears complete or not at all. The original ZIP, conversion report, title and publisher address are not stored. The rate limiter keeps a keyed hash of the network for about ten minutes. Vercel's own request logs are separate.
+Each anonymous game uses two private blobs under `releases/<id>/`. The `pack` blob holds the converted files end to end, and `manifest.json` lists names and offsets with the token hash. The manifest is written last. The original ZIP, conversion report, title and publisher address are not stored. The rate limiter keeps a keyed hash of the network for about ten minutes. Vercel's own request logs are separate.
 
-Links do not expire. They are unlisted rather than secret: anyone with the link can play the game and copy its files, and the hostname is visible to DNS. A removed game stops loading for new visitors within about a minute. A browser that already has it may reuse assets for up to an hour.
+Links do not expire. Anyone with the link can play the game and copy its files, and the hostname is visible to DNS. A removed game stops loading for new visitors within about a minute. A browser that already has it may reuse assets for up to an hour.
 
-To take down a game as the operator, delete both blobs under `releases/<id>/` in the Vercel dashboard. If a publication is interrupted between its two writes, it can leave a `pack` without a manifest. Nothing serves it, and it is safe to delete.
+For an authorized takedown of an anonymous game, confirm its manifest has `version: 1` and the correct release ID, then remove both blobs under `releases/<id>/` in the Vercel dashboard. A version 2 manifest belongs to a [creator project](publishers.md). Manage those builds through the project's controls. Interrupted uploads can leave inaccessible files. Before cleanup, verify the upload has finished and the files are orphaned.
 
 ## Deployment
 
@@ -77,9 +77,9 @@ To take down a game as the operator, delete both blobs under `releases/<id>/` in
 
 Without the token both endpoints return `503`. Publishing works only from `https://openvr.dev`, so preview deployments cannot publish.
 
-After deploying, check these with a real game:
+After deploying, verify these checks with a real game.
 
-- `https://openvr.dev/`, `/tactical/` and pairing still work.
+- `https://openvr.dev/`, `/api/catalog` and pairing still work.
 - `https://<id>.play.openvr.dev/` shows the game, and `/library.js`, `/assets/inter.woff2` and `/api/pair` on that host return `404`.
 - An unused ID, `https://play.openvr.dev/` and `https://openvr.dev/api/play` return `404`.
 - **Enter VR** works in Quest Browser on the published link.

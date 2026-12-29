@@ -4,13 +4,13 @@
 
 ## Connect
 
-Claude Code:
+In Claude Code, add the remote server.
 
 ```sh
 claude mcp add --transport http openvr https://openvr.dev/mcp
 ```
 
-Codex, in `~/.codex/config.toml`:
+In Codex, add this section to your configuration.
 
 ```toml
 [mcp_servers.openvr]
@@ -23,7 +23,7 @@ In other clients that accept a remote server, add the same address and choose no
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `openvr_starter` | None | The build and port instructions, and a working single-file game |
+| `openvr_starter` | None | The build and port prompts plus an empty Three.js starter template |
 | `openvr_prepare_game` | `html`, `mode`, optional `unitsPerMeter` | `url`, `expiresAt`, `warnings` and `limitations` |
 
 - `html` is one complete file of up to 64 KiB (65,536 bytes of UTF-8). Its scripts import Three.js from bare `'three'`. OpenVR supplies Three.js. Scripts from other sites are refused.
@@ -32,7 +32,7 @@ In other clients that accept a remote server, add the same address and choose no
 
 A game that cannot be converted returns a tool error with a message the agent can act on. The prompts `openvr_build` and `openvr_port` return the same instructions as `openvr_starter`.
 
-Preparing a game converts it on the server but never runs it. The server does not fetch URLs, call an AI model or publish anything. The user confirms their rights and publishes from the review page.
+Preparing a game converts it on the server but never runs it. The server does not fetch URLs, call an AI model or publish anything. The person reviewing the draft decides whether to download the ZIP, publish an unlisted link or [add it to a project](publishers.md). Only the dashboard needs a passkey. Never send account or deletion credentials to the agent.
 
 ## Reviewing a draft
 

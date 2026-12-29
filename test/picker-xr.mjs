@@ -8,7 +8,9 @@ import { chromium } from 'playwright'
 const live = process.argv.includes('--production'), local = process.argv.includes('--local')
 const origin = live ? 'https://openvr.dev' : 'http://localhost:1234'
 const root = local ? 'dist/local/public' : 'dist/openvr/public'
-const snow = 'https://voxelmafia.github.io/Snowboard-Pro-XR/'
+const destination = 'https://workshop.example/'
+const catalog = { games: [{ id: 'workshop', title: 'Workshop', url: destination, genre: 'Training' }] }
+let target = destination
 const browser = await chromium.launch({ channel: 'chromium' })
 const errors = [], requests = []
 try {
@@ -16,15 +18,14 @@ try {
   page.setDefaultTimeout(15000)
   page.on('pageerror', error => { console.error(error); errors.push(error.message) })
   page.on('console', m => { if (m.type() === 'error') { console.error(m.text()); errors.push(m.text()) } })
-  let unblockFonts
-  const fontsReady = new Promise(resolve => { unblockFonts = resolve })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     requests.push(url.href)
-    if (url.href === snow) return route.fulfill({ status: 204 })
-    if (url.origin !== origin) { errors.push(url.href); return route.abort() }
-    if (url.pathname.endsWith('/condensed.woff2')) await fontsReady
+    if (url.origin !== origin && route.request().isNavigationRequest() && route.request().frame() === page.mainFrame()) {
+      return route.fulfill({ status: 204 })
+    }
     if (live) return route.continue()
+    if (url.pathname === (local ? '/catalog.json' : '/api/catalog')) return route.fulfill({ json: catalog })
     return route.fulfill({ path: resolve(root + (url.pathname === '/' ? '/index.html' : url.pathname)) })
   })
   await page.addInitScript({ path: 'node_modules/iwer/build/iwer.min.js' })
@@ -39,16 +40,6 @@ try {
       const gl = get.call(this, type, ...args)
       if (type === 'webgl2' && gl) window.gl = gl
       return gl
-    }
-    const proto = CanvasRenderingContext2D.prototype, text = proto.fillText, clear = proto.clearRect
-    window.labels = []
-    proto.fillText = function (label, ...args) {
-      if (this.canvas.width === 1440) labels.push(label)
-      return text.call(this, label, ...args)
-    }
-    proto.clearRect = function (...args) {
-      if (this.canvas.width === 1440) window.labels = []
-      return clear.apply(this, args)
     }
     const request = navigator.xr.requestSession.bind(navigator.xr)
     window.sessions = 0
@@ -105,7 +96,6 @@ try {
     await after(4)
     device.controllers.right.updateButtonValue(button, 0)
   }, button)
-  const point = async (x, y) => { await aim((x / 1440 - .5) * 2.02, -(y / 900 - .5) * 1.2625 - .055); await tap() }
   const switchGame = async x => page.evaluate(async x => {
     device.controllers.left.updateAxes('thumbstick', x, 0)
     await after(8)
@@ -114,8 +104,10 @@ try {
   }, x)
   const chosen = title => page.waitForFunction(t => document.querySelector('#selection').textContent === t, title)
   const ended = () => page.waitForFunction(() => !window.session && !document.querySelector('#enter-picker').disabled)
-  const label = text => page.waitForFunction(t => labels.includes(t), text)
   await page.goto(origin + '/')
+  await page.locator('#rail button[aria-pressed=true]').waitFor()
+  const current = await page.locator('#selection').textContent()
+  if (live) target = (await (await page.request.get(origin + '/api/catalog')).json()).games[0].url
   await page.evaluate(() => { window.deny = true })
   await page.locator('#enter-picker').click()
   await page.locator('#vr-help').waitFor()
@@ -132,80 +124,18 @@ try {
   }
   console.log('Permission fallback and stereo headset gallery passed.')
 
-  await aim(.21, 0, -Math.PI / 4)
-  await tap()
-  await chosen('Snowboard Pro XR')
-  await aim(0, 0)
-  await tap()
-  await chosen('OpenVR Tactical')
-  await switchGame(-1)
-  await chosen('VR Drones Racing')
-  await aim(1.095, -.745)
-  await tap()
-  await chosen('OpenVR Tactical')
-  await page.evaluate(async () => {
-    device.primaryInputMode = 'hand'
-    const hand = device.hands.right
-    hand.position.set(1.095, 1.6 - .745, -.28)
-    hand.quaternion.set(0, 0, 0, 1)
-    await after(8)
-    hand.updatePinchValue(1)
-    await after(5)
-    hand.updatePinchValue(0)
-    await after(5)
-    device.primaryInputMode = 'controller'
-    await after(8)
-  })
-  await chosen('Snowboard Pro XR')
-  await switchGame(-1)
-  await chosen('OpenVR Tactical')
-  console.log('Pointing at covers, stick wraparound, pinch and in-world arrows passed.')
-
-  // A slow game must never disable navigation in the headset.
-  const pendingFont = page.waitForRequest('**/condensed.woff2')
-  await aim(-.45, -.745)
-  await tap()
-  await pendingFont
   await switchGame(1)
-  await chosen('Snowboard Pro XR')
-  unblockFonts()
-  await page.evaluate(() => after(10))
-  await switchGame(-1)
-  await chosen('OpenVR Tactical')
-  await aim(-.45, -.745)
-  await tap()
-  await label('GAMES')
-  await point(635, 640)
-  await label('GRIP')
-  await tap('thumbstick')
-  await label('PAUSED')
-  await point(1346, 115)
-  await page.evaluate(() => after(8))
-  await switchGame(1)
-  await chosen('Snowboard Pro XR')
-  assert.equal(await page.evaluate(() => sessions), 1)
-  console.log('Started Tactical, paused and returned to another game without leaving VR.')
-
+  if (await page.locator('#rail button:enabled').count() > 1) await switchGame(-1)
+  await chosen(current)
   await aim(0, -1.12)
   await tap()
   await ended()
-  await chosen('Snowboard Pro XR')
-  assert(!requests.includes(snow))
   await enter()
-  await aim(0, -.745)
-  await Promise.all([page.waitForRequest(snow), tap()])
+  await aim(-.45, -.745)
+  await Promise.all([page.waitForRequest(target), tap()])
   await ended()
-  assert.equal(requests.filter(url => url === snow).length, 1)
-  if (!local) {
-    await page.getByRole('button', { name: 'Select Cats vs. Dogs' }).click()
-    await enter()
-    await aim(-.47, -.745)
-    await tap()
-    await ended()
-    await page.locator('#pair-code').waitFor()
-    assert.equal(await page.locator('#url').inputValue(), 'https://opengame.io/@bloo/cats-vs-dogs')
-    assert(!requests.some(url => url.includes('/api/pair')))
-  }
+  assert.equal(await page.evaluate(() => sessions), 2)
+  assert.equal(requests.filter(url => url === target).length, 1)
   assert.deepEqual(errors, [])
-  console.log('Exit, re-entry, retained selection and deliberate external browser handoff passed.')
+  console.log('Quest selection, exit, re-entry and isolated game handoff passed.')
 } finally { await browser.close() }

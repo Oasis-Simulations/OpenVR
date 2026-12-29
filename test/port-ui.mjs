@@ -35,12 +35,6 @@ const { outputFiles } = await build({
 const bundles = Object.fromEntries(outputFiles.map(file => [file.path.split(/[\\/]/).at(-1), Buffer.from(file.contents)]))
 const game = zipSync({ 'index.html': strToU8('<script>parent.hacked = true</script>') })
 const hostile = '<img src=x onerror="window.hacked=true">Cube Run'
-const catalog = [
-  { id: 'orbit-run', title: 'Orbit Run', description: 'Race around a tiny planet.', controls: 'Left stick to steer. Trigger to boost.', mode: 'third-person', source: '/ports/orbit-run.zip', url: '/ports/orbit-run/' },
-  { id: 'night-shift', title: 'Night Shift', description: 'Find the way out of a dark office.', controls: 'Left stick to walk. Trigger to interact.', mode: 'first-person', source: '/ports/night-shift.zip', url: '/ports/night-shift/' },
-  { id: '../evil', title: 'Unsafe', description: '', controls: '', mode: 'first-person' },
-]
-
 const browser = await chromium.launch({ channel: 'chromium' })
 const context = await browser.newContext({ reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1280, height: 900 } })
 const page = await context.newPage()
@@ -78,8 +72,7 @@ await context.route('**/*', async route => {
   if (url.pathname === '/port-worker.js' && !server.worker) return route.fulfill({ status: 503 })
   if (Object.hasOwn(bundles, url.pathname.slice(1))) return route.fulfill({ contentType: 'text/javascript', body: bundles[url.pathname.slice(1)] })
   if (url.pathname === '/openvr-adapter.js') return server.adapter ? route.fulfill({ body: 'adapter' }) : route.fulfill({ status: 503 })
-  if (url.pathname === '/ports/catalog.json') return server.catalog ? json(catalog) : json({}, 500)
-  if (url.pathname.startsWith('/ports/')) return route.fulfill({ body: Buffer.from(game) })
+  if (url.pathname === '/api/catalog') return json({ games: [{ id: 'art', title: 'Art', url: 'https://esc.art/' }] })
   if (url.pathname === '/api/release') {
     server.last = { method: request.method(), headers: request.headers(), body: request.postDataBuffer() }
     if (request.method() === 'DELETE') return json(server.remove === 200 ? { ok: true } : { error: 'Deleting is unavailable.' }, server.remove)
@@ -141,7 +134,7 @@ try {
   assert.match(await id('port-note').innerText(), /already works in VR/)
   assert.equal(await id('port-note').locator('a').getAttribute('href'), 'https://esc.art/')
   await openLink('https://opengame.io/@bloo/cats-vs-dogs')
-  assert.match(await id('port-note').innerText(), /Cats vs. Dogs is a web page, not a game file/)
+  assert.match(await id('port-note').innerText(), /This link is a web page, not a game file/)
   assert(await id('port-note').locator('a').isHidden())
   await fits('web-page')
   assert.equal(requests.length, before, 'Play pages and private links are never requested')
@@ -267,21 +260,14 @@ try {
   await page.locator('#importer [data-act=back]').click()
   assert(await id('port-owned').isHidden())
 
-  // Examples convert from their original files in one press.
-  server.catalog = false
-  await act('samples').click()
-  await id('port-samples-retry').waitFor()
-  server.catalog = true
-  await id('port-samples-retry').click()
-  await page.getByRole('button', { name: 'Convert Orbit Run' }).waitFor()
-  assert.equal(await id('port-samples').locator('li').count(), 2, 'Unsafe catalog ids are skipped')
-  assert.equal(await page.getByRole('link', { name: 'Play Night Shift in VR' }).getAttribute('href'), '/ports/night-shift/')
-  await fits('samples')
+  // Changing files never reuses the previous game's AI bindings.
   converter.needsBindings = false
   converter.title = hostile
-  await page.getByRole('button', { name: 'Convert Orbit Run' }).click()
+  await upload(game, 'second.zip')
+  await titled('Set up VR')
+  await page.getByRole('radio', { name: 'Third person' }).check()
+  await page.getByRole('button', { name: 'Convert to VR' }).click()
   await titled('Ready for VR')
-  assert(requests.includes('GET ' + origin + '/ports/orbit-run.zip'))
   assert.equal(converter.calls.at(-1).mode, 'third-person')
   assert.equal(converter.calls.at(-1).bindings, undefined, 'Another game never reuses an answer')
   assert((await id('port-summary').innerText()).includes(hostile), 'Game titles stay text')
@@ -397,5 +383,5 @@ try {
   assert.equal(await page.evaluate(() => window.hacked), undefined)
   assert(workers.length > 5)
   assert.deepEqual(errors, [])
-  console.log('Import, worker conversion, cancelling, examples, AI opt-in, publish, delete and layout checks passed.')
+  console.log('Import, worker conversion, cancelling, AI opt-in, publish, delete and layout checks passed.')
 } finally { await browser.close() }

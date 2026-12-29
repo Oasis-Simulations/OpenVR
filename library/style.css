@@ -49,15 +49,22 @@ body {background:#091636}
   position:relative;isolation:isolate;display:grid;place-items:center;overflow:hidden;
   min-height:100vh;min-height:100svh;padding:calc(var(--pad) + 65px) 0 calc(var(--pad) + 54px);
 }
-#landscape {
-  position:absolute;z-index:-1;inset:0;
-  background:
-    linear-gradient(#000a216b,transparent 24%,#03102918 46%,#020c2f33 63%,#030d2494 80%,#030c22c9),
-    #122953 url(/assets/twilight.webp) center/cover no-repeat;
+#landscape {position:absolute;z-index:-1;inset:0;overflow:hidden;pointer-events:none;background:#252b37}
+#landscape iframe {
+  border:0;height:100%;width:100%;display:block;transform:scale(1.015);
+  filter:blur(min(.16vw,3px));transition:filter .42s,transform .42s
 }
-@media(prefers-reduced-motion:no-preference) {
-  #landscape {left:-2%;right:-2%;transform:translateX(var(--drift,0));transition:transform .65s var(--ease)}
+#landscape::after {
+  content:"";position:absolute;inset:0;transition:opacity .38s;
+  background:linear-gradient(180deg,#0b172db5,#0b193035 23%,#0f182c42 50%,#0e15265e 70%,#0c1428d6),
+    radial-gradient(ellipse 61% 52% at 50% 63%,#141b3366,transparent 95%);
 }
+#previewbar {position:absolute;bottom:var(--pad);left:var(--edge);right:var(--edge);display:flex;align-items:center;justify-content:space-between}
+#previewbar .glass {background:#141c2acc}
+#deck,header,.tools {transition:opacity .26s,transform .32s var(--ease)}
+.previewing :is(header,#deck,.tools) {opacity:0;pointer-events:none;transform:scale(.96)}
+.previewing #landscape iframe {filter:none;transform:none}
+.previewing #landscape:after {opacity:0}
 header,.tools {display:flex;align-items:center;justify-content:space-between;position:absolute;left:var(--edge);right:var(--edge)}
 header {z-index:2;top:max(var(--pad),env(safe-area-inset-top))}
 .brand {font-size:clamp(24px,2vw,38px);line-height:1;font-weight:720;letter-spacing:-.055em;gap:.32em}
@@ -89,13 +96,8 @@ nav .repo {padding:0 4px;background:none;border:0;box-shadow:none;backdrop-filte
 #rail button[data-slot="-2"] {--x:-154%;--zoom:.52;--yaw:52deg;opacity:0;pointer-events:none}
 #rail button[data-slot="2"] {--x:154%;--zoom:.52;--yaw:-52deg;opacity:0;pointer-events:none}
 #rail button[aria-pressed=false] {filter:brightness(.74) saturate(.92);cursor:pointer}
-#rail button img,#backdrop,#backdrop video,.caption {display:block;width:100%;height:100%;object-fit:cover;position:absolute;inset:0;border-radius:inherit;pointer-events:none}
+#rail button img,.caption {display:block;width:100%;height:100%;object-fit:cover;position:absolute;inset:0;border-radius:inherit;pointer-events:none}
 #rail button img {background:#1c3350}
-#backdrop {z-index:1}
-#rail button:before {
-  content:"";position:absolute;inset:102% 1% -95%;border-radius:inherit;background:var(--cover) center/cover;
-  transform:scaleY(-1);filter:blur(9px);opacity:.22;mask-image:linear-gradient(to top,#000,transparent 52%);pointer-events:none
-}
 .caption {
   z-index:1;display:flex;flex-flow:column;gap:calc(var(--w) * .012);align-items:flex-start;justify-content:flex-end;
   padding:0 5.6% 5.3%;text-shadow:0 1px 10px #020c1e55;
@@ -157,7 +159,7 @@ kbd {min-width:22px;text-align:center;border:1px solid #ffffff55;border-radius:6
 #games img {display:block;width:100%;object-fit:cover}
 #all #categories {flex-wrap:wrap;row-gap:6px;margin:12px -6px 18px}
 #all #categories button {white-space:nowrap}
-#detail button.wide+#detail-play,#detail-pair,#fallback {margin-top:12px}
+#detail button.wide+#detail-play,#fallback {margin-top:12px}
 .mask {width:52px;height:52px;margin-bottom:16px}
 #copy {overflow-wrap:anywhere;min-height:48px;height:auto;padding:10px 14px}
 
@@ -196,8 +198,7 @@ dialog::backdrop {background:#060b14aa;backdrop-filter:blur(12px)}
 #porter input {font-size:16px;border-radius:13px;border:1px solid #ffffff42;background:#070a124d;height:48px;width:100%;padding:0 15px}
 #porter input::placeholder {color:#a1a9b8}
 #porter #pair-code {letter-spacing:.18em;font-variant-numeric:tabular-nums}
-#sample,details a {color:#a7dfff;text-decoration:underline;text-underline-offset:3px}
-#sample {min-height:40px;font-size:13px}
+details a {color:#a7dfff;text-decoration:underline;text-underline-offset:3px}
 #instructions {font-size:14px;margin:20px 0 16px}
 #instructions ol {padding-left:20px;font-size:14px;margin-bottom:10px}
 #instructions li {margin-top:9px}
@@ -311,8 +312,6 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
 .port-list li {padding:18px 0;border-top:1px solid #ffffff1c}
 .port-list li:first-child {border:0;padding-top:6px}
 .port-list li:last-child {padding-bottom:4px}
-/* Keep Back and Close in view while a long list scrolls. */
-#port-samples {max-height:min(500px,56svh);overflow-y:auto;scrollbar-width:thin;margin:0 -14px;padding:0 14px 4px;overscroll-behavior:contain}
 .port-list li>strong {display:block;font-size:18px;font-weight:620;letter-spacing:-.03em;overflow-wrap:anywhere}
 .port-list p {font-size:14px;margin:5px 0 3px}
 .port-list small {display:block;line-height:1.5}
@@ -326,18 +325,13 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   .drop:hover {background:linear-gradient(150deg,#ffffff2b,#ffffff14)}
   .pill.danger:hover {background:#c93a31}
   .inner .pill.glass:hover,.round:hover,#categories button[aria-pressed=false]:hover {background:#ffffff40}
-  .solid:enabled:hover {background:#e0e8f1;transform:translateY(-2px)}
+  .solid:enabled:hover {background:#e0e8f1}
   #rail button[aria-pressed=false]:hover {filter:brightness(1)}
   #start:hover,.turn:hover,.controls .round:hover {background:#314766cf}
   #dots button:hover:before {background:white}
   .tool:hover,nav .repo:hover {color:#bfeaff}
   #games button:hover {transform:translateY(-5px)}
   .download:hover {text-decoration:underline}
-}
-@media(min-width:521px) {
-  #port-samples li {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px;align-items:start}
-  #port-samples li>:not(.row) {grid-column:1}
-  #port-samples .row {grid-area:1/2/span 3;display:grid;margin:0;align-self:center}
 }
 @media(max-width:1000px) {
   :root {--w:min(57vw,81svh);--side:90%}
@@ -360,7 +354,6 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
   .controls {top:12px;right:12px;left:12px;gap:6px}
   .controls .round {width:36px;height:36px}
   .tools {bottom:14px}
-  #landscape {background-position:34% center}
 }
 @media(max-width:550px) {
   :root {--w:80vw;--radius:21px;--turn:40px;--edge:18px}
@@ -429,4 +422,73 @@ legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:570;letter-spacin
 }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+
+/* The launcher uses the Oasis palette and locally served, redistributable type. */
+@font-face {font-family:Instrument;src:url(/assets/instrument-serif.woff2) format("woff2");font-display:swap}
+@font-face {font-family:Azeret;src:url(/assets/azeret-mono.woff2) format("woff2");font-display:swap}
+.brand svg {width:1.26em;height:1.235em}
+nav .pill,.tools,.tool,.actions .pill,#motion,.caption small,#rail .soon,#previewbar .pill {
+  font-family:Azeret,monospace;text-transform:uppercase;font-weight:400;letter-spacing:-.045em
+}
+header,.tools {text-shadow:0 1px 5px #0004}
+#port {background:#ffffff14;box-shadow:inset 0 0 0 1px #ffffff91;color:white;backdrop-filter:blur(12px)}
+#port:hover {background:#ffffff38}
+#rail button[aria-pressed=true] {box-shadow:0 19px 57px #07102269,0 0 25px #0000001b}
+#rail button[aria-pressed=true]:after {box-shadow:inset 0 0 0 1.5px #fff9}
+#rail .caption {background:linear-gradient(11deg,#131b2dfd,#172035cf 26%,transparent 62%);gap:calc(var(--w)*.014)}
+#rail .caption strong {
+  font-family:Instrument,Georgia,serif;font-weight:400;letter-spacing:-.036em;
+  font-size:calc(var(--w)*var(--title-size));line-height:1.01;overflow-wrap:anywhere;max-width:100%
+}
+#rail .caption small {font-size:clamp(12px,calc(var(--w)*.022),20px);gap:.7em;flex-wrap:wrap}
+#rail button[aria-pressed=false] .caption strong {font-size:calc(var(--w)*.065)}
+#rail.single {cursor:pointer}
+#rail button.soon {
+  color:#e9f1ffbd;opacity:1;text-align:left;padding:0 9%;cursor:default;
+  background:linear-gradient(140deg,#255c994a,#252b3794),#141c2c60;backdrop-filter:blur(15px);
+  font-size:clamp(16px,calc(var(--w)*.032),30px);box-shadow:0 14px 40px #00081c35;
+}
+#rail button.soon[data-slot="-1"] {text-align:right}
+#rail button.soon::after {box-shadow:inset 0 0 0 1px #ffffff4d}
+#dots [aria-pressed=true]:before {background:#ef439e;box-shadow:0 0 12px #ef439e4f}
+#dots button:disabled {opacity:1}
+#start {background:#252b37b8;border-color:#ffffff88}
+#start:hover {background:#182333dd}
+#enter-picker {color:#252b37;box-shadow:0 5px 33px #252b3733}
+.turn,.controls .round {background:#252b37cb}
+#status-card {display:grid;place-items:center;gap:30px;font:400 clamp(34px,6vw,92px)/1.08 Instrument,serif;text-align:center}
+#status-card button:not(.pill) {font:16px Azeret,monospace;text-decoration:underline}
+#creator {width:min(650px,94vw)}
+#creator h2 {margin:0 32px 22px 0;font:400 46px/1.05 Instrument,serif;letter-spacing:-.03em}
+#creator h3 {margin:24px 0 12px;font-size:20px}
+#workspace {overflow-wrap:anywhere}
+#workspace code {white-space:normal;user-select:all}
+#workspace input:not([type=checkbox]),#workspace select {
+  display:block;font:inherit;color:inherit;width:100%;padding:12px;border:1px solid #fff4;border-radius:12px;background:#10151e;margin:0 0 12px
+}
+#workspace input[type=checkbox] {width:18px;height:18px;vertical-align:middle}
+#workspace .pill {font-size:15px;padding:0 16px;height:42px}
+#workspace .row {gap:8px;margin:10px 0}
+#workspace .row select {width:auto;margin:0}
+#workspace label {display:block;font-size:14px;margin:12px 0 18px}
+#workspace section {padding:18px 0 8px;border-top:1px solid #fff3;margin-top:18px}
+#workspace [role=status]:empty {display:none}
+#workspace [role=status] {position:sticky;top:0;padding:12px;background:#252b37;border-radius:12px;z-index:1}
+@media(max-width:550px) {
+  #rail .caption strong {font-size:calc(var(--w) * .143);text-wrap:balance}
+  #rail .caption small {font-size:clamp(10px,2.7vw,13px);gap:.52em}
+  #rail .caption {gap:10px}
+  #rail button.soon {color:transparent}
+  #creator h2 {font-size:36px}
+  #motion {font-size:11px}
+}
+@media(max-width:390px) {
+  .port-choices {grid-template-columns:1fr}
+  .port-choices .pill {height:42px}
+}
+@media(max-height:500px) and (min-width:551px) {
+  #rail .caption small {font-size:10px}
+  #rail button.soon {font-size:12px}
+  #fullscreen span {display:none}
 }

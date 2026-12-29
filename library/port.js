@@ -35,7 +35,7 @@ const markup = `
   </div>
   <div class="port-choices">
     <button type="button" class="pill glass" data-act="agent">Use an AI agent</button>
-    <button type="button" class="pill glass" data-act="samples">Try an example</button>
+    <a class="pill glass" data-hosted href="#creator">Creator dashboard</a>
   </div>
   <details class="port-more">
     <summary>What can I import?</summary>
@@ -69,15 +69,8 @@ const markup = `
       <button type="button" class="pill glass" data-act="mcp" aria-label="Copy MCP server address">Copy</button></div>
   </details>
   <div class="port-links">
-    <a class="download" href="/starter/"><svg aria-hidden="true"><use href="#triangle"/></svg>Play starter</a>
-    <a class="download" href="/openvr-starter.html" download><svg aria-hidden="true"><use href="#download"/></svg>Download starter game</a>
+    <a class="download" href="/openvr-starter.html" download><svg aria-hidden="true"><use href="#download"/></svg>Download starter template</a>
   </div>
-</section>
-<section data-view="samples" hidden>
-  <p>Choose Convert to try the original ZIP or Play in VR to jump in. On Quest, select Enter VR and press <strong>A</strong> to start. <strong>Y</strong> opens the controls.</p>
-  <ul class="port-list" id="port-samples"></ul>
-  <p class="port-hint" id="port-samples-status" role="status"></p>
-  <button type="button" class="pill glass" data-act="samples" id="port-samples-retry" hidden>Try again</button>
 </section>
 <section data-view="ready" hidden>
   <form id="port-setup">
@@ -141,6 +134,7 @@ const markup = `
   <p class="port-hint" id="port-cap" hidden></p>
   <p class="port-error" id="port-publish-error" role="alert"></p>
   <button type="button" class="pill solid wide" data-hosted data-act="releases" id="port-view" hidden>View published link</button>
+  <button data-hosted type="button" class="pill glass wide" data-act="project">Add to a project</button>
   <button type="button" class="pill ${localMode ? 'solid' : 'glass'} wide" data-act="download"><svg aria-hidden="true"><use href="#download"/></svg>Download ZIP</button>
   <div class="port-links"><button type="button" data-act="settings">Change settings</button>
     <button type="button" data-act="reset">Port another game</button></div>
@@ -153,7 +147,7 @@ const markup = `
 </section>`
 
 const titles = {
-  start: 'Port a game', agent: 'Use an AI agent', samples: 'Try an example', ready: 'Set up VR', working: 'Converting',
+  start: 'Port a game', agent: 'Use an AI agent', ready: 'Set up VR', working: 'Converting',
   failed: 'Couldn’t convert it', done: 'Ready for VR', releases: 'Your published games',
 }
 const modeHints = {
@@ -190,7 +184,7 @@ async function copyText(button, text, status, message, fallback) {
 }
 
 /** root is an empty element in a dialog. find(url) looks up a library game. computer(url) opens pairing. */
-export function createPorter(root, { find, computer }) {
+export function createPorter(root, { find, computer, dashboard }) {
   root.innerHTML = markup
   if (localMode) for (const control of root.querySelectorAll('[data-hosted]')) control.remove()
   const $ = selector => root.querySelector(selector)
@@ -317,8 +311,7 @@ export function createPorter(root, { find, computer }) {
     } catch (failure) {
       if (signal.aborted) return
       show(returnTo)
-      const target = returnTo === 'start' ? error : $('#port-samples-status')
-      target.textContent = failure.message
+      error.textContent = failure.message
     }
   }
 
@@ -340,54 +333,18 @@ export function createPorter(root, { find, computer }) {
       return
     }
     const known = find(url)
-    if (known && !known.port) return explain(known.title + ' already works in VR', 'Open it in Quest Browser to play.', known.url)
-    if (url.hostname.endsWith('.' + playHost) || (url.origin === location.origin && /^\/ports\/[\w-]+\/$/.test(url.pathname))) {
+    if (known) return explain(known.title + ' already works in VR', 'Open it in Quest Browser to play.', known.url)
+    if (url.hostname.endsWith('.' + playHost)) {
       return explain('This game is already ported', 'Open it in Quest Browser to play.', url.href)
     }
     if (!isArchive(url)) {
-      return explain((known ? known.title : 'This link') + ' is a web page, not a game file',
+      return explain('This link is a web page, not a game file',
         'A play page can’t be converted from its link. If you made the game or have permission, export its web build as a ZIP and choose it above.' +
         (localMode ? '' : ' You can also try the original page through a computer.'), '', true)
     }
     let name = url.pathname.split('/').pop()
     try { name = decodeURIComponent(name) } catch { /* Keep the encoded name. */ }
     if (await fetchGame(url.href, name, 'start')) show('ready')
-  }
-
-  async function openSamples() {
-    const list = $('#port-samples'), status = $('#port-samples-status'), retry = $('#port-samples-retry')
-    show('samples')
-    status.textContent = ''
-    retry.hidden = true
-    if (list.children.length) return
-    status.textContent = 'Loading examples…'
-    let games
-    try {
-      const response = await fetch('/ports/catalog.json')
-      if (!response.ok) throw Error()
-      games = (await response.json()).filter(game => /^[\w-]+$/.test(game.id) && modeHints[game.mode] && typeof game.title === 'string')
-      if (!games.length) throw Error()
-    } catch {
-      status.textContent = 'Could not load the examples. Check your connection and try again.'
-      retry.hidden = false
-      return
-    }
-    status.textContent = ''
-    list.replaceChildren(...games.map(game => {
-      const convert = make('button', { type: 'button', className: 'pill solid', textContent: 'Convert' })
-      convert.setAttribute('aria-label', 'Convert ' + game.title)
-      convert.onclick = async () => {
-        if (!await fetchGame('/ports/' + game.id + '.zip', game.title, 'samples')) return
-        setMode(game.mode)
-        void convertSource()
-      }
-      const play = make('a', { className: 'pill glass', href: '/ports/' + game.id + '/', textContent: 'Play in VR' })
-      play.setAttribute('aria-label', 'Play ' + game.title + ' in VR')
-      return make('li', {}, make('strong', { textContent: game.title }),
-        make('p', { textContent: game.description || '' }),
-        make('small', { textContent: game.controls ? 'Original controls: ' + game.controls : '' }),
-        make('div', { className: 'row' }, convert, play))
-    }))
   }
 
   async function convertSource(useAI = false) {
@@ -569,7 +526,7 @@ export function createPorter(root, { find, computer }) {
     again: () => again?.(),
     resume: () => show(result ? 'done' : 'ready'),
     choose: () => $('#port-file').click(),
-    reset, cancel, download: save, samples: openSamples,
+    reset, cancel, download: save,
     settings: () => show('ready'),
     retry: () => convertSource(),
     back() {
@@ -584,6 +541,7 @@ export function createPorter(root, { find, computer }) {
       const address = $('#port-mcp')
       void copyText($('[data-act=mcp]'), address.value, $('#port-agent-status'), 'Address copied.', () => { address.focus(); address.select() })
     }
+    actions.project = () => dashboard(new File([result.bytes], gameTitle() + '.zip', { type: 'application/zip' }))
     actions.releases = () => { published = false; openReleases() }
     actions.ai = () => convertSource(true)
     actions.computer = () => computer()

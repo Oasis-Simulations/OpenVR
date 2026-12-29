@@ -39,10 +39,10 @@ try {
   await address.filter({ hasText: 'Copied' }).waitFor()
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), site + '/mcp')
   const [download] = await Promise.all([
-    page.waitForEvent('download'), page.getByRole('link', { name: 'Download starter game' }).click(),
+    page.waitForEvent('download'), page.getByRole('link', { name: 'Download starter template' }).click(),
   ])
   const html = await readFile(await download.path(), 'utf8')
-  assert(html.includes('<title>Lantern Keeper</title>') && guide.content.some(block => block.text.includes(html)))
+  assert(html.includes('<title>OpenVR Starter</title>') && guide.content.some(block => block.text.includes(html)))
   console.log('✓ Official MCP client, prompt clipboard, server address and starter download agree.')
 
   const prepared = await client.callTool({ name: 'openvr_prepare_game', arguments: { html, mode: 'first-person', unitsPerMeter: 1 } })
@@ -65,7 +65,7 @@ try {
     page.waitForEvent('download'), page.getByRole('button', { name: 'Download ZIP' }).click(),
   ])
   const files = unzipSync(await readFile(await port.path()))
-  assert.match(strFromU8(files['index.html']), /Lantern Keeper/)
+  assert.match(strFromU8(files['index.html']), /OpenVR Starter/)
   assert(files['openvr-adapter.js'] && files['vendor/three.module.min.js'])
   assert(!await page.locator('#port-rights').isChecked())
   assert.deepEqual(writes, ['/api/draft'])

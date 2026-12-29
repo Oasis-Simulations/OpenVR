@@ -112,12 +112,10 @@ export function packFiles(files) {
   return { entries, size, pack: Buffer.concat(parts, size) }
 }
 
-export async function publish(store, files) {
+async function savePack(store, files, authority) {
   const { entries, size, pack } = packFiles(files)
   const id = newId()
-  const deleteToken = randomBytes(32).toString('base64url')
-  // Store nothing about the publisher, and only a hash of the deletion token.
-  const manifest = { version: 1, size, files: entries, deleteHash: digest(deleteToken).toString('hex') }
+  const manifest = { ...authority, size, files: entries }
   try {
     await store.put(packPath(id), pack, 'application/octet-stream')
     await store.put(manifestPath(id), Buffer.from(JSON.stringify(manifest)), 'application/json')
@@ -127,34 +125,79 @@ export async function publish(store, files) {
     await store.remove(packPath(id)).catch(() => {})
     throw error
   }
+  return { id, size }
+}
+
+export async function publish(store, files) {
+  const deleteToken = randomBytes(32).toString('base64url')
+  // Store nothing about the publisher, and only a hash of the deletion token.
+  const { id } = await savePack(store, files, { version: 1, deleteHash: digest(deleteToken).toString('hex') })
   return { id, deleteToken, url: `https://${id}.${playHost}/` }
+}
+
+// A managed build has no anonymous deletion token. Even when just uploaded,
+// it can only be served after checking the current project's membership.
+export function saveBuild(store, files, project) {
+  return savePack(store, files, { version: 2, project })
+}
+
+export async function removeBuild(store, id) {
+  await store.remove(packPath(id))
+  await store.remove(manifestPath(id))
 }
 
 export async function readManifest(store, id) {
   const data = await store.read(manifestPath(id))
   if (!data) return null
   const manifest = JSON.parse(Buffer.from(data).toString('utf8'))
-  if (manifest.version !== 1) throw new Error('Unknown manifest version')
-  return { size: manifest.size, deleteHash: manifest.deleteHash, files: new Map(manifest.files.map(([name, start, length]) => [name, { start, length }])) }
+  const files = new Map(manifest.files.map(([name, start, length]) => [name, { start, length }]))
+  if (manifest.version === 1) return { size: manifest.size, deleteHash: manifest.deleteHash, files }
+  if (manifest.version === 2 && validId(manifest.project)) return { size: manifest.size, project: manifest.project, files }
+  throw new Error('Unknown manifest version')
 }
 
 export const openRange = (store, id, manifest, start, length) => store.range(packPath(id), start, length, manifest.size)
 
 export async function unpublish(store, id, token) {
   const manifest = await readManifest(store, id)
-  if (!manifest || !timingSafeEqual(digest(token), Buffer.from(manifest.deleteHash, 'hex'))) return false
+  if (!manifest?.deleteHash || !timingSafeEqual(digest(token), Buffer.from(manifest.deleteHash, 'hex'))) return false
   // Remove the content first. If the second call fails, the manifest still
   // holds the hash and the publisher can retry with the same token.
-  await store.remove(packPath(id))
-  await store.remove(manifestPath(id))
+  await removeBuild(store, id)
   return true
 }
 
 // Adapter for a private Vercel Blob store. Pass the token explicitly because
 // the SDK would otherwise prefer ambient OIDC credentials for another store.
-export function blobStore({ put, get, del }, token) {
+export function blobStore({ put, get, del, list, BlobPreconditionFailedError }, token) {
   const options = () => ({ token, abortSignal: AbortSignal.timeout(45_000) })
   return {
+    async record(path) {
+      const result = await get(path, { ...options(), access: 'private', useCache: false })
+      if (!result) return null
+      if (!result.blob.etag) throw new Error('Missing revision')
+      return { data: await new Response(result.stream).json(), etag: result.blob.etag }
+    },
+    async save(path, data, etag) {
+      try {
+        await put(path, JSON.stringify(data), {
+          ...options(), access: 'private', addRandomSuffix: false, contentType: 'application/json',
+          ...(etag ? { ifMatch: etag } : { allowOverwrite: false }),
+        })
+        return true
+      } catch (error) {
+        if (BlobPreconditionFailedError && error instanceof BlobPreconditionFailedError) return false
+        throw error
+      }
+    },
+    // Index entries are hints only. They hold no titles, links or permissions.
+    async point(path) {
+      await put(path, '1', { ...options(), access: 'private', addRandomSuffix: false, allowOverwrite: true })
+    },
+    async scan(prefix, cursor) {
+      const page = await list({ ...options(), prefix, cursor, limit: 50 })
+      return { keys: page.blobs.filter(blob => blob.pathname.startsWith(prefix)).map(blob => blob.pathname.slice(prefix.length)), cursor: page.cursor }
+    },
     async put(path, bytes, type) {
       await put(path, bytes, { ...options(), access: 'private', contentType: type, addRandomSuffix: false, allowOverwrite: false })
     },
