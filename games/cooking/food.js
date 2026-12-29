@@ -398,12 +398,14 @@ export function diced(p, id, n, x, z, r, y, seed = 42) {
     }
   }
 }
-function steak(p, stage) {
+function steak(p, stage, faces) {
   // Independent upper and lower surfaces let one side brown while the
   // other stays raw. The perimeter tapers toward the lean end of the strip.
   const fold = (n, e) => (Math.abs(n) < 1e-6 ? 0 : Math.sign(n) * Math.abs(n) ** e)
   for (const upper of [true, false]) {
-    const browned = stage > 1 || (stage === 1 && !upper)
+    const side = upper ? 1 : 0,
+      done = faces?.[side]
+    const browned = faces ? done >= 1 : stage > 1 || (stage === 1 && !upper)
     const g = new T.SphereGeometry(1, 76, 20, 0, TAU, upper ? 0 : half, half)
     const map = g.attributes.uv
     sculpt(g, (x, y, z, i) => {
@@ -419,6 +421,10 @@ function steak(p, stage) {
       const top = 0.0173 + 0.00168 * Math.cos(3 * a + b * 4) + grain * 0.76
       const tint = color(browned ? (stage > 2 ? 0x966745 : 0xf4c8a0) : 0xffe6dc)
       tint.multiplyScalar(0.59 + 0.42 * Math.abs(c) + grain * 44)
+      if (done > 1) {
+        const fleck = 0.48 + 0.25 * Math.sin(12 * a + 3 * b) + 0.23 * Math.cos(24 * b - 23 * a)
+        tint.multiplyScalar(Math.max(0.019, 1 - (done - 1) * (0.29 + 0.17 * fleck)))
+      }
       map.setXY(i, 0.49 + dx * 3.68, 0.5 + dz * 5.82 + y * 0.043)
       return [dx, 0.019 + c * top, dz, tint]
     })
@@ -468,7 +474,7 @@ function salmon(p, stage) {
     const top = 0.033 + 0.011 * (1 - z * z) - 0.004 * (x + 0.22) + 0.0013 * Math.sin(x * 31 - z * z * 6.45)
     const round = 0.0058 * (z ** 8 + x ** 12)
     const t = (y + 1) * 0.5
-    const tint = color(stage ? 0xffe9ce : 0xffe8de).multiplyScalar(0.68 + t * 0.48)
+    const tint = color(stage === 1 ? 0xf9bea2 : stage ? 0xffe9ce : 0xffe8de).multiplyScalar(0.68 + t * 0.48)
     // The texture runs around the flanks of the fillet, following its taper.
     uvs.setXY(i, 0.5 + z * (0.36 + 0.116 * (1 - t)), 0.5 + x * (0.436 + 0.055 * (1 - t)))
     return [dx * (1 - 0.029 * y * y), 0.004 + t * (top - round), dz * (1 - 0.064 * y * y), tint]
@@ -531,7 +537,7 @@ export function curds(p, amount = 1, r = 0.09, seed = 37) {
 }
 export function food(id, options = {}) {
   const { cuts = 0, total = 4, variant = 0, n = 1, stage = 0 } = options
-  const key = [id, cuts, total, variant, n, stage].join('/')
+  const key = [id, cuts, total, variant, n, stage, options.faces].join('/')
   if (foods.has(key)) return foods.get(key).clone()
   const p = group()
   if (cuts) cutFood(p, id, cuts, total)
@@ -566,7 +572,7 @@ export function food(id, options = {}) {
         box(p, 0xffdc69, 0, 0.013, 0, 0.061, 0.026, 0.038, 0.003)
         break
       case 'steak':
-        steak(p, stage)
+        steak(p, stage, options.faces)
         break
       case 'salmon':
         salmon(p, stage)

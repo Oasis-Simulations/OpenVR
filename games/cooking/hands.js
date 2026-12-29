@@ -1,13 +1,17 @@
 import { Quaternion, Vector3 } from 'three'
-import { BOARD, COUNTER, seasonings, movable, wells, fridgeItems } from './layout.js'
+import { COUNTER, seasonings, movable, wells, fridgeItems } from './layout.js'
 import { produce } from './recipes.js'
-import { Blade, Sweep, Tilt } from './motion.js'
-import { cutPoint, surfacePoint } from './targets.js'
+import { Blade, Sweep, Tilt, turnDelta, turnable, localPoint } from './motion.js'
+import { knifeContacts } from './blade.js'
+import { SET, canLiftSteak, brothSurface } from './cooking.js'
+import { surfacePoint, flatSize } from './worktop.js'
 
 const half = Math.PI / 2
 const v = (...args) => new Vector3(...args)
+const upAxis = v(0, 1, 0),
+  yawOffset = new Quaternion()
 const rotation = new Quaternion().setFromAxisAngle(v(1, 0, 0), -half)
-const toolTip = {
+export const toolTip = {
   knife: [0, -0.022, -0.094],
   spoon: [0, 0.153, 0],
   whisk: [0, 0.166, 0],
@@ -18,7 +22,7 @@ const toolTip = {
   towel: [0, 0.03, 0],
 }
 const anIngredient = (id) => wells.includes(id) || fridgeItems.includes(id)
-const height = {
+export const spoutHeight = {
   stock: 0.212,
   pepper: 0.234,
   oil: 0.279,
@@ -44,7 +48,7 @@ export function vibrate(pad, amount = 0.18, ms = 24) {
   } catch {}
 }
 
-export function poseGrip(pose, id, position, orientation, index) {
+export function poseGrip(pose, id, position, orientation, index, item) {
   const p = pose.position.copy(position),
     q = pose.orientation.copy(orientation)
   let y = 0,
@@ -62,7 +66,7 @@ export function poseGrip(pose, id, position, orientation, index) {
   else if (toolTip[id] || id === 'mitt') {
     q.multiply(rotation)
     y = id === 'probe' ? 0.034 : id === 'mitt' ? 0.044 : 0.071
-  } else if (height[id]) y = -height[id] * 0.45
+  } else if (spoutHeight[id]) y = -spoutHeight[id] * 0.45
   else if (id === 'plate' || id === 'mix' || id === 'sheet') {
     // Grip a rim without putting the hand through the food.
     x = (index === 0 ? -1 : 1) * (id === 'sheet' ? 0.195 : id === 'mix' ? 0.085 : 0.113)
@@ -72,34 +76,51 @@ export function poseGrip(pose, id, position, orientation, index) {
     y = -0.01
   }
   p.add(vec.set(x, y, z).applyQuaternion(q))
-  const [tx, ty, tz] = toolTip[id] || [0, height[id] ?? 0, 0]
+  if (item && turnable(id)) {
+    const dir = vec.set(0, 0, 1).applyQuaternion(q)
+    // Poses and worktops are in world coordinates. Keep the offset of
+    // the actual grasp so picking up a dish from the side never snaps it.
+    const wrist = Math.atan2(dir.x, dir.z)
+    if (pose.item !== item) pose.offset = turnDelta(wrist, item.yaw)
+    q.multiply(yawOffset.setFromAxisAngle(upAxis, pose.offset))
+    if (Math.abs(dir.y) < 0.93) item.yaw = turnDelta(0, wrist + pose.offset)
+  }
+  pose.item = item
+  const [tx, ty, tz] = toolTip[id] || [0, spoutHeight[id] ?? 0, 0]
   pose.tip.set(tx, ty, tz).applyQuaternion(q).add(p)
   pose.up.set(0, 1, 0).applyQuaternion(q)
 }
 export function heldPose() {
-  return { position: v(), orientation: new Quaternion(), tip: v(), up: v() }
+  return { position: v(), orientation: new Quaternion(), tip: v(), up: v(), outlet: v(), flow: 0 }
+}
+// XR squeeze/select events and gamepad readings can arrive on different
+// frames. Use the latest transition, so a stale held bit can't trap a tool.
+export function buttonState(button, signal, previous) {
+  const pad = !!button
+  const eventChanged = signal !== undefined && signal !== previous?.signal
+  const down = eventChanged ? signal : pad !== previous?.pad ? pad : previous.down
+  return { pad, signal, down }
+}
+function covers(o, p, side) {
+  const { x, z } = localPoint({ x: p.x - o.x, z: p.z - o.z }, o.turn?.yaw)
+  return Math.abs(x) <= o.w / 2 + side && Math.abs(z) <= o.d / 2 + side
 }
 function over(o, p, side = 0.027, vertical = 0.13) {
-  return (
-    o &&
-    Math.abs(o.x - p.x) <= o.w / 2 + side &&
-    Math.abs(o.z - p.z) <= o.d / 2 + side &&
-    p.y >= o.y - o.h * 0.5 - 0.057 &&
-    p.y <= o.y + o.h * 0.5 + vertical
-  )
+  return o && covers(o, p, side) && p.y >= o.y - o.h * 0.5 - 0.057 && p.y <= o.y + o.h * 0.5 + vertical
 }
 function onSurface(volumes, p) {
   if (p.y > COUNTER + 0.265 || p.y < COUNTER - 0.072) return
   const point = surfacePoint(p)
   if (!point) return
   for (const o of volumes.all()) {
-    if (Math.abs(p.x - o.x) < o.w * 0.5 + 0.025 && Math.abs(p.z - o.z) < o.d * 0.5 + 0.025) return
+    if (o.y - o.h * 0.5 > COUNTER + 0.09) continue
+    if (covers(o, p, 0.025)) return
   }
   return point
 }
 function dialAngle(q1, q2) {
-  const delta = one.copy(q1).invert().premultiply(q2)
-  return 2 * Math.atan2(delta.z, delta.w)
+  const delta = one.copy(q1).invert().multiply(q2)
+  return turnDelta(0, 2 * Math.atan2(delta.z, delta.w))
 }
 const contacts = [
   'mix',
@@ -124,9 +145,14 @@ export function handActions(index, app, g, volumes, poses) {
     other = 1 - h
   const sweep = new Sweep(),
     tilt = new Tilt(),
-    blade = new Blade()
+    blade = new Blade(),
+    knife = knifeContacts(g, volumes, pose),
+    local = v(),
+    inverse = new Quaternion()
   let held,
+    spillStart = null,
     change,
+    spoonFilled = false,
     touch = '',
     lastUse = -10,
     gripControl,
@@ -136,21 +162,26 @@ export function handActions(index, app, g, volumes, poses) {
     door
   const touchPoint = v(),
     aim = v()
-  const trigger = (id, opts) => app.use(id, h, opts)
+  const trigger = (id, opts) => app.use(id, h, { physical: true, ...opts })
   function reset(keepGrip = false) {
     held = null
+    pose.stir = null
+    pose.flow = 0
     gripControl = roll = null
     began = !!keepGrip && began
     flipped = false
     blade.reset()
+    knife.reset()
+    spillStart = null
+    spoonFilled = false
     sweep.reset()
     tilt.reset()
     touch = ''
   }
   function gripStart(position, q, hit) {
-    if (g.paused) return
+    if (g.paused || g.hands[h]) return
+    reset()
     began = true
-    if (g.hands[h]) return
     const volume = volumes.near(position, 0.126) || hit
     if (!volume || volume.distance > 1.5) return
     const id = volume.id
@@ -163,8 +194,8 @@ export function handActions(index, app, g, volumes, poses) {
     } else if (id === 'potHandle' || id === 'panHandle') {
       trigger(id)
     } else {
-      trigger(id)
-      began = false
+      if (id !== 'board') trigger(id)
+      began = !!g.hands[h]
     }
   }
   function dragControl(position, q) {
@@ -172,26 +203,45 @@ export function handActions(index, app, g, volumes, poses) {
     if (change && ['left', 'right', 'dial'].includes(gripControl)) {
       const angle = dialAngle(change, q)
       if (Math.abs(angle) > 0.39) {
-        trigger(gripControl, { reverse: angle > 0 })
+        trigger(gripControl, { reverse: angle > 0, tuning: true })
         change.copy(q)
       }
     } else if (door) {
-      const delta = position.z - door.z
+      const z = position.z - door.z,
+        side = door.x - position.x,
+        lift = door.y - position.y
+      const along = gripControl === 'fridge' ? side : gripControl === 'oven' ? lift : 0
+      const delta = Math.abs(along) > Math.abs(z) ? along : z
       if ((!g.open[gripControl] && delta > 0.08) || (g.open[gripControl] && delta < -0.08)) {
         trigger(gripControl)
         door = null
       }
     }
   }
+  // Work in vessel space. A mixing bowl or plate in the second hand
+  // moves and tilts independently of the world and of the active tool.
+  function relative(id, pos, out) {
+    if (g.hands[other] === id) {
+      const heldPose = poses[other]
+      if (heldPose.tracked === false || vec.set(0, 1, 0).applyQuaternion(heldPose.orientation).y < 0.48)
+        return false
+      out.subVectors(pos, heldPose.position).applyQuaternion(inverse.copy(heldPose.orientation).invert())
+      return true
+    }
+    const o = volumes.get(id)
+    if (!o) return false
+    out.set(pos.x - o.x, pos.y - (o.y - o.h * 0.48), pos.z - o.z)
+    if (g.items[id]?.yaw) out.applyAxisAngle(upAxis, -g.items[id].yaw)
+    return true
+  }
   function heldTarget(pos) {
     const id = g.hands[other]
-    if (!id || !['plate', 'mix', 'sheet'].includes(id)) return
-    const center = poses[other].position
+    if (!turnable(id) || !relative(id, pos, local)) return
+    if (local.y < -0.03 || local.y > 0.286) return
     if (
-      Math.abs(pos.x - center.x) < (id === 'sheet' ? 0.28 : 0.174) &&
-      Math.abs(pos.z - center.z) < 0.192 &&
-      pos.y - center.y > -0.065 &&
-      pos.y - center.y < 0.276
+      id === 'sheet'
+        ? Math.abs(local.x) < 0.269 && Math.abs(local.z) < 0.192
+        : Math.hypot(local.x, local.z) < (id === 'mix' ? 0.126 : 0.162)
     )
       return id
   }
@@ -199,9 +249,10 @@ export function handActions(index, app, g, volumes, poses) {
     const moving = heldTarget(pos)
     if (moving) return moving
     if (handId === 'sheet' && g.open.oven && volumes.ovenMouth.distanceToPoint(pos) < 0.244) return 'oven'
-    const guide = g.guide()
-    const wanted = volumes.get(guide.target)
-    if (guide.with === handId && over(wanted, pos, 0.039, 0.17)) return guide.target
+    const guide = g.guide(),
+      wanted = volumes.get(guide.target)
+    if (contacts.includes(guide.target) && guide.with === handId && over(wanted, pos, 0.028, 0.169))
+      return guide.target
     let best = null,
       d = Infinity
     for (const id of contacts) {
@@ -215,181 +266,289 @@ export function handActions(index, app, g, volumes, poses) {
     }
     return best
   }
-  function release() {
+  function release(lost = false) {
     gripControl = null
     if (!began) return
     began = false
     const id = g.hands[h]
-    if (!id || g.paused) return
+    if (!id) return
     const point = toolTip[id] ? pose.tip : pose.position
-    const spot = destination(point, id)
-    if (
-      spot &&
-      (anIngredient(id) ||
-        id === 'sheet' ||
-        id === 'plate' ||
-        (id === 'mix' && g.loc('eggs') === 'mix') ||
-        id === 'pan' ||
-        id === 'pot' ||
-        g.load[id] ||
-        (id === 'mitt' && touch !== spot) ||
-        id === 'towel')
-    ) {
-      const relative =
-        spot === g.hands[other]
-          ? touchPoint.subVectors(point, poses[other].position).clone()
-          : volumes.relative(spot, point)
-      trigger(spot, { point: relative, dropping: true })
+    const spot = lost || g.paused ? null : destination(point, id)
+    // Letting go sets down a vessel or a solid. It never simulates
+    // cracking an egg, tipping a ladle, or pressing a control.
+    const transfer =
+      (anIngredient(id) && id !== 'eggs') ||
+      id === 'sheet' ||
+      id === 'plate' ||
+      id === 'pan' ||
+      id === 'pot' ||
+      (g.load[id] && id !== 'ladle') ||
+      id === 'towel'
+    if (spot && transfer) {
+      const inHand = spot === g.hands[other]
+      if (inHand) relative(spot, point, touchPoint)
+      trigger(spot, {
+        point: inHand ? touchPoint : volumes.relative(spot, point),
+        local: inHand,
+        dropping: true,
+      })
     }
     if (g.hands[h] === id) {
-      const p = !spot && onSurface(volumes, pose.position)
-      if (!p || !g.placeLoose(h, p)) g.putBack(h)
+      const p = !lost && !g.paused && (!spot || toolTip[id]) && onSurface(volumes, pose.position)
+      let heading
+      if (p && flatSize[id]) {
+        const shaft =
+          id === 'knife' ? vec.set(0, 0, 1).applyQuaternion(pose.orientation) : vec.copy(pose.up).negate()
+        if (Math.hypot(shaft.x, shaft.z) > 0.2) heading = Math.atan2(shaft.x, shaft.z)
+      }
+      if (!p || !g.placeLoose(h, p, heading)) g.putBack(h)
       volumes.refresh()
     }
     reset()
   }
   function sample(t) {
     const id = g.hands[h]
+    pose.stir = null
+    pose.flow = 0
+    // A held dial or handle is a grip with no inventory item. Sampling
+    // the empty hand must not cancel it between movement frames.
+    if (!id && gripControl) return
     if (held !== id) {
+      reset(true)
       held = id
-      blade.reset()
-      tilt.reset()
-      sweep.reset()
-      roll = null
-      touch = ''
     }
-    if (!id || g.paused || (id !== 'knife' && id !== 'eggs' && t - lastUse < 0.095)) return
-    const guide = g.guide()
-    const p = pose.tip
-    const act = (key, options) => {
-      lastUse = t
-      return trigger(key, options)
-    }
-    if (id === 'knife') {
-      let food,
-        d = 0.137
-      for (const o of volumes.all()) {
-        if (g.loc(o.id) !== 'board' || g.chopped(o.id)) continue
-        const dx = Math.hypot(o.x - p.x, o.z - p.z)
-        if (dx < d) {
-          d = dx
-          food = o
-        }
-      }
-      if (!food || Math.abs(pose.up.y) < 0.42) {
-        blade.reset()
-        return
-      }
-      if (touch !== food.id) {
-        touch = food.id
-        blade.reset()
-      }
-      aim.set(food.x, BOARD, food.z)
-      const stroke = blade.sample(p, t, aim, cutPoint(g, food.id).x)
-      if (stroke) act(food.id, { accuracy: stroke.accuracy })
+    if (!id || g.paused || !Number.isFinite(pose.tip.x + pose.tip.y + pose.tip.z + t)) {
+      reset(true)
       return
     }
-    // Resolve contact from the utensil tip, including when a player works
-    // ahead of the current hint or holds a bowl in their other hand.
-    const at = (id) => over(volumes.get(id), p, 0.032, 0.1) || heldTarget(p) === id
+    const p = pose.tip
+    if (id === 'knife') {
+      const edge = knife.sample(t)
+      if (edge) trigger(edge.id, { accuracy: edge.accuracy })
+      return
+    }
+    const c = g.cook
+    if (id === 'plate' && c.plate.soup) {
+      // Yaw alone does not change up.y. Allow a brief wobble while
+      // lifting. A partly filled bowl can tip farther before losing soup.
+      if (pose.up.y < (c.plate.soup === 2 ? 0.88 : 0.74)) {
+        spillStart ??= t
+        if (t - spillStart > 0.32) {
+          const rim = vec.set(0, -1, 0).applyQuaternion(inverse.copy(pose.orientation).invert())
+          rim.y = 0
+          rim.normalize().multiplyScalar(0.143)
+          rim.y = 0.083
+          rim.applyQuaternion(pose.orientation).add(pose.position)
+          g.spill(h, false, rim)
+          spillStart = null
+        }
+      } else spillStart = null
+      return
+    }
     const rinse =
       (produce.includes(id) && !g.items[id].clean) ||
       (id === 'probe' && g.probeDirty) ||
       (id === 'tongs' && g.tongsDirty)
-    let target = guide.target,
-      gesture = guide.with === id ? guide.gesture : null
-    if (rinse && over(volumes.get('sink'), pose.position, 0.008, 0.161)) target = 'sink'
-    else if ((id === 'whisk' && g.cook.whisk < 5) || id === 'eggs') {
-      target = 'mix'
-      gesture = 'stir'
-    } else if (id === 'spoon' && (at('pot') || at('pan'))) {
-      target = at('pot') ? 'pot' : 'pan'
-      gesture = 'stir'
-    } else if (id === 'spatula' && at('pan') && g.loc('eggs') === 'pan' && g.cook.heat.left) {
-      target = 'pan'
-      gesture = 'stir'
-    } else if (id === 'tongs' && at('pan') && g.loc('steak') === 'pan' && g.cook.heat.left) {
-      target = 'pan'
-      gesture = 'flip'
-    } else if (
+    if (rinse && over(volumes.get('sink'), pose.position, 0.008, 0.161)) {
+      if (touch !== 'sink') {
+        touch = 'sink'
+        trigger('sink')
+      }
+      return
+    }
+    if (touch === 'sink') touch = ''
+    if (id === 'eggs' && g.id === 'eggs' && relative('mix', p, local)) {
+      const hit = blade.sample(local, t, aim.set(0, 0.124, 0), 0, 0.122, 0.12)
+      if (hit) trigger('mix')
+      return
+    }
+    const cupUp = id === 'ladle' ? vec.set(0, -0.342, 0.94).applyQuaternion(pose.orientation).y : pose.up.y
+    const pouring =
       seasonings.includes(id) ||
-      (id === 'mix' && g.cook.whisk >= 5 && g.loc('eggs') === 'mix') ||
+      (id === 'mix' && c.whisk >= 5 && g.loc('eggs') === 'mix') ||
       (id === 'ladle' && g.load.ladle)
-    ) {
-      const possible =
-        id === 'mix' ? ['pan'] : id === 'ladle' ? ['plate'] : ['plate', 'pot', 'pan', 'rest', 'sheet', 'mix']
-      target = possible.find((slot) => heldTarget(p) === slot || over(volumes.get(slot), p, 0.045, 0.356))
-      if (!target) {
-        tilt.reset()
+    if (pouring) {
+      // Use the mouth of the bottle, the dipping side of the bowl rim,
+      // or the ladle cup. Require uninterrupted contact above one target.
+      if (id === 'mix') {
+        const down = vec.set(0, -1, 0).applyQuaternion(inverse.copy(pose.orientation).invert())
+        down.y = 0
+        aim.copy(down.normalize().multiplyScalar(0.109))
+        aim.y = 0.121
+        aim.applyQuaternion(pose.orientation).add(pose.position)
+      } else aim.copy(p)
+      const target =
+        id === 'mix'
+          ? 'pan'
+          : id === 'ladle'
+            ? 'plate'
+            : {
+                caprese: 'plate',
+                eggs: 'mix',
+                soup: 'pot',
+                steak: id.toLowerCase().includes('oil') ? 'pan' : 'rest',
+                salmon: 'sheet',
+              }[g.id]
+      const wide = target === 'rest' || target === 'sheet'
+      const floor =
+        target === 'mix'
+          ? 0.074
+          : target === 'pot'
+            ? 0.119
+            : target === 'plate' && g.id === 'soup'
+              ? 0.055
+              : 0.018
+      const overTop =
+        relative(target, aim, local) &&
+        local.y >= floor &&
+        local.y <= floor + 0.355 &&
+        (wide
+          ? Math.abs(local.x) < 0.24 && Math.abs(local.z) < 0.175
+          : Math.hypot(local.x, local.z) < (target === 'mix' ? 0.134 : 0.168))
+      const amount = tilt.sample(cupUp, t, overTop, target)
+      if (amount > 0) {
+        pose.flow = amount
+        pose.flowTarget = target
+        pose.outlet.copy(aim)
+      }
+      if (amount === 1) {
+        if (!trigger(target, { explicitPour: true })) tilt.reset()
+        touch = ''
+        spillStart = null
+      } else if (id === 'ladle' && !overTop && cupUp < 0.35) {
+        spillStart ??= t
+        if (t - spillStart > 0.24) {
+          const overPot =
+            relative('pot', p, local) &&
+            Math.hypot(local.x, local.z) < 0.142 &&
+            local.y >= 0 &&
+            local.y < 0.48
+          g.spill(h, overPot, p)
+          touch = ''
+          tilt.reset()
+          spillStart = null
+        }
+      } else spillStart = null
+      return
+    }
+    const inside = (target, radius, top, bottom = -0.013) =>
+      relative(target, p, local) &&
+      Math.hypot(local.x, local.z) < radius &&
+      local.y >= bottom &&
+      local.y < top
+    if (id === 'spoon' && g.id === 'steak' && g.handsOn) {
+      if (!inside('pan', 0.164, 0.196)) {
+        spoonFilled = false
         return
       }
-      gesture = 'pour'
-    } else if (id === 'probe' && g.id === 'steak' && at('pan') && g.loc('steak') === 'pan') target = 'pan'
-    else if (id === 'probe' && g.id === 'salmon' && at('sheet') && g.loc('salmon') === 'sheet')
-      target = 'sheet'
-    else if (guide.with !== id) {
-      touch = ''
-      sweep.reset()
-      return
-    }
-    const vol = volumes.get(target)
-    const overTarget = over(vol, p, 0.032, 0.1) || heldTarget(p) === target
-    if (target === 'sink') {
-      const inside = over(vol, pose.position, 0.008, 0.161)
-      if (inside && touch !== 'sink') {
-        touch = 'sink'
-        act('sink')
+      const radius = Math.hypot(local.x, local.z)
+      if (local.y <= 0.054 && radius >= 0.081) spoonFilled = true
+      if (spoonFilled && local.y >= 0.067 && radius < 0.078) {
+        spoonFilled = false
+        trigger('pan')
       }
-      if (!inside) touch = ''
       return
     }
-    if (id === 'eggs' && target === 'mix') {
-      const center = vol?.center || poses[other].position
-      const stroke = blade.sample(p, t, aim.set(center.x, center.y + 0.061, center.z))
-      if (stroke) act('mix')
-      return
-    }
-    if (gesture === 'stir') {
-      const center = vol?.center || poses[other].position
-      const radius = target === 'pot' ? 0.133 : target === 'pan' ? 0.139 : 0.093
-      if (!overTarget || p.y > center.y + 0.073) {
+    const stir =
+      id === 'whisk' && c.whisk < 5
+        ? 'mix'
+        : id === 'spoon'
+          ? g.id === 'steak'
+            ? 'pan'
+            : 'pot'
+          : id === 'spatula' && g.loc('eggs') === 'pan' && !c.plate.main && !g.load.spatula && c.eggPeak < SET
+            ? 'pan'
+            : null
+    if (stir) {
+      const radius = stir === 'pot' ? 0.136 : stir === 'pan' ? 0.14 : 0.1
+      const top =
+        stir === 'mix'
+          ? 0.104
+          : stir === 'pot'
+            ? c.stock
+              ? brothSurface(c, c.plate.soup) + 0.035
+              : 0.099
+            : 0.078
+      if (!inside(stir, radius * 1.12, top)) {
         sweep.reset()
         return
       }
-      if (sweep.sample(p.x - center.x, p.z - center.z, t, radius)) act(target)
+      pose.stir = stir
+      pose.stirX = local.x / radius
+      pose.stirZ = local.z / radius
+      if (sweep.sample(local.x, local.z, t, radius)) trigger(stir)
       return
     }
-    if (gesture === 'pour') {
-      // Rotate a bottle about its measured spout. A ladle's cup faces
-      // local Z, so rolling the wrist spills the contents into the bowl.
-      const up = id === 'ladle' ? vec.set(0, 0, 1).applyQuaternion(pose.orientation).y : pose.up.y
-      const close = over(vol, p, 0.076, 0.356) || heldTarget(p) === target
-      if (tilt.sample(up, t, close) === 1) act(target, { explicitPour: true })
-      return
-    }
-    if (id === 'tongs' && gesture === 'flip') {
-      if (!overTarget) {
+    if (id === 'tongs' && g.loc('steak') === 'pan' && !c.plate.main && !g.load.tongs && !canLiftSteak(c)) {
+      if (!inside('pan', 0.138, roll === null || roll === undefined ? 0.086 : 0.222)) {
         roll = null
         flipped = false
         return
       }
-      if (!roll) roll = pose.orientation.clone()
-      if (!flipped && roll.angleTo(pose.orientation) > 1.05) {
+      // Compare the two sides of the tongs against gravity, not the
+      // headset yaw. This rejects looking around with the tool pitched.
+      const side = vec.set(1, 0, 0).applyQuaternion(pose.orientation).y
+      const normal = vec.set(0, 0, 1).applyQuaternion(pose.orientation).y
+      if (Math.hypot(side, normal) < 0.145) return
+      const bank = Math.atan2(side, normal)
+      roll ??= bank
+      const angle = Math.abs(turnDelta(roll, bank))
+      if (!flipped && angle > 1.05) {
         flipped = true
-        act(target)
+        trigger('pan')
       }
       return
     }
-    if (!overTarget) {
+    let target
+    if (id === 'ladle' && !g.load.ladle) {
+      tilt.reset()
+      if (cupUp > 0.61 && inside('pot', 0.123, brothSurface(c, c.plate.soup) + 0.012, 0.016)) target = 'pot'
+    } else if (id === 'probe' && !g.probeDirty) {
+      if (
+        g.id === 'steak' &&
+        g.loc('steak') === 'pan' &&
+        inside('pan', 0.102, 0.065, 0.015) &&
+        Math.abs(local.z) < 0.058
+      )
+        target = 'pan'
+      if (
+        g.id === 'salmon' &&
+        g.loc('sheet') !== 'oven' &&
+        g.loc('salmon') === 'sheet' &&
+        inside('sheet', 0.111, 0.076, 0.019) &&
+        Math.abs(local.x) < 0.082 &&
+        local.z <= 0.019
+      )
+        target = 'sheet'
+    } else if (id === 'tongs') {
+      if (g.load.tongs === 'raw' && inside('pan', 0.142, 0.087)) target = 'pan'
+      else if (!g.load.tongs && g.loc('steak') === 'rest' && inside('rest', 0.131, 0.076)) target = 'rest'
+      else if (!g.load.tongs && g.loc('steak') === 'pan' && inside('pan', 0.133, 0.074)) target = 'pan'
+    } else if (id === 'spatula' && !g.load.spatula && !c.plate.main) {
+      if (g.id === 'eggs' && g.loc('eggs') === 'pan' && inside('pan', 0.137, 0.067)) target = 'pan'
+      if (g.id === 'salmon' && c.roast && g.loc('sheet') !== 'oven' && inside('sheet', 0.156, 0.069))
+        target = 'sheet'
+    } else if (id === 'mitt') {
+      for (const key of ['potHandle', 'panHandle']) if (over(volumes.get(key), p, 0.018, 0.025)) target = key
+      if (
+        g.id === 'salmon' &&
+        g.open.oven &&
+        inside('sheet', 0.28, 0.123) &&
+        (g.loc('sheet') === 'oven' || g.guide().verb === 'Return tray')
+      )
+        target = 'sheet'
+    } else if (id === 'towel') {
+      const tray = g.id === 'salmon' ? 'sheet' : 'rest'
+      if (g.loc(g.id) === tray && inside(tray, 0.134, 0.085)) target = tray
+    }
+    if (!target) {
       touch = ''
       return
     }
-    // Dip below the rim before scooping. A new contact is required for
-    // every transfer. The trigger remains an alternative to each motion.
-    if (touch === target || (vol && p.y > vol.y + vol.h * 0.55 + 0.056)) return
-    if (['probe', 'tongs', 'ladle', 'spatula', 'towel', 'mitt'].includes(id)) {
+    if (touch !== target && t - lastUse > 0.095) {
       touch = target
-      act(target)
+      lastUse = t
+      trigger(target)
     }
   }
   return { reset, gripStart, release, dragControl, sample }

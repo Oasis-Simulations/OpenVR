@@ -1,10 +1,20 @@
 import { stations, clamp } from './layout.js'
 import { actionName, handTitle, stateText, targetTitle } from './controls.js'
 import { clockText } from './recipes.js'
+import { gestureFor } from './technique.js'
 import { icon as i } from './icons.js'
 import { menu, number, button, headShot, picture } from './menus.js'
 
-const gestures = { cut: 'Swipe down', stir: 'Stir in circles', pour: 'Hold to pour', flip: 'Swipe up' }
+const gestures = {
+  baste: 'Sweep to center',
+  probe: 'Insert tip',
+  cut: 'Swipe down',
+  stir: 'Stir in circles',
+  pour: 'Hold to pour',
+  flip: 'Swipe up',
+  crack: 'Tap down',
+  dip: 'Dip down',
+}
 export function hud(app, view, g) {
   const el = document.getElementById('hud')
   el.innerHTML = `<div id="blink"></div><div id="gameHud">
@@ -34,6 +44,7 @@ export function hud(app, view, g) {
     <div id="caption" hidden role="status">${headShot}<span><strong>Chef Lucia</strong><span></span></span></div>
     <div id="shortcut" hidden></div>
     <div id="hand" hidden></div>
+    <div id="support" hidden></div>
     <section id="nav">
       ${button('book', i('book', 20) + '<span>Recipe book</span><kbd>Tab</kbd>', 'Recipe book (Tab)', 'glass recipes')}
       ${button('stations', i('pin', 19) + '<span id="here">Prep</span>' + i('up', 14), 'Kitchen stations (G)', 'glass stations')}
@@ -81,7 +92,41 @@ export function hud(app, view, g) {
       if (!g.menu) view.renderer.domElement.focus({ preventScroll: true })
     } else if (e.target === ui.overlay) app.command('back')
   }
-  el.addEventListener('click', clicked)
+  // On touch screens a drag may suppress the next compatibility click.
+  // Handle taps on buttons at pointer-up, including after dragging to turn
+  // a dish in the review. A scroll cancels the pointer. Native clicks
+  // remain available for keyboard and switch access.
+  let touchPress, handled
+  el.addEventListener('pointerdown', (e) => {
+    const btn = e.target.closest('button[data-do]')
+    if (e.pointerType !== 'touch' || !btn || btn.disabled || touchPress) return
+    touchPress = { btn, id: e.pointerId, x: e.clientX, y: e.clientY, menu: g.menu }
+  })
+  el.addEventListener('pointercancel', (e) => {
+    if (touchPress?.id === e.pointerId) touchPress = null
+  })
+  el.addEventListener('pointerup', (e) => {
+    if (touchPress?.id !== e.pointerId) return
+    const { btn, x, y, menu } = touchPress
+    touchPress = null
+    if (g.menu !== menu || btn.disabled || !btn.isConnected || Math.hypot(x - e.clientX, y - e.clientY) > 15)
+      return
+    handled = { id: e.pointerId, t: e.timeStamp, x: e.clientX, y: e.clientY }
+    clicked({ target: btn })
+  })
+  el.addEventListener('click', (e) => {
+    if (
+      handled &&
+      e.pointerType === 'touch' &&
+      e.timeStamp - handled.t < 350 &&
+      e.detail > 0 &&
+      (e.pointerId === handled.id || Math.hypot(e.clientX - handled.x, e.clientY - handled.y) < 8)
+    ) {
+      handled = null
+      return
+    }
+    clicked(e)
+  })
   el.addEventListener('keydown', (e) => {
     if (!g.menu || e.key !== 'Tab') return
     const options = Array.from(ui.dialog.querySelectorAll('button,[tabindex="0"]'))
@@ -114,6 +159,8 @@ export function hud(app, view, g) {
       g.voice,
       g.motion,
       g.assist,
+      g.handsOn,
+      g.haptics,
       g.seated,
       !!document.fullscreenElement,
       !!app.photo,
@@ -126,8 +173,13 @@ export function hud(app, view, g) {
     ui.dialog.className = g.menu
     ui.dialog.innerHTML = menu(g, app)
     if (app.photo) {
+      const inspecting = g.menu === 'inspect'
       app.photo.setAttribute('role', 'img')
-      app.photo.setAttribute('aria-label', 'Your finished ' + g.recipe.title)
+      app.photo.tabIndex = inspecting ? 0 : -1
+      app.photo.setAttribute(
+        'aria-label',
+        'Your finished ' + g.recipe.title + (inspecting ? '. Drag or use arrow keys to turn the plate.' : ''),
+      )
       ui.dialog.querySelector('.platePhoto')?.appendChild(app.photo)
     }
     ui.dialog.setAttribute('aria-label', ui.dialog.querySelector('h2')?.textContent || 'Kitchen menu')
@@ -138,6 +190,7 @@ export function hud(app, view, g) {
       ui.dialog.querySelector('.primary') ||
       ui.dialog.querySelector('button')
     focus?.focus({ preventScroll: true })
+    if (!lastAction) ui.dialog.scrollTop = 0
     if (g.menu === 'book') {
       const selected = ui.dialog.querySelector('.recipeOption.chosen')
       selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -164,7 +217,7 @@ export function hud(app, view, g) {
     )
     write('step', 'Step ' + (guide.step + 1) + '/' + count)
     write('chapter', guide.title)
-    write('goal', g.assist ? guide.text : g.recipe.chapters[guide.step][1])
+    write('goal', g.assist || g.cook.danger === 3 ? guide.text : g.recipe.chapters[guide.step][1])
     hide('meter', !guide.meter || !g.assist)
     if (guide.meter) {
       const [n, total] = guide.meter
@@ -182,7 +235,8 @@ export function hud(app, view, g) {
     const focus = p.needsFocus(guide)
     const waiting = guide.wait
     const jump = g.assist && focus && !waiting
-    const gesture = guide.gesture && guide.with && g.hands[0] === guide.with && !focus
+    const gesture =
+      !focus && guide.with && g.hands[0] === guide.with && (gestureFor(g, guide.target) || guide.gesture)
     const held = g.hands[0]
     const label = jump
       ? 'Go to ' + stations[guide.station].name
@@ -191,7 +245,7 @@ export function hud(app, view, g) {
           ? 'Normal speed'
           : 'Speed up'
         : gesture
-          ? gestures[guide.gesture]
+          ? gestures[gesture]
           : ''
     const action = jump ? 'hint' : waiting ? 'hurry' : 'interact'
     if (label) {
@@ -221,12 +275,25 @@ export function hud(app, view, g) {
         ),
       )
     hide('hand', !held)
+    if (g.hands[1])
+      put(
+        'support',
+        button(
+          'return:1',
+          i('hand', 16) + '<span>' + handTitle(g, 1) + '</span>' + i('return', 15),
+          'Set down ' + handTitle(g, 1),
+          'glass',
+        ),
+      )
+    hide('support', !g.hands[1])
     const info = stateText(g)
     if (info) put('heat', i('heat', 16) + '<span>' + info + '</span>')
     hide('heat', !info)
+    if (ui.heat.dataset.danger !== String(g.cook.danger)) ui.heat.dataset.danger = g.cook.danger
+    set('heat', '--damage', Math.round(g.cook.burn) + '%')
     const aim = active && p.project(active)
     hide('cursor', !!active || g.assist)
-    if (!aim?.visible || active.id === 'surface' || (waiting && active.id === guide.target)) {
+    if (p.busy || !aim?.visible || active.id === 'surface' || (waiting && active.id === guide.target)) {
       hide('target', true)
       return
     }
@@ -234,12 +301,25 @@ export function hud(app, view, g) {
     const { id } = active
     if (id !== ui.tag.dataset.object) ui.tag.dataset.object = id
     const far = aim.distance > 2.17
-    const verb = far ? 'Go closer' : actionName(g, id)
-    const yOff = Math.min(114, Math.max(w <= 600 ? 42 : 53, aim.radius * 0.69 + 25))
+    const motion = g.handsOn && gestureFor(g, id)
+    set('target', '--radius', Math.round(aim.radius) + 'px')
+    if (ui.target.dataset.technique !== (motion || '')) ui.target.dataset.technique = motion || ''
+    const verb = far ? 'Go closer' : gestures[motion] || actionName(g, id)
+    const cutting = g.hands[0] === 'knife' && g.loc(id) === 'board'
+    const burner = id === 'left' || id === 'right'
+    const yOff = burner
+      ? Math.min(72, Math.max(33, aim.radius + 10))
+      : Math.min(127, Math.max(cutting ? 82 : w <= 600 ? 42 : 53, aim.radius * 0.69 + 25))
     put('tag', `<b>${targetTitle(g, id)}</b><span><kbd>E</kbd>${verb}</span>`)
     ui.target.classList.toggle('suggested', id === guide.target && g.assist)
     const wide = ui.tag.offsetWidth
-    const below = id === 'chef' || aim.y < yOff + 60 || (aim.y < yOff + 204 && aim.x < 346 && w >= 620)
+    // A tag above a burner knob can cover the food just as it begins
+    // browning. Place it on the oven front whenever there is room.
+    const below =
+      (burner && aim.y + yOff + 95 < innerHeight) ||
+      id === 'chef' ||
+      aim.y < yOff + 60 ||
+      (aim.y < yOff + 204 && aim.x < 346 && w >= 620)
     set('target', 'transform', 'translate(' + Math.round(aim.x) + 'px,' + Math.round(aim.y) + 'px)')
     set('target', '--line', Math.round(yOff) + 'px')
     set('target', '--tx', Math.round(clamp(aim.x - wide / 2, 8, w - wide - 8) - aim.x) + 'px')
@@ -262,7 +342,7 @@ export function hud(app, view, g) {
     }
     write('here', stations[app.currentStation()].name)
     clue(guide, active)
-    const show = g.noteTime > 0 && g.notice
+    const show = g.noteTime > 0 && g.notice && (!app.input.busy || g.noteKind === 'warn')
     hide('message', !show)
     if (show) {
       ui.message.className = g.noteKind

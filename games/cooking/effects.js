@@ -14,6 +14,7 @@ import {
   vec,
 } from './geometry.js'
 import { mounts, clamp } from './layout.js'
+import { brothSurface } from './cooking.js'
 import { cutPoint } from './targets.js'
 
 function crackedEgg(root) {
@@ -160,30 +161,32 @@ function steam(root, id) {
   bubbles.frustumCulled = false
   const dummy = new T.Object3D()
   root.add(bubbles)
-  return (power, t, liquid, burn = false, center = mounts[id]) => {
-    bubbles.visible = vapor.visible = power > 0.015
+  return (power, t, liquid, smoke = 0, center = mounts[id], bubblePower = power) => {
+    bubbles.visible = bubblePower > 0.015
+    vapor.visible = power > 0.015 || smoke > 0.015
     if (!vapor.visible) return
     vapor.position.copy(center)
     vapor.position.y += liquid
     puffs.forEach((puff, i) => {
       const progress = (t * (0.52 + 0.16 * Math.sin(i)) + i * 0.38) % 1
-      const scale = 0.059 + progress * 0.151
+      const scale = 0.059 + progress * (0.151 + 0.105 * smoke)
       puff.position.set(
         Math.sin(47 * i) * 0.091 + progress * 0.088 * Math.sin(t * 2 + i * 3),
-        progress * 0.37,
+        progress * (0.37 + 0.22 * smoke),
         Math.cos(2.718 * i) * 0.076,
       )
       puff.scale.set(scale, scale * 1.74, 1)
       puff.material.rotation = 0.59 * Math.sin(t * 0.714 + i)
-      puff.material.opacity = 0.204 * power * Math.sin(Math.PI * progress)
-      puff.material.color.set(burn ? 0x8e8070 : 0xfffdf7)
+      puff.material.opacity = (0.204 * power + 0.41 * smoke) * Math.sin(Math.PI * progress)
+      puff.material.color.set(0xfffdf7).multiplyScalar(1 - Math.min(1, smoke * 2) * 0.96)
     })
-    bubbles.count = Math.ceil(power * 60)
+    if (!bubbles.visible) return
+    bubbles.count = Math.ceil(bubblePower * 60)
     for (let i = 0; i < bubbles.count; i++) {
       const a = 2.4 * i,
         r = 0.027 + 0.087 * Math.abs(Math.sin(i * 5))
       dummy.position.set(center.x + Math.sin(a) * r, center.y + liquid, center.z + Math.cos(a) * r)
-      const s = power * (0.003 + 0.006 * Math.sin(t * 12 + i * 7) ** 2)
+      const s = bubblePower * (0.003 + 0.006 * Math.sin(t * 12 + i * 7) ** 2)
       dummy.scale.set(s, s * 0.85, s)
       dummy.updateMatrix()
       bubbles.setMatrixAt(i, dummy.matrix)
@@ -196,8 +199,10 @@ export function effects(root, g) {
   const left = burner(root, 'pan'),
     right = burner(root, 'pot')
   const steamPan = steam(root, 'pan'),
-    steamPot = steam(root, 'pot')
+    steamPot = steam(root, 'pot'),
+    steamOven = steam(root, 'sheet')
   const stream = cylinder(root, paint(0xe8a11b, 'liquid'), 0, 0, 0, 0.006, 0.1, 0.004, 10)
+  stream.material = stream.material.clone()
   const up = vec(0, 1, 0),
     spout = vec(),
     target = vec(),
@@ -231,27 +236,43 @@ export function effects(root, g) {
     const m = cylinder(dash, marker, 0, 0, k * 0.014, 0.0014, 0.008, 0.0014, 6, [half, 0, 0])
     m.renderOrder = 6
   }
-  function update(t, actions, volumes, items) {
+  function update(t, actions, volumes, items, gestures, grip) {
     const c = g.cook
     left(c.heat.left, t)
     right(c.heat.right, t)
-    const sizzling =
-      (g.id === 'steak' && g.loc('steak') === 'pan') || (g.id === 'eggs' && g.loc('butter') === 'pan')
-    const boiling = g.id === 'soup' && g.loc('onion') === 'pot'
-    const panPower = sizzling ? clamp((c.degrees.pan - 58) / 118, 0, 0.99) : 0
-    const potPower = boiling ? clamp((c.degrees.pot - 66) / 36, 0, c.stock ? 0.99 : 0.54) : 0
-    steamPan(panPower, t, g.loc('eggs') === 'pan' ? 0.036 : 0.026, c.burn > 32, items.pan.position)
+    const inPan =
+      !c.plate.main &&
+      ((g.id === 'steak' && g.loc('steak') === 'pan' && !g.load.tongs) ||
+        (g.id === 'eggs' && g.loc('butter') === 'pan' && !g.load.spatula))
+    const inPot = g.id === 'soup' && g.loc('onion') === 'pot' && c.plate.soup < 2
+    const panPower = inPan ? clamp((c.degrees.pan - 58) / 118, 0, 0.99) : 0
+    const simmer = c.stock && c.liquid > 0.06
+    const potPower = inPot
+      ? clamp((c.degrees.pot - (simmer ? 82 : 66)) / (simmer ? 20 : 98), 0, simmer ? 0.99 : 0.54)
+      : 0
+    const char = c.smoke
+    const frying = g.id === 'eggs' || g.id === 'steak'
+    steamPan(
+      panPower,
+      t,
+      g.loc('eggs') === 'pan' ? 0.036 : 0.026,
+      frying ? char : 0,
+      items.pan.position,
+      panPower * (1 - char * 0.89),
+    )
     steamPot(
       potPower,
       t,
       c.stock
-        ? 0.128 - 0.017 * (c.plate.soup + (g.load.ladle ? 1 : 0))
+        ? brothSurface(c, c.plate.soup + (g.load.ladle ? 1 : 0))
         : g.loc('tomato') === 'pot'
           ? 0.058
           : 0.037,
-      c.burn > 32,
+      g.id === 'soup' ? char : 0,
       items.pot.position,
+      simmer ? potPower * (c.degrees.pot < 99 ? 0.7 : 1) : 0,
     )
+    steamOven(0, t, 0.068, g.id === 'salmon' && g.loc('sheet') === 'oven' ? char : 0, items.sheet.position, 0)
     egg(
       actions.find((a) => a?.type === 'crack'),
       items.mix,
@@ -263,49 +284,63 @@ export function effects(root, g) {
     if (dash.visible) {
       const id = guide.target
       dash.position.copy(cutPoint(g, id))
+      dash.rotation.y = g.items[id].yaw
       dash.scale.z = id === 'garlic' || id === 'chives' ? 0.53 : 1
       marker.opacity = 0.63 + 0.35 * Math.sin(t * 5)
     }
     stream.visible = flakes.visible = false
-    for (const action of actions) {
-      if (!action || !['pour', 'baste'].includes(action.type) || !action.to) continue
-      const k = action.progress
+    for (let hand = 0; hand < 2; hand++) {
+      const action = actions[hand]
+      const held = grip[hand] || gestures[hand]
+      const live = held?.flow > 0 && held.flow < 1
+      const basting = action?.type === 'baste'
+      if (!live && (!action?.to || (!basting && (action.type !== 'pour' || action.physical)))) continue
+      const k = live ? 0.21 + 0.62 * held.flow : action.progress
       if (k < 0.21 || k > 0.83) continue
-      const vessel = items[action.target]
-      const v = target.copy(action.to)
+      const id = live ? g.hands[hand] : action.id
+      const dest = live ? held.flowTarget : action.target
+      const vessel = items[dest]
+      const v = target.copy(live ? volumes.get(dest)?.center || held.outlet : action.to)
       if (vessel) {
         v.copy(vessel.position)
         v.y +=
           {
             plate: g.id === 'soup' ? 0.052 : 0.038,
-            pot: 0.097,
+            pot: c.stock ? brothSurface(c, c.plate.soup) : 0.048,
             mix: 0.058,
-            pan: action.type === 'baste' ? 0.059 : 0.021,
+            pan: basting && !live ? 0.059 : 0.021,
             sheet: 0.047,
-          }[action.target] || 0.014
+          }[dest] || 0.014
       }
-      if (['pepper', 'salt', 'stoveSalt'].includes(action.id)) {
+      if (live) {
+        // A real stream falls from the moving spout under gravity.
+        // Pouring along the rim should not send liquid to the center.
+        v.x = held.outlet.x
+        v.z = held.outlet.z
+      }
+      if (['pepper', 'salt', 'stoveSalt'].includes(id)) {
         flakes.visible = true
         flakes.position.set(v.x, v.y + 0.154 - 0.19 * k, v.z)
         flakes.scale.y = 0.47
-        flakes.children.forEach((o) => o.material.color.set(action.id === 'pepper' ? 0x3b281c : 0xfffaf1))
+        flakes.children.forEach((o) => o.material.color.set(id === 'pepper' ? 0x3b281c : 0xfffaf1))
         flakes.rotation.y = k * 4
       } else {
         stream.visible = true
-        const id = action.id,
-          tool = items[id]
+        const tool = items[id]
         if (!g.held(id) || !tool) {
           stream.visible = false
           continue
         }
-        spout
-          .set(
-            id === 'mix' ? -0.108 : 0,
-            { stock: 0.21, ladle: 0.181, spoon: 0.154, mix: 0.117 }[id] ?? 0.29,
-            0,
-          )
-          .applyQuaternion(tool.quaternion)
-          .add(tool.position)
+        if (live) spout.copy(held.outlet)
+        else
+          spout
+            .set(
+              id === 'mix' ? -0.108 : 0,
+              { stock: 0.21, ladle: 0.181, spoon: 0.154, mix: 0.117 }[id] ?? 0.29,
+              0,
+            )
+            .applyQuaternion(tool.quaternion)
+            .add(tool.position)
         if (spout.distanceTo(v) > 0.43 || spout.y < v.y + 0.007) {
           stream.visible = false
           continue
@@ -320,7 +355,10 @@ export function effects(root, g) {
         stream.quaternion.setFromUnitVectors(up, delta.normalize())
       }
     }
-    return { panPower, potPower }
+    return {
+      panPower: Math.min(1, panPower + (simmer ? 0 : potPower) + char * 0.52),
+      potPower: simmer ? potPower : 0,
+    }
   }
   return { update }
 }

@@ -127,11 +127,15 @@ const hints = [
   ],
   [
     'Knife & utensils',
-    'Hold the knife and swipe down through food. Stir in circles, swipe up to flip or hold to pour. A tap or E also performs a single action.',
+    'Swipe down through the food. Stir in circles, sweep butter from the rim to the center, swipe up to flip or hold to pour. Hands-on cooking is on by default. To use a tap or E for each action, turn it off in Pause.',
+  ],
+  [
+    'Turn & carry',
+    'Twist two fingers on a dish or drag its rim. You can also use Z and X or Shift + wheel. Pick up a plate or mixing bowl first, then grab a tool to work with your free hand.',
   ],
   [
     'Heat & time',
-    'Click a dial to raise the heat. Right click or Shift + E turns it back. The dial cycles to Off. T opens the timer. Tap the clock speed there to change the pace.',
+    'Drag or twist a dial for finer control. Tap to cycle, or tap once when told to turn off. T opens the timer and clock speed. An alarm reminds you to check the food. The heat stays on.',
   ],
   [
     'Recipe & settings',
@@ -153,7 +157,7 @@ const headsetHints = [
   ],
   [
     'Use a tool',
-    'Lift and lower the blade, move the whisk in circles, tilt a bottle over the food or twist your wrist to turn the steak. You can also point and pull the trigger for one action.',
+    'Lift and lower the blade, move the whisk in circles, tilt a bottle over the food or twist your wrist to turn the steak. Press the garlic flat for steak. Keep the ladle level until you reach the bowl. With Hands-on cooking off, the trigger can do a single action.',
   ],
   [
     'Menus',
@@ -175,10 +179,28 @@ function settings(g) {
 function pause(g) {
   return `${close()}<div class="pauseHero">${picture(g.id)}<small class="eyebrow">${g.recipe.title}</small><h2>Kitchen paused</h2></div>
     ${button('resume', i('play', 16) + ' Resume cooking', '', 'primary')}
+    ${line('toggle:handsOn', 'hand', 'Hands-on cooking · ' + (g.handsOn ? 'On' : 'Off'))}
     ${line('book', 'book', 'Recipe book')}${line('help', 'help', 'Controls')}${line('settings', 'settings', 'Settings')}${line('vr', 'vr', 'Enter VR')}${line('confirm', 'reset', 'Restart lesson')}`
 }
 function result(g, app) {
   const r = g.completed
+  if (r.failed)
+    return (
+      '<small class="eyebrow">Lesson ' +
+      number(g.index + 1) +
+      ' · ' +
+      g.recipe.title +
+      '</small><h2>Batch discarded</h2><div class="rating">' +
+      stars(0) +
+      '<strong>0<span> / 100</span></strong></div><div class="review">' +
+      headShot +
+      '<div><b>Chef Lucia</b><p>' +
+      r.suggestions[0].text +
+      '</p></div></div><footer>' +
+      button('book', i('book', 17) + ' Recipes', '', 'ghost') +
+      button('retry', i('reset', 17) + ' Try again', '', 'primary') +
+      '</footer>'
+    )
   const comments = r.suggestions.length
     ? r.suggestions.map((s) => s.text).join(' ')
     : [
@@ -220,7 +242,7 @@ export function menu(g, app) {
     case 'result':
       return result(g, app)
     case 'inspect':
-      return `${close()}<small class="eyebrow">Your plate</small><h2>${g.recipe.title}</h2><div class="platePhoto"></div><footer>${button('savePhoto', 'Save photo', '', 'ghost')}${button('back', 'Back to review', '', 'primary')}</footer>`
+      return `${close()}<small class="eyebrow">Your plate · Drag to turn</small><h2>${g.recipe.title}</h2><div class="platePhoto"></div><footer>${button('savePhoto', 'Save photo', '', 'ghost')}${button('back', 'Back to review', '', 'primary')}</footer>`
     case 'confirm':
       return `${close()}<h2>Restart this lesson?</h2><p>You’ll start ${g.recipe.title} with fresh ingredients. Your best scores are saved.</p><footer>${button('back', 'Cancel', '', 'ghost')}${button('retry', i('reset', 18) + ' Restart', '', 'primary')}</footer>`
     default:

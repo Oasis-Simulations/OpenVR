@@ -2,6 +2,8 @@
 
 Walk into a coastal teaching kitchen and cook for Chef Lucia. The first lesson starts at the cutting board. Pick a tomato from the rail, take it to the sink on the left, rinse it, and set it on the board. Pick up the knife on the right and follow the lines on the tomato. Open the **Recipe book** any time to see the quantities, read the full method, or switch dishes.
 
+**Hands-on cooking is on by default.** Hold the knife and swipe down through the tomato, or use a tracked controller to lift and lower the blade. To allow tap, E or trigger shortcuts for these techniques, switch off **Hands-on cooking** in Pause or Settings. Hints and clock speed are separate options.
+
 ## Play
 
 Use Node.js 22.13 or newer. From the repository root, run
@@ -34,20 +36,28 @@ Open `http://localhost:5173/` in the headset browser. The [Android port forwardi
 | B / Y | Pause or go back / open the recipe book |
 | Grip, either hand | Reach for a handle or ingredient and hold it. Release over a destination. |
 | Grip and move | Pull or push a door or drawer. Rotate the wrist to turn a dial. |
-| Trigger | Choose a menu item or perform one action on the pointed object. Aim at a distant object to move closer. |
+| Trigger | Select a menu item, operate a switch or aim at a distant object to move closer. With Hands-on cooking off, the trigger can also perform a single technique. |
 | X | Return the item in the left hand, or the right hand if the left is empty. |
 
-Use the free hand to hold a plate while arranging slices. The board steadies food for cutting. Raise the blade between cuts and lower it through the guide. For eggs, tap one at a time over the bowl. Dip the whisk or spoon and trace circles **inside** the vessel. Tilt a bottle over the food, then bring it upright before the next measure. Twist tongs over the skillet to flip the steak. Dip the ladle into the pot, lift it level, and tip it over the bowl. Haptics depend on the controller. The trigger provides a one-action alternative to the tracked motions.
+- **Handle the knife.** The virtual board steadies the ingredient. Lift the edge and lower it through each guide. Use a short rocking stroke for chives. Press the flat of the blade down on the peeled garlic for steak. Mince it with the edge for soup. Set the knife down on clear marble. Near an edge, it can turn to keep both blade and handle supported.
+- **Work with both hands.** Hold the bowl upright with one hand. Tap an egg at the rim, lift, and repeat. Put it down to wash your hands. Lower the whisk into the mixture and make broad sweeps. Tilt a bottle over the food, then right it before the next measure.
+- **Use the skillet.** Catch the steak with the tongs, lift slightly and roll your wrist to turn it. For basting, dip the spoon in the butter at the edge of the skillet, then lift it over the steak. Insert the thermometer into the thickest part.
+- **Carry the meal.** Dip the ladle below the soup surface. Carry it level and tip it over the serving bowl. Tip over the pot to return the soup. Turn a dish with your wrist while keeping its rim level. Pouring into empty space or tipping the bowl too far spills soup and costs points. Haptics depend on the controller.
 
 ### Screen controls
+
+On supported phones, a short vibration confirms contact. A knife stroke feels stronger than a stir. To turn off feedback for touch and VR controllers, disable **Vibration** in Settings.
 
 | Input | Action |
 | --- | --- |
 | WASD, arrow keys, drag | Walk, aim, or look around. Touch devices also have a movement stick. |
 | Click, tap, drag an item | Pick it up, place it on a surface, or carry it directly to a destination. |
 | E / Q | Use the highlighted object / put the held item back. The floating label and the held-item button work by touch. |
-| Downward swipe, circle, upward swipe, hold | Cut, stir, flip or pour while holding the appropriate tool. A tap also performs one action. |
-| Click dial, Shift + E, wheel | Turn the heat up, turn it back, or change it by scrolling over the knob. The wheel elsewhere zooms the camera. |
+| Swipe down through the food | Slice with the knife, lifting between cuts. With the correct tool, a downward stroke also cracks an egg, dips a ladle or inserts the thermometer. |
+| Circle, sweep, swipe up, hold | Stir inside a vessel, fold across the skillet, flip with tongs, or hold to pour. Baste by sweeping from the pan edge over the steak. |
+| Twist two fingers or drag a rim | Rotate a dish on the worktop, in your hand or at the serving counter. Twist while dragging to rotate an ingredient. Use Z and X or Shift + wheel with a mouse. |
+| Pick up a plate or bowl, then a tool | Keep the dish in the other hand. Use either held-item button to put that item down. |
+| Drag a handle or turn a dial | Pull or push doors and the drawer. Drag, twist or scroll over a knob to change the heat. Tap to cycle and Shift + E to reverse. When prompted to turn off, one guided tap shuts it off. |
 | Space / G | Find the next object or speed up a wait / open the station list. |
 | 1–6 | Prep, Sink, Fridge, Stove, Oven, Serve |
 | Tab, R or B / T | Recipe book / timer |
@@ -57,9 +67,11 @@ Use the free hand to hold a plate while arranging slices. The board steadies foo
 
 - **Organize the worktop.** Ingredient locations in the current recipe follow items as you move them. Choose a location to travel there. A closed refrigerator hides its contents. Sort ingredients on the prep tray to the right of the mixing bowl. The cutting board has three places for separate piles. The thermometer is in the drawer below the board.
 - **Watch the food.** Look for the first foam on butter, translucent onion, bubbles in the stock and browning on each face of a steak. Heat continues to change the food while you move. Use the dry mitt to move hot cookware. If the center of the fish is still below 63°C, use the mitt to return the tray to the oven.
-- **Set the pace.** Cooking and the shared countdown use the same kitchen clock. The default is 12×. Choose 4× or real time in Settings or the timer. The speed-up control temporarily advances at 48× during a wait. Menus pause both heat and time. The countdown is a reminder and leaves the heat on.
+- **Catch mistakes early.** Warnings tell you when to stir, flip, lower the heat or remove the food. Repeated strokes in one instant cannot replace folding curds as they set or stirring throughout a simmer. The broth evaporates as the soup cooks. If the pot gets too dry, shut off the burner before adding more stock.
+- **Control residual heat.** The pan, oven and food cool at different rates. A hot pan can scorch food even after shutoff. A crust already burned stays burned. If a batch is ruined, turn off the heat, put down any cookware, and select **Discard batch**. The lesson scores zero stars and you can retry with fresh ingredients.
+- **Set the pace.** Cooking and the shared countdown use the same kitchen clock. The default is 12×. Choose 4× or real time in Settings or the timer. The speed-up control temporarily advances at 48× during a wait. An alarm returns you to your chosen speed. Menus pause both heat and time. The countdown is a reminder and leaves the heat on.
 - **Use the timer.** Select the countertop or oven display for minutes, seconds and presets. The small plus and minus buttons change the time by one minute. The middle button pauses or starts it. At zero, it repeats the last duration or starts the lesson preset.
-- **Serve.** Finish the safety steps, turn off the heat, close doors and drawers, carry the finished plate or bowl to the serving counter, and ring the brass bell. Lucia reviews technique, seasoning, heat and timing. Scores of 73 and 90 earn the second and third stars. Inspect the plate from your run and use **Save photo** on desktop to keep a PNG.
+- **Serve.** Finish the safety steps, turn off the heat, close doors and drawers, carry the finished plate or bowl to the serving counter, and ring the brass bell. Lucia reviews technique, seasoning, heat and timing. Scores of 50, 73 and 90 earn one, two and three stars. On a screen, open the plate from your review. Drag, twist or use the arrow keys to turn it, then choose **Save photo** for a PNG of that angle.
 - **Practice again.** Best scores and settings are saved in local browser storage when available. Changing lessons or reloading resets the food. Muting the game keeps the captions. Turn off **Chef Lucia** to hide them. Disable **Show hints** to practice without the next-object marker. **Motion effects** controls camera sway and travel transitions.
 
 ## Five lessons and their sources
@@ -80,12 +92,13 @@ Wash hands with soap and water for at least 20 seconds before cooking and after 
 
 For a whole beef steak, check for at least 145°F / 63°C before taking it off the heat and rest it for at least three minutes. Fish should reach 145°F / 63°C. Scrambled eggs should have no runny liquid. The game uses 160°F / 71°C as the egg dish threshold. See the [federal temperature chart](https://www.foodsafety.gov/food-safety-charts/safe-minimum-internal-temperatures), [FDA egg guidance](https://www.fda.gov/food/buy-store-serve-safe-food/what-you-need-know-about-egg-safety) and [FDA seafood guidance](https://www.fda.gov/food/buy-store-serve-safe-food/selecting-and-serving-fresh-and-frozen-seafood-safely).
 
-The simulation starts with a clean workspace, pre-portioned ingredients and some prep already done, including peeled garlic. It groups small pieces, guides cuts and placements, measures pours and estimates cooking temperatures. It does not simulate every spill, surface contact or source of contamination. In a real kitchen, check the food with a clean thermometer and follow safe handling practices regardless of a recipe timer or game score.
+The simulation starts with a clean workspace, pre-portioned ingredients and some prep already done, including peeled garlic. It groups small pieces, guides cuts and placements, measures pours and estimates cooking temperatures. Heat transfer, vapor, liquid levels, wrist contact and spills use simplified models. The knife makes a fixed number of recipe-specific cuts, and ingredients snap into stable work areas. It does not simulate every spill, surface contact or source of contamination. In a real kitchen, check the food with a clean thermometer and follow safe handling practices regardless of a recipe timer or game score.
 
 ## Development and verification
 
 - `node --test test/cooking.test.mjs` exercises recipe progression, safety, heat, timer behavior, tool contact, movement and geometry.
-- `npm run test:cooking` also runs Chromium through Playwright. The screen tests cover touch, pointer gestures, keyboard service, settings, saved scores and a photo download. The WebXR tests use IWER’s Quest 3 emulation to serve all five dishes with two tracked controller poses. Run just one group with `node test/cooking-browser.mjs --flat` or `node test/cooking-browser.mjs --vr`.
+- `npm run test:cooking` also runs Chromium through Playwright. The screen tests cover multi-touch, guided and unassisted gestures, settings, scores and the downloaded photo. They serve all five dishes and deliberately burn a batch before retrying. The WebXR tests use IWER’s Quest 3 emulation with two tracked controller poses. Verify reach, comfort and vibration on a physical headset before release.
+- Run `node test/cooking-browser.mjs --touch` for direct touch and cancellation, `node test/cooking-browser.mjs --techniques` for full phone playthroughs, or `node test/cooking-browser.mjs --vr` for stereo VR. Set `COOKING_LANDSCAPE=1` for wide phone playthroughs. Add `COOKING_COMPACT=1` to test a smaller phone in either orientation. Set `COOKING_XR_LESSON=steak` to isolate a headset lesson.
 - `npm test` runs the repository build and unit tests.
 - For changes to fixed room geometry, install the optional bake tool with `npm install --no-save --package-lock=false three-mesh-bvh@0.10.1` and run `node scripts/cooking-bake.mjs` from the root. This uses the meshoptimizer package in the dependency tree to reduce geometry after sampling ambient occlusion. Commit the regenerated `assets/light.bin` with the model changes. Playing and packaging use the included bake.
 - For headset acceptance, check comfortable reach and recentering while seated and standing, both controllers, readable text, room boundaries, frame pacing and haptic response on the target device. Emulation exercises the application logic and stereo rendering, but cannot verify physical fit or headset performance.

@@ -15,7 +15,7 @@ import {
 } from './geometry.js'
 import { food, leaf, slice, diced, curds } from './food.js'
 import { plate } from './equipment.js'
-import { clamp } from './layout.js'
+import { browning, brothLevel, eggStage, fishStage, brothSurface, steakFinish } from './cooking.js'
 
 // Cache the generated meshes by preparation stage. A reset or a new recipe
 // can reuse them. Do not reallocate food geometry on animation frames.
@@ -29,6 +29,53 @@ function cached(key, build) {
   }
   return stages.get(key).clone()
 }
+// The food generator reuses geometry and materials. Work only on the new,
+// batched vertices for this stage. A burnt serving must never tint the next
+// fresh ingredient, the utensil carrying it, or its porcelain plate.
+function toast(p, grade) {
+  if (!grade) return
+  batch(p)
+  for (const mesh of p.children) {
+    const { position: pos, color } = mesh.geometry.attributes
+    if (!color || mesh.material.transparent) continue
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i),
+        y = pos.getY(i),
+        z = pos.getZ(i)
+      const uneven =
+        Math.sin(138 * x - 41 * z) + 0.61 * Math.cos(269 * z + y * 207) + 0.37 * Math.cos(511 * x + 240 * z)
+      const k = Math.max(0, Math.min(1, grade * 0.231 + uneven * 0.126))
+      const toasted = (1 - k) ** 1.44
+      const ash = k ** 3
+      color.setXYZ(
+        i,
+        color.getX(i) * toasted + 0.024 * ash,
+        color.getY(i) * toasted * (1 - k * 0.76) + 0.013 * ash,
+        color.getZ(i) * toasted * (1 - k * 0.46) + 0.009 * ash,
+      )
+    }
+  }
+}
+
+// Off-center glaze marks make small turns visible even on an empty dish.
+export function makerMark(p, r, y, green) {
+  for (let i = -2; i <= 2; i++) {
+    const a = 0.81 + i * 0.054
+    ball(
+      p,
+      paint(i === 0 ? 0xce8c3c : green, 'ceramic'),
+      Math.sin(a) * r,
+      y,
+      Math.cos(a) * r,
+      i === 0 ? 0.0036 : 0.002,
+      0.00145,
+      i === 0 ? 0.0037 : 0.0048,
+      9,
+      [0, a + i * 0.56, 0],
+    )
+  }
+}
+
 export function itemModel(g, id, leftBehind = false) {
   const item = g.items[id],
     c = g.cook,
@@ -167,14 +214,25 @@ function roasted(p, stage, lemon) {
       slice(m, 'lemon', i * 0.039 - 0.058, 0.047 + i * 0.001, -0.056, [0.026, i * 0.12, -0.142], 0.031, 0.006)
   return m
 }
+function addSteak(parent, finish) {
+  const piece = food('steak', { stage: 2, faces: finish.faces })
+  if (finish.turned) {
+    piece.rotation.x = PI
+    piece.position.y = 0.038
+  }
+  parent.add(piece)
+  toast(parent, finish.glaze)
+}
+
 export function plateModel(g) {
   const { plate: contents, oil, salt } = g.cook
   const deep = g.id === 'soup',
-    dark = g.cook.burn > 32
+    dark = browning(g.cook)
+  const steak = contents.main && g.id === 'steak' ? steakFinish(g.cook) : null
   const key = [
     'plate',
     g.id,
-    dark,
+    steak?.key ?? dark,
     contents.main,
     contents.soup,
     contents.sequence.join(''),
@@ -185,7 +243,7 @@ export function plateModel(g) {
   ].join('/')
   const visual = cached(key, (p) => {
     plate(p, 0, 0, 0, 0.157, deep)
-    if (deep && contents.soup) soup(p, 0.02 + contents.soup * 0.021, 0.109 + 0.014 * contents.soup, true, 12)
+    makerMark(p, 0.145, deep ? 0.0894 : 0.034, 0x296756)
     if (g.id === 'caprese') {
       for (let i = 0; i < contents.sequence.length; i++) {
         const angle = (i * PI) / 4
@@ -201,13 +259,15 @@ export function plateModel(g) {
     if (!contents.main) return
     shade(p, 0, 0.016, 0, 0.28, 0.236, 0.43)
     if (g.id === 'eggs') {
-      curds(group(p, 0, 0.02, 0), 1.16, 0.085)
-      curds(group(p, 0, 0.033, 0), 0.32, 0.045, 157)
+      const scrambled = group(p)
+      curds(group(scrambled, 0, 0.02, 0), 1.16, 0.085)
+      curds(group(scrambled, 0, 0.033, 0), 0.32, 0.045, 157)
+      toast(scrambled, dark)
       if (g.loc('chives') === 'plate') diced(p, 'chives', 44, 0, 0, 0.072, 0.046)
     }
     if (g.id === 'steak') {
       const s = group(p, 0, 0.023, 0, -0.36)
-      s.add(food('steak', { stage: dark ? 3 : 2 }))
+      addSteak(s, steak)
       const butter = group(s, 0, 0.04, 0, 0.24)
       butter.scale.set(0.62, 0.39, 0.84)
       butter.add(food('butter'))
@@ -216,7 +276,7 @@ export function plateModel(g) {
       add(s, food('cloves', { stage: 1 }), 0.043, -0.002, 0.076, -0.34)
       dress(s, true, true, 0.054, 0.038)
     }
-    if (g.id === 'salmon') roasted(group(p, 0, 0.021, 0, -0.25), 1, true)
+    if (g.id === 'salmon') toast(roasted(group(p, 0, 0.021, 0, -0.25), 2, true), dark)
   })
   if (g.id === 'caprese') {
     visual.rotation.y = contents.angle || 0
@@ -224,16 +284,28 @@ export function plateModel(g) {
   }
   return visual
 }
+export function platedBroth(g) {
+  const portions = g.cook.plate.soup
+  if (!portions) return null
+  const dark = browning(g.cook)
+  return cached('served-broth/' + portions + '/' + dark, (broth) => {
+    soup(broth, 0, 0.109 + 0.014 * portions, true, 12)
+    toast(broth, dark)
+  })
+}
 export function trayContents(g) {
   if (g.cook.plate.main || g.load.spatula === 'salmon') return null
   const has = (id) => g.loc(id) === 'sheet',
-    stage = g.cook.core >= 52 ? 1 : 0
+    stage = fishStage(g.cook),
+    dark = browning(g.cook)
   return cached(
-    ['tray', has('salmon'), has('lemon'), has('asparagus'), stage, !!g.cook.oil, !!g.cook.salt].join('/'),
+    ['tray', has('salmon'), has('lemon'), has('asparagus'), stage, dark, !!g.cook.oil, !!g.cook.salt].join(
+      '/',
+    ),
     (obj) => {
       const p = group(obj, 0, 0.02, 0)
       if (has('salmon')) {
-        roasted(p, stage, has('lemon'))
+        toast(roasted(p, stage, has('lemon')), dark)
         dress(p, g.cook.oil, g.cook.salt, 0.064, 0.044)
       } else if (has('asparagus')) add(p, food('asparagus', { cuts: 1 }), 0, 0, 0.06)
     },
@@ -266,19 +338,24 @@ export function mixture(g, cracked) {
 export function inTool(g, id) {
   const load = g.load[id]
   if (!load) return null
-  return cached('on-' + id + load, (obj) => {
+  const dark = load === 'raw' ? 0 : browning(g.cook)
+  const steak = load === 'steak' ? steakFinish(g.cook) : null
+  return cached('on-' + id + load + (steak?.key ?? dark), (obj) => {
     const end = group(obj, 0, 0.15, 0, [half, 0, 0])
+    if (steak) return addSteak(end, steak)
     if (load === 'soup') soup(end, 0.014, 0.04, false, 32)
     if (load === 'scramble') curds(end, 0.72, 0.052)
-    if (load === 'salmon') roasted(end, 1, true)
-    if (load === 'steak' || load === 'raw') end.add(food('steak', { stage: load === 'raw' ? 0 : 2 }))
+    if (load === 'salmon') roasted(end, 2, true)
+    if (load === 'raw') end.add(food('steak'))
+    toast(end, dark)
   })
 }
 export function panContents(g) {
   const c = g.cook,
     here = (id) => g.loc(id) === 'pan'
   const egg = here('eggs') && !c.plate.main && !g.load.spatula
-  const curd = Math.floor(clamp((c.egg - 31) / 40, 0, 1) * 9)
+  const curd = eggStage(c),
+    dark = browning(c)
   const searing = here('steak') && !c.plate.main && !g.load.tongs
   const oil = !!c.oil && g.id === 'steak'
   return cached(
@@ -292,14 +369,15 @@ export function panContents(g) {
       egg,
       curd,
       searing,
-      c.burn > 32,
+      dark,
+      c.foam === 1,
     ].join('/'),
     (obj) => {
       const p = group(obj, 0, 0.018, 0)
       if (oil || here('butter'))
         cylinder(
           p,
-          paint(c.burn > 36 ? 0x684111 : here('butter') ? 0xf39923 : 0xb1921d, 'liquid'),
+          paint(dark > 1 ? 0x783308 : here('butter') ? 0xf39923 : 0xb1921d, 'liquid'),
           0,
           0.002,
           0,
@@ -316,9 +394,9 @@ export function panContents(g) {
       if (searing) {
         if (here('garlic')) add(p, food('cloves', { stage: 1 }), -0.021, 0.006, 0.092, -0.12)
         if (here('rosemary')) add(p, food('rosemary'), 0.003, 0.05, 0.007, -0.22)
-        if (here('butter')) {
+        if (here('butter') && c.foam < 1) {
           const b = food('butter')
-          b.scale.set(0.72, 0.38, 0.64)
+          b.scale.set(0.72, 0.38, 0.64).multiplyScalar(1 - (0.8 * Math.ceil(c.foam * 6)) / 6)
           add(p, b, 0.002, 0.007, -0.087, 0.158)
         }
       }
@@ -327,6 +405,7 @@ export function panContents(g) {
         cylinder(m, paint(curd > 5 ? 0xffc832 : 0xffac13, 'liquid'), 0, 0.003, 0, 0.125, 0.01, 0.123, 36)
         curds(group(m, 0, 0.007, 0), curd / 7, 0.111)
       }
+      toast(p, dark)
     },
   )
 }
@@ -346,21 +425,39 @@ export function potContents(g) {
       here('basil'),
       c.onion > 210,
       ladled,
-      c.burn > 30,
+      browning(c),
+      brothLevel(c),
     ].join('/'),
     (obj) => {
       if (g.id !== 'soup') return
       const p = group(obj, 0, 0.02, 0)
-      if (c.stock) soup(p, 0.108 - 0.017 * ladled, 0.131, here('basil'), 88)
-      else {
+      if (c.stock) {
+        const y = brothSurface(c, ladled) - 0.02
+        if (y > 0.007) soup(p, y, 0.131, here('basil'), 88)
+        else diced(p, 'tomato', 45, 0, 0, 0.114, 0.008)
+      } else {
         if (c.oil) cylinder(p, paint(0xe7a825, 'liquid'), 0, 0.002, 0, 0.117, 0.004, 0.117, 36)
-        if (here('onion')) diced(p, 'onion', 44, 0, 0, 0.104, 0.004)
+        if (here('onion')) {
+          const onions = group(p)
+          diced(onions, 'onion', 44, 0, 0, 0.104, 0.004)
+          if (c.onion > 210) {
+            onions.scale.y = 0.64
+            batch(onions)
+            for (const node of onions.children) {
+              const rgb = node.geometry.attributes.color
+              if (!rgb) continue
+              for (let i = 0; i < rgb.count; i++)
+                rgb.setXYZ(i, 0.22 + rgb.getX(i) * 0.72, 0.19 + rgb.getY(i) * 0.57, 0.11 + rgb.getZ(i) * 0.35)
+            }
+          }
+        }
         if (here('garlic')) diced(p, 'garlic', 26, 0, 0, 0.096, 0.012)
         if (here('tomato')) {
           diced(p, 'tomato', 53, 0, 0, 0.106, 0.019)
           cylinder(p, paint(0xb33110, 'liquid'), 0, 0.018, 0, 0.123, 0.021, 0.125, 36)
         }
       }
+      toast(p, browning(c))
     },
   )
 }

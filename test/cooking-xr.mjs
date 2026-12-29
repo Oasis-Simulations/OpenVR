@@ -19,10 +19,14 @@ export async function playVR({ open, button, key }) {
     navigator.xr.requestSession = async (...args) => (window.session = await request(...args))
   }
   for (let index = 0; index < RECIPES.length; index++) {
+    if (process.env.COOKING_XR_LESSON && RECIPES[index].id !== process.env.COOKING_XR_LESSON) continue
     const p = await open(
       { viewport: { width: 1440, height: 800 } },
       iwer + '\n;(' + install.toString() + ')()',
     )
+    // Prove the lessons can be completed with actual tool trajectories.
+    // A trigger press is never allowed to substitute a knife, stir or pour.
+    assert.equal((await state(p)).handsOn, 'true')
     if (index) {
       await key(p, 'Tab')
       await button(p, 'select:' + index)
@@ -70,7 +74,7 @@ export async function playVR({ open, button, key }) {
       for (const [key, value] of Object.entries(expected))
         assert.equal(current[key], value, JSON.stringify(current))
     }
-    await requireState({ mode: 'vr', lesson: RECIPES[index].id })
+    await requireState({ mode: 'vr', handsOn: 'true', lesson: RECIPES[index].id })
     const driver = { p, step, move, btn, tap, travel, grip, release, requireState }
     if (index === 0) await caprese(driver)
     else await hot(driver, index)
@@ -108,13 +112,15 @@ async function caprese({ move, btn, tap, travel, grip, release, requireState, p 
   async function slice(x, z) {
     await grip(0.2, 1.028, -0.477)
     await requireState({ right: 'knife' })
-    for (let j = 0; j < 3; j++) {
-      await move(x + j * 0.024, 1.124, z)
-      await move(x + j * 0.024, 1.011, z)
+    for (const dx of [-0.022, 0.023, 0.044]) {
+      await move(x + dx, 1.124, z)
+      await p.waitForTimeout(85)
+      await move(x + dx, 1.069, z)
+      await move(x + dx, 1.011, z)
     }
     await btn('squeeze', 0)
   }
-  await slice(-0.177, -0.435)
+  await slice(-0.164 - mounts.board.x, -0.435)
   await requireState({ task: 'fridge', step: '2' })
   await travel()
   await move(0.16, 1.17, -0.31)
@@ -128,7 +134,7 @@ async function caprese({ move, btn, tap, travel, grip, release, requireState, p 
   await requireState({ task: 'board', right: 'mozzarella' })
   await travel()
   await release(0.11, 1.023, -0.446)
-  await slice(0.018, -0.327)
+  await slice(0.008 - mounts.board.x, -0.276)
   await requireState({ step: '3', task: 'tomato' })
   // Keep the plate in the left hand as the right hand arranges eight slices.
   await grip(0.532, 0.989, -0.53, 'left')
@@ -172,6 +178,13 @@ async function caprese({ move, btn, tap, travel, grip, release, requireState, p 
   await requireState({ task: 'plate' })
   await travel()
   await grip(0.004, 0.984, -0.55)
+  const previousYaw = +(await state(p)).angle
+  await move(0.004, 1.09, -0.55, 'right', [0, Math.SQRT1_2, 0, Math.SQRT1_2])
+  const rotation = +(await state(p)).angle - previousYaw
+  assert.ok(
+    Math.abs(rotation - 90) < 2,
+    'The plate should follow a quarter turn of the wrist, got ' + rotation,
+  )
   await travel()
   await release(0.114, 1.12, -0.715)
   await requireState({ task: 'bell' })
@@ -260,7 +273,16 @@ async function hot(driver, index) {
     const m = { id, station: 'prep', x: boardX[slot], y: BOARD + 0.05, z: boardZ[slot] }
     const [x, , z] = await approach(id, m)
     for (const dx of offsets) {
+      if (id === 'garlic' && (await info()).lesson === 'steak') {
+        const flat = [0, 0, Math.SQRT1_2, Math.SQRT1_2]
+        await move(x - 0.032, BOARD + 0.08, z + 0.185, 'right', flat)
+        await move(x - 0.032, BOARD + 0.035, z + 0.185, 'right', flat)
+        await move(x - 0.032, BOARD + 0.008, z + 0.185, 'right', flat)
+        continue
+      }
       await move(x + dx, BOARD + 0.139, z + 0.185)
+      await p.waitForTimeout(85)
+      await move(x + dx, BOARD + 0.076, z + 0.185)
       await move(x + dx, BOARD + 0.03, z + 0.185)
     }
     await put()
@@ -292,6 +314,13 @@ async function hot(driver, index) {
     }
     await neutral()
   }
+  async function sweeps(id, tool, n) {
+    for (let j = 0; j < n; j++) {
+      await wait()
+      if ((await info()).task !== id) break
+      await stir(id, tool, 1)
+    }
+  }
   async function service() {
     await wait()
     for (let i = 0; i < 4; i++) {
@@ -321,7 +350,10 @@ async function hot(driver, index) {
     await neutral()
   }
   async function clean(id) {
-    await take(id)
+    const [x, y, z] = await approach(id, { id, station: 'sink', x: -1.644, y: 0.958, z: 0.181 })
+    await grip(x, y, z)
+    await requireState({ right: id })
+    await neutral()
     await rinse()
     await put()
   }
@@ -333,8 +365,9 @@ async function hot(driver, index) {
     await season('stoveOil', 'pot')
     await add('onion', 'pot', 0)
     await season('stoveSalt', 'pot')
+    await wait()
     await take('spoon')
-    await stir('pot', 'spoon', 3)
+    await sweeps('pot', 'spoon', 3)
     await put()
     await wait()
     await add('garlic', 'pot', 1)
@@ -344,7 +377,7 @@ async function hot(driver, index) {
     await wait()
     await add('tomato', 'pot', 2)
     await take('spoon')
-    await stir('pot', 'spoon')
+    await sweeps('pot', 'spoon', 2)
     await put()
     await wait()
     await season('stock', 'pot')
@@ -405,7 +438,8 @@ async function hot(driver, index) {
     await select('drawer')
     await take('probe')
     await select('drawer', { pos: { ...mounts.drawer, z: 0.917 } })
-    await dip(target, 0.203)
+    // Aim at the fillet itself, towards the far edge of the tray.
+    await dip(target, target === 'sheet' ? 0.107 : 0.203)
   }
   async function steak() {
     await prep('garlic', 0, [0])
@@ -431,6 +465,7 @@ async function hot(driver, index) {
     await wait()
     await put()
     await turn('left')
+    await wait()
     await add('butter', 'pan')
     await add('garlic', 'pan', 0)
     const herb = await approach('rosemary', { station: 'prep', x: 1.273, y: 0.997, z: 0.058 })
@@ -438,8 +473,15 @@ async function hot(driver, index) {
     await requireState({ right: 'rosemary' })
     await neutral()
     await place('pan')
+    await wait()
     await take('spoon')
-    await stir('pan', 'spoon', 3)
+    for (let pass = 0; pass < 3; pass++) {
+      await wait()
+      const [bx, by, bz] = await approach('pan')
+      await move(bx + 0.109, by + 0.031, bz + 0.223)
+      await move(bx + 0.012, by + 0.112, bz + 0.223)
+      await neutral()
+    }
     await put()
     await wait()
     await probe('pan')
@@ -519,7 +561,7 @@ async function hot(driver, index) {
     })
     await put()
     await take('spatula')
-    await stir('pan', 'spatula', 5)
+    await sweeps('pan', 'spatula', 5)
     await wait()
     await turn('left')
     await dip('pan', 0.222)

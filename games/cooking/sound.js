@@ -156,6 +156,9 @@ export function kitchenAudio(g) {
       case 'flip':
         play(8.19, 8.67, 1.64, 1.17)
         break
+      case 'spill':
+        play(10.32, 10.85, 1.39, 0.77)
+        break
       case 'water':
         play(10.02, 11.84, 1.71, 1.26)
         break
@@ -169,6 +172,7 @@ export function kitchenAudio(g) {
         play(2.05, 2.49, 0.95, 0.51)
         play(5.98, 6.69, 0.41, 0.59)
         break
+      case 'ready':
       case 'progress':
         play(17.05, 17.9, 0.31, 1.51)
         break
@@ -178,7 +182,8 @@ export function kitchenAudio(g) {
         play(16.98, 18.05, 1.28, e.type === 'serve' ? 0.95 : 1.24)
         break
       case 'warn':
-        play(1.06, 1.49, 0.29, 0.64)
+        play(1.06, 1.49, 0.41, 0.64)
+        if (g.cook.danger > 1) play(16.98, 17.72, 0.77, 0.82)
         break
     }
   }

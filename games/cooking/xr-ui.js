@@ -138,7 +138,7 @@ function menuPanel(panel, g, app, images) {
     settings: 'Settings',
     stations: 'Kitchen stations',
     book: 'Recipe book',
-    result: 'Lesson complete',
+    result: g.completed?.failed ? 'Batch discarded' : 'Lesson complete',
     confirm: 'Restart this lesson?',
   }[g.menu]
   clear(paper, 36)
@@ -180,7 +180,12 @@ function menuPanel(panel, g, app, images) {
         ['Move', 'Left stick to walk. Right stick to snap-turn.'],
         ['Travel', 'A takes you to the next object. B toggles this menu.'],
         ['Pick up', 'Hold Grip, then release over the work surface. X returns tools.'],
-        ['Use', 'Aim and squeeze the trigger to act once with either hand.'],
+        [
+          'Use',
+          g.handsOn
+            ? 'Grip to move tools. Use the trigger for switches.'
+            : 'Aim and pull the trigger once with either hand.',
+        ],
         ['Cook', 'Slice down, stir in circles, dip a ladle or tip the bottle.'],
         ['Heat', 'Turn a knob with Grip or tap with the trigger.'],
         ['Comfort', 'Clear your play area. Use Settings for seated height.'],
@@ -197,10 +202,10 @@ function menuPanel(panel, g, app, images) {
       break
     case 'settings':
       toggleOptions.forEach(([id, label, hint], j) => {
-        const y = 177 + j * 92
-        text(label, 53, y + 7, 30)
-        text(hint, 53, y + 47, 23, slate, 610)
-        button('toggle:' + id, g[id] ? 'On' : 'Off', 716, y, 223, 70, g[id])
+        const y = 161 + j * 67
+        text(label, 53, y + 15, 28)
+        text(hint, 53, y + 45, 22, slate, 610, 'left', 'Manrope', 634)
+        button('toggle:' + id, g[id] ? 'On' : 'Off', 716, y, 223, 62, g[id])
       })
       text('Kitchen clock', 53, 661, 30)
       button('pace', clockLabel(g.clockRate), 716, 635, 223, 70)
@@ -286,7 +291,7 @@ function menuPanel(panel, g, app, images) {
       break
     case 'result': {
       const { stars, score, suggestions } = g.completed
-      image(app.photo || images[g.id], 55, 174, 325)
+      image(g.completed.failed ? images.lucia : app.photo || images[g.id], 55, 174, 325)
       if (app.photo) button('inspect', 'View your plate', 55, 517, 325, 65)
       text(g.recipe.title, 425, 227, 45, green, 760, 'left', 'Fraunces', 511)
       text(score + ' / 100    ·    ' + stars + (stars === 1 ? ' star' : ' stars'), 428, 299, 33, orange)
@@ -304,9 +309,14 @@ function menuPanel(panel, g, app, images) {
         26,
         36,
       )
-      button('retry', 'Retry', 53, 614, 208, 85)
-      button('book', 'Recipe book', 280, 614, 315, 85)
-      button('next', 'Next lesson', 612, 614, 331, 85, true)
+      if (g.completed.failed) {
+        button('book', 'Recipe book', 53, 614, 376, 85)
+        button('retry', 'Try again', 454, 614, 489, 85, true)
+      } else {
+        button('retry', 'Retry', 53, 614, 208, 85)
+        button('book', 'Recipe book', 280, 614, 315, 85)
+        button('next', 'Next lesson', 612, 614, 331, 85, true)
+      }
     }
   }
   panel.draw()
@@ -376,6 +386,8 @@ export function spatialUI(root, app, g, volumes) {
         g.sound,
         g.voice,
         g.assist,
+        g.handsOn,
+        g.haptics,
         g.motion,
         g.seated,
         !!app.photo,
@@ -447,12 +459,13 @@ export function spatialUI(root, app, g, volumes) {
         28,
         292,
         22,
-        slate,
+        g.cook.danger > 1 ? '#b63813' : g.cook.danger ? orange : slate,
         690,
         'left',
         'Manrope',
         638,
       )
+      if (g.cook.burn > 0) background(28, 310, Math.max(5, g.cook.burn * 6.38), 7, '#b63813', 3)
       button('pause', 'Menu · B', 24, 335, 170, 65)
       button('book', 'Recipes', 208, 335, 153, 65)
       button(

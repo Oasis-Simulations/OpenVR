@@ -12,12 +12,24 @@ import {
   timerButtons,
 } from './layout.js'
 import { group, shade, half, PI, vec, ball, mesh, batch } from './geometry.js'
-import { itemModel, panContents, potContents, plateModel, mixture, inTool, trayContents } from './dishes.js'
+import {
+  itemModel,
+  makerMark,
+  panContents,
+  potContents,
+  plateModel,
+  platedBroth,
+  mixture,
+  inTool,
+  trayContents,
+} from './dishes.js'
 import { restPose } from './scene.js'
 import { cutPoint, positionOf } from './targets.js'
 import { food } from './food.js'
 import { digital } from './fixtures.js'
+import { browning, eggStage, fishStage, brothLevel, steakFaces } from './cooking.js'
 import { effects } from './effects.js'
+import { bowlSurface, drops, stirredContents } from './liquid.js'
 import { clockText } from './recipes.js'
 import { createChef } from './instructor.js'
 
@@ -62,7 +74,10 @@ export function presentation(view, g, volumes) {
     last = {},
     actions = [null, null]
   const fx = effects(root, g)
+  const settleBowl = bowlSurface(),
+    spill = drops(root)
   const chef = createChef(root)
+  const manual = {}
   const pointers = [
     { x: 0.13, y: -0.14 },
     { x: -0.13, y: -0.14 },
@@ -96,6 +111,12 @@ export function presentation(view, g, volumes) {
     shadow[id] = shade(root, 0, 0, 0, w, id === 'knife' ? 0.494 : w, id === 'knife' ? 0.64 : 0.47)
   }
   for (const id of ['pot', 'pan']) fixed[id] = content[id]
+  makerMark(base.mix, 0.12, 0.128, 0xffedc9)
+  const flow = {
+    pan: stirredContents(content.pan, 11),
+    pot: stirredContents(content.pot, 3.4),
+    mix: stirredContents(content.mix, 6),
+  }
   const probeScreen = digital(base.probe, 0, -0.017, 0.014, 0.054, 0.029, [0, 0, half])
   const steakPivot = group(items.pan, 0, 0.044, 0, -0.183)
   const steakFace = group(steakPivot)
@@ -144,14 +165,18 @@ export function presentation(view, g, volumes) {
         if (loc === 'home') restPose(id, object)
         else {
           object.position.set(x, y, z)
-          if (flat) object.rotation.set(id === 'knife' ? 0 : -half, 0, id === 'knife' ? half : 0)
+          if (flat)
+            object.rotation.set(id === 'knife' ? 0 : -half, g.items[id].yaw, id === 'knife' ? half : 0, 'YXZ')
         }
-        if (id === 'plate' && loc === 'pass') object.rotation.y = -half
+        if (id === 'plate' && loc === 'pass') object.rotation.y = g.items.plate.yaw
         if (loc === 'home' && fridgeItems.includes(id)) object.position.y += 0.004
         if (id === 'knife' && loc === 'home') {
           shadowObj.rotation.z = -0.209
           shadowObj.position.set(0.172, BOARD + 0.001, 0.222)
-        } else shadowObj.position.set(x, y + (flat ? -0.016 : 0.0008), z)
+        } else {
+          if (id === 'knife') shadowObj.rotation.z = -g.items[id].yaw
+          shadowObj.position.set(x, flat ? COUNTER + 0.001 : y + 0.0008, z)
+        }
       }
     }
   }
@@ -171,18 +196,17 @@ export function presentation(view, g, volumes) {
     }
     for (const id of ['tongs', 'spatula', 'ladle']) setChild(content[id], inTool(g, id))
     setChild(base.plate, plateModel(g))
+    setChild(content.plate, platedBroth(g))
+    content.plate.position.y = 0.02 + c.plate.soup * 0.021
     setChild(content.mix, mixture(g, cracked))
     setChild(content.sheet, trayContents(g))
     setChild(fixed.pan, panContents(g))
     setChild(fixed.pot, potContents(g))
     steakPivot.visible = g.loc('steak') === 'pan' && !c.plate.main && !g.load.tongs
     if (steakPivot.visible) {
-      const brown = c.sear.map((side) => side >= 57)
-      const stage = c.burn > 32 ? 3 : brown[0] && brown[1] ? 2 : brown[0] || brown[1] ? 1 : 0
-      const portion = food('steak', { stage })
-      const inverted = stage === 1 && brown[1]
-      portion.position.y = inverted ? 0.019 : -0.019
-      portion.rotation.x = inverted ? PI : 0
+      const faces = steakFaces(c)
+      const portion = food('steak', { stage: Number(!!faces[0]) + Number(!!faces[1]), faces })
+      portion.position.y = -0.019
       setChild(steakFace, portion)
     }
     const cleanFood = items.steak
@@ -208,7 +232,9 @@ export function presentation(view, g, volumes) {
       actions.fill(null)
       last.stage = undefined
       gestures.fill(null)
+      for (const vessel of Object.values(flow)) vessel.reset()
     }
+    if (e.type === 'spill') spill.splash(e.point)
     if (e.type === 'serve') {
       chef.approve()
       actions.fill(null)
@@ -221,7 +247,15 @@ export function presentation(view, g, volumes) {
     let pos = volumes.get(target)?.center || items[target]?.position
     if (e.type === 'cut' && e.id) pos = vec().copy(cutPoint(g, e.id, g.items[e.id].cuts - 1))
     if (!pos) return
-    actions[e.hand] = { id, hand: e.hand, type: e.type, target, to: pos.clone(), progress: 0 }
+    actions[e.hand] = {
+      id,
+      physical: e.physical,
+      hand: e.hand,
+      type: e.type,
+      target,
+      to: pos.clone(),
+      progress: 0,
+    }
   }
   function defaultHeld(id, hand, p) {
     const pivot = pointers[hand]
@@ -235,12 +269,12 @@ export function presentation(view, g, volumes) {
     else
       temp.set(
         (hand === 0 ? 1 : -1) * Math.min(heavy ? 0.239 : 0.276, camera.aspect * vf * 0.71) + pivot.x * 0.035,
-        -vf * (heavy ? 0.8 : thick ? 0.89 : tool ? 0.67 : 0.68),
+        -vf * (heavy ? 0.52 : thick ? 0.81 : tool ? 0.61 : 0.63),
         -k,
       )
     temp.applyQuaternion(camera.quaternion).add(camera.position)
     p.position.copy(temp)
-    p.rotation.set(0, view.pose.yaw, 0, 'YXZ')
+    p.rotation.set(0, view.pose.yaw + g.items[id].yaw, 0, 'YXZ')
     if (cut) p.rotateY(0.41).rotateX(0.13)
     else if (tool && !['mitt', 'towel'].includes(id)) p.rotateY(0.26).rotateX(g.load[id] ? -1.34 : -0.94)
   }
@@ -307,12 +341,13 @@ export function presentation(view, g, volumes) {
       g.revision,
       cracked,
       Math.ceil(c.foam * 6),
-      Math.floor(clamp((c.egg - 31) / 40, 0, 1) * 9),
-      c.sear[0] >= 57,
-      c.sear[1] >= 57,
+      c.foam === 1,
+      eggStage(c),
+      ...steakFaces(c),
       c.onion > 210,
-      c.core >= 52,
-      c.burn > 32,
+      fishStage(c),
+      brothLevel(c),
+      browning(c),
     ].join('/')
     if (stage !== last.stage) {
       volumes.refresh()
@@ -332,7 +367,18 @@ export function presentation(view, g, volumes) {
     // Reset the transient poses even when another action interrupts a stroke.
     steakPivot.position.y = 0.044
     steakPivot.rotation.x = c.face * PI
-    fixed.pan.rotation.y = fixed.pot.rotation.y = content.mix.rotation.y = 0
+    for (const id of movable) {
+      const loc = g.loc(id)
+      if (g.held(id) || !items[id].visible) continue
+      if (['mix', 'plate', 'sheet'].includes(id) || loc === 'prepMat' || loc === 'board' || loc === 'loose') {
+        const yaw = g.items[id].yaw
+        if (items[id].rotation.y !== yaw) {
+          items[id].rotation.y = yaw
+          if (id === 'knife') shadow[id].rotation.z = -yaw
+          renderer.shadowMap.needsUpdate = true
+        }
+      }
+    }
     base.eggs.visible = !(g.held('eggs') && actions.some((a) => a?.type === 'crack'))
     wrapped.visible = false
     for (let hand = 0; hand < 2; hand++) {
@@ -346,19 +392,28 @@ export function presentation(view, g, volumes) {
       }
       if (id) {
         const obj = items[id]
+        // Never attach an untracked VR tool to the desktop camera.
+        obj.visible = !!hold || !renderer.xr.isPresenting
+        if (!obj.visible) continue
         if (hold) {
           obj.position.copy(hold.position)
           obj.quaternion.copy(hold.orientation)
         } else {
           defaultHeld(id, hand, obj)
-          if (active) perform(obj, id, active.to, active.kind, active.progress ?? null, active.target)
-          else if (motion && motion.id === id && motion.progress < 1)
+          if (active && active.tool === id) {
+            obj.position.copy(active.position)
+            obj.quaternion.copy(active.quaternion)
+          } else if (motion && !motion.physical && motion.id === id && motion.progress < 1)
             perform(obj, id, motion.to, motion.type, motion.progress, motion.target)
         }
         if (g.items[id].withMitt) {
           wrapped.visible = true
           wrapped.position
-            .set(id === 'pan' ? -0.272 : 0.188, id === 'pan' ? 0.081 : 0.137, id === 'pan' ? 0.158 : 0)
+            .set(
+              id === 'sheet' ? 0.195 : id === 'pan' ? -0.272 : 0.188,
+              id === 'sheet' ? 0.012 : id === 'pan' ? 0.081 : 0.137,
+              id === 'pan' ? 0.158 : 0,
+            )
             .applyQuaternion(obj.quaternion)
             .add(obj.position)
           wrapped.quaternion.copy(obj.quaternion)
@@ -370,15 +425,25 @@ export function presentation(view, g, volumes) {
         steakPivot.position.y += Math.sin(k * PI) * 0.134
         steakPivot.rotation.x = (c.face ? k : 1 - k) * PI
       }
-      if (motion?.type === 'stir') {
-        const target = fixed[motion.target] || content.mix
-        target.rotation.y = Math.sin(Math.min(1, motion.progress) * PI) * 0.66
+      const stirring = hold || active
+      if (!g.paused && id && stirring?.stir) {
+        flow[stirring.stir].touch(stirring.stirX, stirring.stirZ)
+      } else if (!g.paused && !motion?.physical && motion?.type === 'stir') {
+        const phase = motion.progress * PI * 2
+        flow[motion.target]?.touch(0.63 * Math.cos(phase), 0.63 * Math.sin(phase))
       }
+    }
+    if (!g.paused) {
+      flow.pan.step(dt)
+      flow.pot.step(dt)
+      flow.mix.step(dt)
     }
     for (const name of ['fridge', 'oven']) {
       const axis = name === 'fridge' ? 'y' : 'x',
         door = controls.doors[name]
-      const target = g.open[name] ? (name === 'fridge' ? -1.78 : 1.54) : 0
+      const target =
+        (name === 'fridge' ? -1.78 : 1.54) *
+        (manual.pull?.id === name ? manual.pull.value : Number(g.open[name]))
       door.rotation[axis] = T.MathUtils.damp(door.rotation[axis], target, 11, dt)
     }
     const showShelves = g.open.fridge || Math.abs(controls.doors.fridge.rotation.y) > 0.009
@@ -386,16 +451,24 @@ export function presentation(view, g, volumes) {
       if (g.loc(id) === 'home') items[id].visible = shadow[id].visible = showShelves
     }
     const drawer = controls.doors.drawer
-    drawer.position.z = T.MathUtils.damp(drawer.position.z, 0.513 + (g.open.drawer ? 0.349 : 0), 14, dt)
+    drawer.position.z = T.MathUtils.damp(
+      drawer.position.z,
+      0.513 + 0.349 * (manual.pull?.id === 'drawer' ? manual.pull.value : Number(g.open.drawer)),
+      14,
+      dt,
+    )
     if (g.loc('probe') === 'home') items.probe.position.z = drawer.position.z - 0.147
+    if (manual.pull) last.door = 0.38
     if (last.door > 0) {
       last.door -= dt
       renderer.shadowMap.needsUpdate = true
     }
     controls.water.visible = g.water > 0
     const reading =
-      c.check === null || !g.probeDirty ? '--°C' : (Math.floor(c.check * 10) / 10).toFixed(1) + '°C'
-    probeScreen(reading, c.check !== null && c.check < 63 ? '#ff9742' : '#ccffbf')
+      c.lastReading === null || !g.probeDirty
+        ? '--°C'
+        : (Math.floor(c.lastReading * 10) / 10).toFixed(1) + '°C'
+    probeScreen(reading, c.lastReading !== null && c.lastReading < 63 ? '#ff9742' : '#ccffbf')
     controls.water.rotation.y = t * 6
     controls.display(clockText(g.timer.remaining), g.timer.done ? '#ff8734' : '#dcffb5')
     controls.stove.countdown(clockText(g.timer.remaining))
@@ -426,7 +499,19 @@ export function presentation(view, g, volumes) {
       strobe.opacity = 0.65 + 0.24 * Math.sin(t * 4)
     }
     chef.update(t, dt, renderer.xr.isPresenting ? view.player.position : camera.position, g)
-    return fx.update(t, actions, volumes, items)
+    settleBowl(items.plate, content.plate, c.plate.soup, g.held('plate'), dt)
+    spill.update(dt)
+    return fx.update(t, actions, volumes, items, gestures, grip)
   }
-  return { render, action, pointers, grip, gestures, chef }
+  return {
+    set pull(v) {
+      manual.pull = v
+    },
+    render,
+    action,
+    pointers,
+    grip,
+    gestures,
+    chef,
+  }
 }

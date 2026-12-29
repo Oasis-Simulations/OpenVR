@@ -21,8 +21,24 @@ import {
   burnerOf,
   timerButtons,
 } from './layout.js'
-import { cookStep, newCook, READY } from './cooking.js'
+import { supportedRest, flatSize } from './worktop.js'
+import {
+  cookStep,
+  newCook,
+  READY,
+  FOLDS,
+  SET,
+  heatAlert,
+  ruined,
+  canLoadOven,
+  canLiftSteak,
+  needsBroth,
+  LADLE,
+  garlicReady,
+  stockReady,
+} from './cooking.js'
 import { guidance } from './guide.js'
+import { turnDelta, localPoint } from './motion.js'
 
 export const SAVE_KEY = 'cucina-v1'
 const raw = ['steak', 'salmon']
@@ -32,7 +48,16 @@ export const handPlace = (hand) => 'hand' + hand
 export const prettyName = (g, id) => (id === 'plate' && g.id === 'soup' ? 'Soup bowl' : nameOf(id))
 
 function freshItem(id) {
-  return { id, place: 'home', clean: !produce.includes(id), cuts: 0, dry: false, placed: false, loose: null }
+  return {
+    id,
+    place: 'home',
+    clean: !produce.includes(id),
+    cuts: 0,
+    yaw: 0,
+    dry: false,
+    placed: false,
+    loose: null,
+  }
 }
 
 export class Kitchen {
@@ -48,6 +73,8 @@ export class Kitchen {
     this.voice = save?.voice !== false
     this.assist = save?.assist !== false
     this.motion = save?.motion !== false
+    this.handsOn = save?.handsOn !== false
+    this.haptics = save?.haptics !== false
     this.seated = save?.seated === true
     this.clockRate = CLOCK_RATES.includes(save?.clockRate) ? save.clockRate : CLOCK_RATES[0]
     for (const { id } of RECIPES) {
@@ -57,8 +84,8 @@ export class Kitchen {
     this.start(index)
   }
   snapshot() {
-    const { records, sound, voice, assist, motion, seated, clockRate } = this
-    return { records, sound, voice, assist, motion, seated, clockRate }
+    const { records, sound, voice, assist, handsOn, haptics, motion, seated, clockRate } = this
+    return { records, sound, voice, assist, handsOn, haptics, motion, seated, clockRate }
   }
   start(index) {
     this.index = clamp(Math.trunc(index) || 0, 0, RECIPES.length - 1)
@@ -75,12 +102,14 @@ export class Kitchen {
     this.time = 0
     this.water = 0
     this.washing = 0
-    this.dirty = this.warned = this.tongsDirty = this.probeDirty = false
+    this.dirty = this.tongsDirty = this.probeDirty = false
     this.washStep = 0
     this.hurry = false
     this.faults = {}
     this.notice = ''
     this.noteTime = 0
+    this.noteKind = ''
+    this.timerEdit = 0
     this.heard = new Set()
     this.chapter = 0
     this.events.length = 0
@@ -105,6 +134,17 @@ export class Kitchen {
   }
   held(id) {
     return this.hands.includes(id)
+  }
+  turn(id, angle) {
+    const item = this.items[id]
+    const inspecting = id === 'plate' && this.menu === 'inspect' && item?.place === 'pass'
+    if (!item || (this.paused && !inspecting) || !Number.isFinite(angle)) return
+    const yaw = turnDelta(0, item.yaw + angle)
+    if (item.place === 'loose' && !supportedRest(id, item.loose, yaw, false)) return
+    item.yaw = yaw
+    // Asymmetric handles and cut portions rotate about a point offset
+    // from the centre of the picking volume.
+    if ((item.place === 'loose' && flatSize[id]) || (item.cuts && !this.held(id))) this.revision++
   }
   stationOf(id) {
     const place = this.loc(id)
@@ -161,7 +201,7 @@ export class Kitchen {
   }
   get canServe() {
     const { plate: p } = this.cook
-    if (!this.safe || this.loc('plate') !== 'pass') return false
+    if (ruined(this.cook) || !this.safe || this.loc('plate') !== 'pass') return false
     if (this.id === 'caprese')
       return (
         p.tomato === 4 &&
@@ -170,7 +210,7 @@ export class Kitchen {
         this.cook.oil > 0 &&
         this.cook.salt > 0
       )
-    if (this.id === 'eggs') return p.main && this.loc('chives') === 'plate'
+    if (this.id === 'eggs') return this.cook.eggPeak >= SET && p.main && this.loc('chives') === 'plate'
     if (this.id === 'soup') return p.soup === 2
     if (this.id === 'steak') return p.main && this.cook.rest >= 180 && this.cook.check >= READY
     return p.main && this.cook.check >= READY
@@ -181,7 +221,11 @@ export class Kitchen {
     if (this.paused) return
     this.time += dt
     this.water = Math.max(0, this.water - dt)
-    const seconds = dt * (this.hurry ? 48 : this.clockRate)
+    // Stop fast-forward at the alarm, even if it falls between frames.
+    // The rest of the frame runs at the selected cooking pace.
+    const timer = this.timer
+    const fast = this.hurry ? Math.min(dt, timer.running ? timer.remaining / 48 : dt) : 0
+    const seconds = fast * 48 + (dt - fast) * this.clockRate
     if (this.washing > 0) {
       this.water = Math.max(this.water, 0.2)
       this.washing = Math.max(0, this.washing - seconds)
@@ -192,12 +236,12 @@ export class Kitchen {
     }
     // Integrate in small increments, including during accelerated waiting.
     for (let left = seconds; left > 0; left -= 0.6) cookStep(this, Math.min(0.6, left))
-    const timer = this.timer
+    heatAlert(this)
     if (timer.running) {
       timer.remaining = Math.max(0, timer.remaining - seconds)
       if (timer.remaining < 0.001) {
         timer.done = true
-        timer.running = false
+        timer.running = this.hurry = false
         timer.remaining = 0
         this.emit('alarm')
         this.feedback('Time’s up. Check your food.', 'good', 4)
@@ -225,13 +269,12 @@ export class Kitchen {
   timerChanged() {
     const { running, remaining } = this.timer
     if (
-      running &&
       this.id === 'salmon' &&
-      remaining >= 600 &&
-      remaining <= 900 &&
-      this.loc('sheet') === 'oven'
+      this.loc('sheet') === 'oven' &&
+      this.cook.core < READY &&
+      this.cook.roast < 560
     )
-      this.cook.ovenTime = true
+      this.cook.ovenTime = running && remaining + this.cook.roast >= 595 && remaining <= 900
     this.emit('timer')
     const label = running ? 'Timer running · ' : 'Timer paused · '
     this.feedback(
@@ -240,7 +283,8 @@ export class Kitchen {
     )
   }
   timerPreset() {
-    if (this.id === 'salmon') return 720
+    if (this.id === 'salmon')
+      return this.loc('sheet') === 'oven' ? Math.max(60, Math.ceil((720 - this.cook.roast) / 15) * 15) : 720
     if (this.id === 'steak') return this.cook.plate.main ? 180 : 90
     if (this.id === 'soup') return this.cook.boiled ? 720 : 240
     return 120
@@ -290,18 +334,37 @@ export class Kitchen {
     if (!id) return
     const item = this.items[id]
     item.place = place || item.from || 'home'
+    if (['board', 'prepMat'].includes(item.place)) this.allocate(item, item.place)
+    if (!place && item.place === 'loose' && !supportedRest(id, item.loose, item.yaw, false)) {
+      item.yaw = item.restYaw
+    }
     if (item.withMitt) {
       const mitt = this.items.mitt
       mitt.place = mitt.from || 'home'
       item.withMitt = false
     }
-    if (id === 'probe' && this.probeDirty) {
-      item.loose = { x: -1.549, y: 0.939, z: 0.181, station: 'sink' }
+    if ((id === 'probe' && this.probeDirty) || (id === 'tongs' && this.tongsDirty)) {
+      item.yaw = 0
+      item.loose = { x: id === 'probe' ? -1.549 : -1.644, y: 0.939, z: 0.181, station: 'sink' }
       item.place = 'loose'
     }
-    if (item.place === 'home') item.loose = null
+    if (item.place === 'home') {
+      item.loose = null
+      if (flatSize[id]) item.yaw = 0
+    }
     this.hands[hand] = null
     this.revision++
+  }
+  moveVessel(from) {
+    const id = this.hands[from],
+      to = 1 - from
+    if (!['plate', 'mix'].includes(id) || this.hands[to] || this.dirty || this.paused || this.washing)
+      return false
+    this.hands[from] = null
+    this.hands[to] = id
+    this.items[id].place = handPlace(to)
+    this.revision++
+    return true
   }
   putBack(hand, quiet = false) {
     const id = this.hands[hand]
@@ -317,6 +380,9 @@ export class Kitchen {
   grab(id, hand = 0) {
     const item = this.items[id]
     if (!item || this.held(id) || this.paused || this.washing > 0) return false
+    if (this.dirty && !['towel', 'soap'].includes(id))
+      return this.feedback('Wash your hands at the sink after handling raw food.', 'warn')
+    if (this.load[this.hands[hand]]) return this.feedback('Set the food down or return the utensil first.')
     if (fridgeItems.includes(id) && item.place === 'home' && !this.open.fridge)
       return this.door('fridge', true)
     if (id === 'probe' && item.place === 'home' && !this.open.drawer) return this.door('drawer', true)
@@ -326,20 +392,20 @@ export class Kitchen {
       if (this.cook.degrees[id] > 52 && this.hands[hand] !== 'mitt')
         return this.feedback('Use a dry oven mitt on the hand gripping the hot handle.', 'warn')
     }
+    if (id === 'steak' && this.load.tongs === 'raw') return false
     if (item.place === 'oven') return this.feedback('Use a dry oven mitt to take out the tray.', 'warn')
     if (item.place === 'pass' && this.canServe)
       return this.feedback('Ring the brass bell to serve your dish.')
     if (['pot', 'pan', 'mix', 'plate', 'sheet'].includes(item.place))
       return this.feedback('Use the right utensil to lift food out.')
     if (id === 'steak' && item.place === 'rest') return this.feedback('Use tongs to handle the raw steak.')
-    if (id === 'sheet' && this.cook.roast > 0 && this.hands[hand] !== 'mitt')
+    if (id === 'sheet' && this.cook.degrees.sheet > 52 && this.hands[hand] !== 'mitt')
       return this.feedback('The tray is hot. Use the oven mitt.', 'warn')
-    if (this.dirty && !['towel', 'soap'].includes(id))
-      return this.feedback('Wash your hands at the sink after handling raw food.', 'warn')
-    item.withMitt = pans.includes(id) && this.hands[hand] === 'mitt'
+    item.withMitt = (pans.includes(id) || id === 'sheet') && this.hands[hand] === 'mitt'
     if (item.withMitt) this.store(hand, id)
     else if (this.hands[hand]) this.putBack(hand, true)
     item.from = item.place
+    if (item.from === 'loose') item.restYaw = item.yaw
     item.place = handPlace(hand)
     this.hands[hand] = id
     this.emit('grab', { id, hand })
@@ -352,7 +418,8 @@ export class Kitchen {
       )
     return true
   }
-  placeLoose(hand, point) {
+  placeLoose(hand, point, heading) {
+    if (this.dirty || this.washing || this.paused || !point) return false
     const id = this.hands[hand]
     if (
       !id ||
@@ -360,10 +427,16 @@ export class Kitchen {
       raw.includes(id) ||
       id === 'eggs' ||
       this.load[id] ||
-      (id === 'sheet' && this.cook.roast > 0)
+      (id === 'probe' && this.probeDirty) ||
+      (id === 'tongs' && this.tongsDirty) ||
+      (id === 'sheet' && this.cook.degrees.sheet > 52)
     )
       return false
-    this.items[id].loose = { ...point }
+    const item = this.items[id]
+    const rest = supportedRest(id, point, heading ?? item.yaw)
+    if (!rest) return false
+    item.loose = rest.point
+    item.yaw = rest.yaw
     this.store(hand, 'loose')
     this.emit('place', { id, hand })
     return true
@@ -376,23 +449,26 @@ export class Kitchen {
   }
   wash(hand, id) {
     const held = this.hands[hand]
-    if (raw.includes(held) || held === 'eggs' || this.load[held] === 'raw')
+    if (id !== 'soap' && (raw.includes(held) || held === 'eggs' || this.load[held] === 'raw'))
       return this.feedback('Never wash raw meat, fish or eggs. Splashes spread germs.', 'warn')
-    if (this.load[held]) return this.feedback('Put the food down before washing the utensil.')
-    this.water = 1.3
-    if (held === 'probe' || held === 'tongs') {
-      if (held === 'probe') {
-        this.probeDirty = false
-        this.items.probe.from = 'home'
-      } else this.tongsDirty = false
-      this.feedback('Washed the ' + lower(held) + ' with hot, soapy water.', 'good')
-      this.emit('water', { hand })
-      return true
-    }
-    if (this.dirty || id === 'soap' || !held) {
+    if (!this.dirty && this.load[held]) return this.feedback('Put the food down before washing the utensil.')
+    const cleaningTool = (held === 'probe' && this.probeDirty) || (held === 'tongs' && this.tongsDirty)
+    if (this.dirty || (id === 'soap' && !cleaningTool) || !held) {
+      // Both hands are needed. Put food and tools back on their own
+      // surfaces before beginning the timed wash, including in VR.
+      for (const h of [0, 1]) this.putBack(h, true)
       this.washStep = this.guide().step
       this.washing = 20
       this.water = 0.2
+      this.emit('water', { hand })
+      return true
+    }
+    this.water = 1.3
+    if (held === 'probe' || held === 'tongs') {
+      if (held === 'probe') this.probeDirty = false
+      else this.tongsDirty = false
+      this.items[held].from = 'home'
+      this.feedback('Washed the ' + lower(held) + ' with hot, soapy water.', 'good')
       this.emit('water', { hand })
       return true
     }
@@ -418,26 +494,39 @@ export class Kitchen {
       const extra = occupied.find((v) => !this.relevant(v.id))
       if (!this.relevant(id) || !extra)
         return this.feedback('Move a portion to the prep tray to clear some space.')
-      if (Object.values(this.items).filter((v) => v.place === 'prepMat').length < 4) {
-        extra.slot = this.freeSlot('prepMat')
-        extra.place = 'prepMat'
-        this.feedback(prettyName(this, extra.id) + ' set aside on the prep tray.')
-      } else {
-        extra.place = 'loose'
-        extra.loose = { x: 1.582, y: 0.935, z: -0.221, station: 'prep' }
-        this.feedback(prettyName(this, extra.id) + ' set aside beside the prep tray.')
-      }
+      this.allocate(extra, 'prepMat')
+      this.feedback(prettyName(this, extra.id) + ' set aside beside the board.')
     }
-    this.items[id].slot = this.freeSlot('board')
     return this.place(hand, 'board')
   }
-  freeSlot(place) {
-    const taken = new Set(
-      Object.values(this.items)
-        .filter((v) => v.place === place)
-        .map((v) => v.slot),
-    )
-    return [0, 1, 2, 3].find((i) => !taken.has(i)) ?? 0
+  allocate(item, place) {
+    // A second hand can fill a slot while the first hand is busy. Recheck
+    // capacity even on a cancelled drag or after removing just one slice.
+    for (const dest of place === 'board' ? ['board', 'prepMat'] : ['prepMat']) {
+      const taken = new Set(
+        Object.values(this.items)
+          .filter((v) => v !== item && v.place === dest)
+          .map((v) => v.slot),
+      )
+      const slots = dest === 'board' ? [0, 1, 2] : [0, 1, 2, 3]
+      const slot =
+        slots.includes(item.slot) && !taken.has(item.slot) ? item.slot : slots.find((n) => !taken.has(n))
+      if (slot !== undefined) {
+        item.slot = slot
+        item.place = dest
+        return
+      }
+    }
+    const others = Object.values(this.items).filter((v) => v !== item && v.place === 'loose')
+    for (let i = 0; i < 12; i++) {
+      const x = 1.582 - 0.19 * (i % 6),
+        z = -0.221 - 0.16 * Math.floor(i / 6)
+      if (others.some((v) => Math.hypot(v.loose.x - x, v.loose.z - z) < 0.15)) continue
+      item.place = 'loose'
+      item.loose = { x, y: 0.935, z, station: 'prep' }
+      return
+    }
+    item.place = 'home'
   }
   cut(id, hand, accuracy = 1) {
     if (this.loc(id) !== 'board' || !cutCount[id]) {
@@ -448,7 +537,7 @@ export class Kitchen {
     if (this.chopped(id)) return this.feedback('Those pieces are ready to move.')
     this.items[id].cuts++
     const done = this.chopped(id)
-    if (accuracy < 0.39) this.fault('cut', 'Follow the cut guide for even pieces.', 5)
+    if (this.relevant(id) && accuracy < 0.39) this.fault('cut', 'Follow the cut guide for even pieces.', 5)
     this.emit('cut', { id, hand, done })
     this.revision++
     if (done) this.feedback(prettyName(this, id) + ' ready.', 'good', 1.3)
@@ -468,22 +557,43 @@ export class Kitchen {
       return this.feedback('Check the recipe for where to add the ' + lower(id) + '.')
     if (this.id === 'caprese' && c.plate.sequence.length < 8)
       return this.feedback('Alternate all eight slices before dressing the salad.')
+    if (this.id === 'eggs' && this.loc('eggs') === 'pan') return this.feedback('The mixing bowl is empty.')
     if (this.id === 'eggs' && c.cracked < 3) return this.feedback('Crack all three eggs into the bowl first.')
     if (this.id === 'steak' && kind !== 'oil' && !this.items.steak.dry)
       return this.feedback('Season the steak after drying it.')
-    if (this.id === 'salmon' && (!this.items.salmon.dry || this.cook.roast > 0))
+    if (
+      this.id === 'salmon' &&
+      (!this.items.salmon.dry || this.cook.roast > 0 || this.loc('sheet') === 'oven')
+    )
       return this.feedback('Season the dry fillet on the tray before baking it.')
     if (this.id === 'steak' && kind === 'oil' && id !== 'searOil')
       return this.feedback('Choose the sunflower oil by the skillet for high heat.')
     if (this.id !== 'steak' && id === 'searOil')
       return this.feedback('Use the green bottle of olive oil for this recipe.')
+    const toppingUp = kind === 'stock' && needsBroth(c)
     if (kind === 'stock') {
-      if (c.tomato < 180 || c.baseStirs < 2 || this.loc('tomato') !== 'pot')
+      if (toppingUp && c.heat.right)
+        return this.feedback('Switch off the burner before replacing the lost broth.', 'warn')
+      if (!stockReady(c) || this.loc('tomato') !== 'pot')
         return this.feedback('Stir and soften the tomatoes before adding stock.')
-      if (!c.stock) c.degrees.pot = 43
+      if (!c.stock) {
+        if (c.baseStirs < 2) this.fault('tomato', 'Stir the tomatoes as their juices reduce.', 6)
+        c.degrees.pot = 43
+        c.unstirred = 0
+        c.liquid = 1
+      } else {
+        // Mixing more stock into the remaining broth cools it. Include
+        // the pot's stored heat even if the last of the liquid boiled off.
+        const added = Math.min(1.35 - c.liquid, portion * 0.5)
+        c.degrees.pot += ((20 - c.degrees.pot) * added) / (0.3 + c.liquid + added)
+        c.liquid += added
+        if (toppingUp && !this.faults.spill)
+          this.fault('liquid', 'Keep a gentle simmer to avoid boiling away too much broth.', 15)
+      }
     }
     c[kind] += portion
-    if (c[kind] > 1.45) this.fault(kind, 'Use less ' + lower(id) + ' next time. Measure as you go.', 8)
+    if (c[kind] > 1.45 && !toppingUp)
+      this.fault(kind, 'Use less ' + lower(id) + ' next time. Measure as you go.', 8)
     this.emit('pour', { id, target, hand })
     this.revision++
     const amount =
@@ -505,10 +615,10 @@ export class Kitchen {
     if (this.id !== 'eggs') return this.feedback('The mixing bowl is used for the herb scramble.')
     if (id === 'eggs' && c.cracked < 3) {
       c.cracked++
+      this.dirty = true
       this.emit('crack', { id, hand, target: 'mix' })
       if (c.cracked === 3) {
         this.store(hand, 'mix')
-        this.dirty = true
       }
       this.revision++
       return true
@@ -530,28 +640,35 @@ export class Kitchen {
   }
   checkTemperature(hand, target) {
     const c = this.cook
+    if (c.plate.main || this.load.tongs === 'steak' || this.load.spatula === 'salmon')
+      return this.feedback('The food has already been lifted out.')
     if (this.probeDirty) return this.feedback('Wash the probe at the sink before checking again.', 'warn')
     if (
       (target === 'pan' && this.loc('steak') !== 'pan') ||
       (target === 'sheet' && (this.loc('salmon') !== 'sheet' || this.loc('sheet') === 'oven'))
     )
       return this.feedback('Check the thickest part after moving the tray clear of the oven.')
-    c.check = c.core
+    // Keep the actual current reading separate from evidence that this
+    // serving already reached temperature before resting.
+    c.lastReading = c.core
+    if (c.check < READY || c.core >= READY) c.check = c.core
     this.probeDirty = true
     this.emit('probe', { hand, target })
-    const safe = c.core >= READY
-    this.feedback(
-      (Math.floor(c.core * 10) / 10).toFixed(1) +
-        '°C · ' +
-        (safe ? 'Safe temperature reached' : 'Keep cooking to at least 63°C'),
-      safe ? 'good' : 'warn',
-      4,
-    )
+    const safe = c.check >= READY
+    const reading =
+      c.core >= READY
+        ? 'Safe temperature reached'
+        : safe
+          ? 'Cooling after cooking'
+          : 'Keep cooking to at least 63°C'
+    this.feedback((Math.floor(c.core * 10) / 10).toFixed(1) + '°C · ' + reading, safe ? 'good' : 'warn', 4)
     return true
   }
   skillet(hand) {
     const id = this.hands[hand],
       c = this.cook
+    if (c.plate.main || this.load.spatula === 'scramble' || this.load.tongs === 'steak')
+      return this.feedback('The food has already been lifted out.')
     if (this.id === 'eggs') {
       if (id === 'butter') return this.place(hand, 'pan')
       if (id === 'mix') {
@@ -564,8 +681,22 @@ export class Kitchen {
         return true
       }
       if (id === 'spatula' && this.loc('eggs') === 'pan' && !c.plate.main) {
-        if (c.egg >= 71 && c.folds >= 5 && !c.heat.left) return this.scoop(id, 'scramble', hand)
-        c.folds++
+        if (c.eggPeak >= SET) {
+          if (!this.heatOff('left')) return false
+          if (c.folds < 5)
+            this.fault(
+              'folds',
+              'Fold as the eggs set to avoid a tough layer on the bottom.',
+              Math.min(20, 5 * (5 - c.folds)),
+            )
+          return this.scoop(id, 'scramble', hand)
+        }
+        if (!c.heat.left) this.feedback('The egg is still liquid. Keep cooking gently on low.')
+        if (c.eggPeak >= FOLDS[c.folds] && c.foldDelay === 0 && c.degrees.pan > 65) {
+          c.folds++
+          c.foldDelay = 9
+        }
+        c.sinceFold = 0
         this.emit('stir', { hand, target: 'pan' })
         this.revision++
         return true
@@ -587,10 +718,12 @@ export class Kitchen {
       }
       if (this.loc('steak') !== 'pan' || c.plate.main)
         return this.feedback('Use the tongs to lift the seasoned steak.')
-      if (c.check >= READY && c.bastes >= 3 && Math.min(...c.sear) >= 78 && !c.heat.left) {
+      if (canLiftSteak(c)) {
+        if (this.probeDirty) return this.feedback('Wash the thermometer before lifting the steak.', 'warn')
         if (this.tongsDirty) return this.feedback('Wash the raw tongs at the sink before plating.', 'warn')
         return this.scoop(id, 'steak', hand)
       }
+      if (c.core < READY || Math.min(...c.sear) < 78) this.tongsDirty = true
       c.face = 1 - c.face
       c.turned = true
       this.emit('flip', { hand })
@@ -607,6 +740,11 @@ export class Kitchen {
     if (id === 'spoon') {
       if (['butter', 'rosemary', 'garlic'].some((i) => this.loc(i) !== 'pan'))
         return this.feedback('Add butter, garlic and rosemary before basting.')
+      if (c.foam < 1 || c.degrees.pan < 75) return this.feedback('Wait for the butter to foam on low heat.')
+      if (c.panned - c.lastBaste < 2.5)
+        return this.feedback('Let the butter pool before spooning it over again.')
+      c.basting = 40
+      c.lastBaste = c.panned
       c.bastes++
       this.emit('baste', { hand })
       this.revision++
@@ -620,28 +758,36 @@ export class Kitchen {
       c = this.cook
     if (id === 'spoon') {
       if (this.loc('onion') !== 'pot') return this.feedback('Add diced onion to the oil first.')
+      if (c.degrees.pot > 65) c.unstirred = 0
       if (this.loc('basil') === 'pot') c.finish++
       else if (c.stock) {
         // Each five-minute window needs a fresh sweep. Early stirring
         // cannot stand in for scraping the bottom later in the simmer.
-        if (c.boiled && c.heat.right === 1)
-          c.simmerStirs = Math.min(3, Math.floor(c.simmer / 300) + 1, c.simmerStirs + 1)
-      } else if (this.loc('garlic') !== 'pot') c.stirs++
-      else if (this.loc('tomato') === 'pot') c.baseStirs++
-      else c.aromatics++
+        const window = Math.floor(c.simmer / 300)
+        if (c.boiled && c.heat.right === 1 && c.simmer < 720 && c.lastSweep !== window) {
+          c.lastSweep = window
+          c.simmerStirs++
+        }
+      } else if (this.loc('garlic') !== 'pot') {
+        if (c.degrees.pot > 65) c.stirs = Math.min(3, Math.floor(c.onion / 80) + 1, c.stirs + 1)
+      } else if (this.loc('tomato') === 'pot')
+        c.baseStirs = Math.min(2, Math.floor(c.tomato / 80) + 1, c.baseStirs + 1)
+      else if (c.degrees.pot > 65) c.aromatics++
       this.emit('stir', { hand, target: 'pot' })
       this.revision++
       return true
     }
     if (id === 'ladle') {
-      if (!c.finish || c.simmer < 720 || !this.heatOff('right'))
+      if (!c.finish || c.simmer < 720 || this.loc('pot') !== 'rear' || !this.heatOff('right'))
         return this.feedback('Finish simmering and stir in the basil off heat.')
+      if (needsBroth(c)) return this.feedback('There is too little broth. Add stock before serving.', 'warn')
       if (c.plate.soup >= 2) return this.feedback('Your bowl is full.')
       return this.scoop(id, 'soup', hand)
     }
     if (id === 'basil') {
       if (!this.items[id].clean) return this.feedback('Rinse the fresh leaves before tearing them.')
-      if (c.heat.right || c.simmer < 720) return this.feedback('Save the basil for the end, off heat.')
+      if (c.heat.right || c.simmer < 720 || this.loc('pot') !== 'rear')
+        return this.feedback('Move the pot off the heat before adding basil.')
       return this.place(hand, 'pot')
     }
     if (!['tomato', 'onion', 'garlic'].includes(id)) return this.feedback('Check your soup ingredients.')
@@ -649,9 +795,12 @@ export class Kitchen {
     if (!c.oil) return this.feedback('Coat the pot with olive oil first.')
     if (id === 'garlic' && (c.onion < 240 || c.stirs < 3 || !c.salt))
       return this.feedback('Soften the seasoned onion until translucent first.')
-    if (id === 'tomato' && (!c.aromatics || c.garlic < 30))
-      return this.feedback('Let the garlic cook briefly first.')
-    if (id === 'tomato') c.degrees.pot = 84
+    if (id === 'tomato' && !garlicReady(c)) return this.feedback('Let the garlic cook briefly first.')
+    if (id === 'tomato') {
+      if (!c.aromatics) this.fault('garlic', 'Stir the garlic before it catches on the bottom.', 6)
+      c.degrees.pot = 84
+    }
+    c.unstirred = 0
     return this.place(hand, 'pot')
   }
   scoop(id, contents, hand) {
@@ -685,6 +834,14 @@ export class Kitchen {
       this.dirty = true
       return this.place(hand, slot)
     }
+    if (steak && id === 'tongs' && this.load.tongs === 'raw') {
+      this.load.tongs = ''
+      this.revision++
+      this.emit('place', { id: 'steak', place: 'rest', hand })
+      return true
+    }
+    if (c.plate.main || this.load.tongs === 'raw' || this.load.spatula === 'salmon')
+      return this.feedback('There is no food left on this tray.')
     if (id === 'towel' && this.loc(protein) === slot) {
       this.items[protein].dry = true
       this.emit('wipe', { hand })
@@ -705,8 +862,14 @@ export class Kitchen {
         return this.place(hand, 'sheet')
       }
       if (id === 'probe') return this.checkTemperature(hand, 'sheet')
-      if (id === 'mitt') return this.insertSheet(hand)
+      if (id === 'mitt') {
+        if (c.core >= READY || c.check >= READY)
+          return this.feedback('Check the fish with a clean thermometer before serving.')
+        return this.insertSheet(hand)
+      }
       if (id === 'spatula' && !c.plate.main) {
+        if (c.dial || this.probeDirty)
+          return this.feedback('Turn off the oven and wash the thermometer before plating.')
         if (c.check < READY) return this.feedback('Check the salmon with a clean thermometer first.', 'warn')
         return this.scoop('spatula', 'salmon', hand)
       }
@@ -717,6 +880,9 @@ export class Kitchen {
   }
   insertSheet(hand) {
     const c = this.cook
+    if (this.held('sheet') && this.hands[hand] !== 'sheet')
+      return this.feedback('Move the tray with the hand holding it.')
+    if (c.plate.main || this.load.spatula === 'salmon') return this.feedback('The tray is empty.')
     if (!this.open.oven) return this.door('oven', true)
     if (
       this.id !== 'salmon' ||
@@ -728,14 +894,40 @@ export class Kitchen {
       !this.items.salmon.dry
     )
       return this.feedback('Prepare the salmon, vegetables and seasoning before baking.')
-    if (c.dial !== 3 || c.degrees.oven < 170) return this.feedback('Preheat to 200°C with the door closed.')
+    if (!canLoadOven(c)) return this.feedback('Preheat to 200°C with the door closed.')
     if (this.hands[hand] === 'sheet') this.store(hand, 'oven')
     else this.items.sheet.place = 'oven'
     this.revision++
+    if (this.timer.running && this.timer.remaining >= 595 && this.timer.remaining <= 900) c.ovenTime = true
     this.emit('place', { id: 'sheet', place: 'oven', hand })
     return true
   }
-  onPlate(hand, point) {
+  spill(hand, overPot = false, point) {
+    const bowl = this.hands[hand] === 'plate'
+    if (bowl) {
+      if (!this.cook.plate.soup) return
+      this.cook.plate.soup--
+    } else {
+      if (this.hands[hand] !== 'ladle' || this.load.ladle !== 'soup') return
+      this.load.ladle = ''
+    }
+    if (overPot && !bowl) {
+      this.revision++
+      this.feedback('Soup returned to the pot. Dip again to serve.')
+      return
+    }
+    this.cook.liquid = Math.max(0, this.cook.liquid - LADLE)
+    this.fault('spill', 'Keep the ladle and serving bowl level when carrying soup.', 7)
+    this.emit('spill', { hand, point: point && { x: point.x, y: point.y, z: point.z } })
+    this.revision++
+    this.feedback(
+      bowl
+        ? 'Soup spilled. Level the bowl and replace the lost scoop.'
+        : 'Soup spilled. Dip again and keep the ladle level.',
+      'warn',
+    )
+  }
+  onPlate(hand, point, local = false) {
     const id = this.hands[hand],
       c = this.cook,
       p = c.plate
@@ -743,6 +935,12 @@ export class Kitchen {
       const contents = this.load[id]
       if (contents === 'raw')
         return this.feedback('Keep raw meat off the serving plate. Use the hot skillet.', 'warn')
+      if (
+        (contents === 'soup' && (c.heat.right || this.loc('pot') !== 'rear')) ||
+        (contents === 'salmon' && c.dial) ||
+        (['steak', 'scramble'].includes(contents) && c.heat.left)
+      )
+        return this.feedback('Turn off the heat before plating.', 'warn')
       if (contents === 'soup') p.soup++
       else p.main = true
       this.load[id] = ''
@@ -757,6 +955,7 @@ export class Kitchen {
           return this.feedback('Finish both sets of slices first.')
         // The plate guides a ring. Aim chooses the start and direction,
         // while each slice still needs to be picked up and set down.
+        if (point && !local) point = localPoint(point, this.items.plate.yaw)
         if (!p.sequence.length && point) p.angle = Math.atan2(point.x, point.z)
         if (p.sequence.length === 1 && point)
           p.dir = Math.sin(Math.atan2(point.x, point.z) - (p.angle || 0)) < 0 ? -1 : 1
@@ -764,7 +963,7 @@ export class Kitchen {
           this.fault('pattern', 'Alternate tomato and mozzarella for a balanced bite.', 8)
         p.sequence.push(id)
         p[id]++
-        this.store(hand, p[id] >= 4 ? 'plate' : 'board')
+        this.store(hand, p[id] >= 4 ? 'plate' : this.items[id].from)
         this.emit('plate', { id, hand })
         return true
       }
@@ -778,7 +977,27 @@ export class Kitchen {
       'warn',
     )
   }
+  discard() {
+    if (!ruined(this.cook)) return false
+    const tip = {
+      eggs: 'Keep the skillet on low. Fold as curds form and switch off as soon as the eggs set.',
+      soup: 'Stir across the bottom and lower the heat as soon as the broth boils.',
+      steak: 'Turn each side when brown, lower the heat and wait for the pan to cool before basting.',
+      salmon: 'Check the thickest part early. The timer only rings. It does not turn off the oven.',
+    }[this.id]
+    this.completed = {
+      failed: true,
+      score: 0,
+      stars: 0,
+      suggestions: [{ text: this.cook.damage + ' ruined this batch. ' + tip, loss: 100 }],
+    }
+    this.menu = 'result'
+    this.hurry = this.timer.running = false
+    this.emit('warn')
+    return true
+  }
   serve() {
+    if (this.completed) return false
     if (!this.canServe)
       return this.feedback(
         this.loc('plate') !== 'pass' ? 'Set your finished dish on the serving counter.' : this.guide().text,
@@ -789,18 +1008,23 @@ export class Kitchen {
       this.fault(
         'burn',
         'Lower the heat earlier to avoid browning or drying out the food.',
-        Math.min(30, Math.round(c.burn * 0.42)),
+        Math.min(95, Math.ceil(8 + c.burn * 0.91)),
       )
     if (c.hotSeconds > 66) this.fault('heat', 'Ease back the heat sooner for a gentler cook.', 7)
-    if (c.core > 72) this.fault('done', 'Check earlier so the center stays moist.', 10)
+    if (this.id === 'soup' && c.simmerStirs < 3)
+      this.fault('simmer', 'Stir every few minutes to prevent sticking.', 12)
+    if (this.id === 'soup' && c.stock && c.liquid < 0.6)
+      this.fault('liquid', 'Keep a gentle simmer to avoid boiling away too much broth.', 15)
+    if (this.id === 'eggs' && c.dry > 50) this.fault('dry', 'Lift the curds sooner so they stay tender.', 12)
+    if (c.peak > 72) this.fault('done', 'Check earlier so the center stays moist.', 10)
     if (this.id === 'salmon' && !c.ovenTime)
       this.fault('timer', 'Use a 10–15 minute oven timer as a reminder to check the fish.', 6)
     if (this.id === 'steak' && Math.abs(c.sear[0] - c.sear[1]) > 105)
       this.fault('faces', 'Give both sides similar time against the hot skillet.', 7)
     const suggestions = Object.values(this.faults)
-    const score = Math.max(35, 100 - suggestions.reduce((n, f) => n + f.loss, 0))
-    this.completed = { score, suggestions, stars: score >= 90 ? 3 : score >= 73 ? 2 : 1 }
-    this.records[this.id] = Math.max(score, this.records[this.id] || 0)
+    const score = Math.max(0, 100 - suggestions.reduce((n, f) => n + f.loss, 0))
+    this.completed = { score, suggestions, stars: score >= 90 ? 3 : score >= 73 ? 2 : score >= 50 ? 1 : 0 }
+    if (this.completed.stars > 0) this.records[this.id] = Math.max(score, this.records[this.id] || 0)
     this.menu = 'result'
     this.timer.running = false
     this.hurry = false
@@ -808,6 +1032,27 @@ export class Kitchen {
     this.emit('save')
     this.emit('voice', { index: score >= 90 ? 16 : 17 })
     return true
+  }
+  // Share pickup intent with gesture recognition. A tap can switch tools
+  // after a measurement, while a drop or deliberate pour cannot.
+  willPickUp(target, id, options = {}) {
+    if (
+      options.dropping ||
+      options.explicitPour ||
+      this.load[id] ||
+      target === id ||
+      !movable.includes(target)
+    )
+      return false
+    const goal = this.guide()
+    if (goal.pickup && goal.target === target) return true
+    if (!seasonings.includes(id)) return false
+    const c = this.cook
+    return (
+      (target === 'mix' && c.whisk >= 5) ||
+      (target === 'sheet' && !!(c.oil && c.salt && c.pepper) && this.loc('lemon') === 'sheet') ||
+      (target === 'plate' && this.id === 'caprese' && !!(c.salt && c.oil))
+    )
   }
   // The desktop ray, a tracked controller and the touch interface all call
   // the same operations. Moving the view cannot manipulate the food.
@@ -817,6 +1062,33 @@ export class Kitchen {
       location = this.loc(target),
       c = this.cook
     const { point, reverse = false, value, accuracy, amount } = options
+    if (ruined(c)) {
+      const recovery = this.guide()
+      if (recovery.discard && (target === recovery.target || (target === 'sheet' && this.id === 'salmon')))
+        return this.discard()
+      if (['left', 'right', 'dial'].includes(target)) {
+        // Emergency shutoff stays possible, including while handling raw food.
+        if (target === 'dial' ? c.dial : c.heat[target]) return this.dial(target, 1, 0)
+        return false
+      }
+      if (
+        ['rearPan', 'rearPot', 'frontPan', 'frontPot'].includes(target) &&
+        pans.includes(id) &&
+        target.toLowerCase().endsWith(id)
+      )
+        return this.place(hand, target.startsWith('front') ? 'home' : 'rear')
+      if (!['oven', 'fridge', 'drawer', 'chef', 'sink', 'soap', 'tap'].includes(target))
+        return this.feedback(recovery.text, 'warn')
+    }
+    if (this.washing > 0) return this.feedback('Finish washing your hands.', 'info', 1)
+    if (
+      this.dirty &&
+      !['soap', 'tap', 'sink', 'chef', 'towel'].includes(target) &&
+      !(id === 'towel' && (['sheet', 'rest'].includes(target) || location === 'rest')) &&
+      !(this.id === 'eggs' && id === 'eggs' && target === 'mix' && c.cracked < 3)
+    ) {
+      return this.feedback('Use soap at the sink before touching anything else.', 'warn')
+    }
     if (timerButtons.includes(target)) return this.pressTimer(target)
     if (target === 'timer' || target === 'ovenTimer') {
       this.menu = 'timer'
@@ -826,28 +1098,34 @@ export class Kitchen {
     }
     if (target === 'fridge') return this.door('fridge')
     if (target === 'drawer') return this.door('drawer')
-    if (target === 'left' || target === 'right' || target === 'dial')
-      return this.dial(target, reverse ? -1 : 1, value)
+    if (target === 'left' || target === 'right' || target === 'dial') {
+      const current = target === 'dial' ? c.dial : c.heat[target]
+      // A physical knob has end stops. A guided tap to turn the heat off
+      // should never take a hot skillet through medium and high first.
+      const step = reverse ? -1 : 1
+      if (options.tuning) return this.dial(target, step, value ?? current + step)
+      const goal = this.assist && !reverse && value === undefined && this.guide()
+      const stop = goal && goal.target === target && goal.setting === 0
+      return this.dial(target, step, stop ? 0 : value)
+    }
     if (target === 'bell') return this.serve()
     if (target === 'chef') return this.feedback(this.guide().text, 'info', 4)
-    if (this.washing > 0) return this.feedback('Finish washing your hands.', 'info', 1)
     if (['tap', 'sink', 'soap'].includes(target)) return this.wash(hand, target)
     if (target === 'oven') {
-      if (id === 'sheet' && this.open.oven && this.cook.degrees.oven < 170) return this.door('oven', false)
-      if (id === 'sheet' && this.loc('sheet') !== 'oven') return this.insertSheet(hand)
+      if (id === 'sheet' && this.open.oven && !canLoadOven(c)) return this.door('oven', false)
+      if (id === 'sheet' && this.id === 'salmon' && c.dial === 3 && !c.plate.main && c.check < READY)
+        return this.insertSheet(hand)
       return this.door('oven')
     }
     if (target === 'counter') {
       if (id === 'plate') {
         const phase = this.guide()
-        if (phase.step !== this.recipe.chapters.length - 1)
+        if (!this.safe || phase.step !== this.recipe.chapters.length - 1)
           return this.feedback('Finish the recipe first. ' + phase.text)
         return this.place(hand, 'pass')
       }
       return this.feedback('Bring your finished plate or bowl to this counter.')
     }
-    if (this.dirty && target !== 'towel' && id !== 'towel')
-      return this.feedback('Use soap at the sink before touching other food.', 'warn')
     if (target === 'panHandle' || target === 'potHandle') return this.grab(target.slice(0, 3), hand)
     if (['frontPan', 'frontPot', 'rearPan', 'rearPot'].includes(target)) {
       if (!pans.includes(id) || !target.toLowerCase().endsWith(id))
@@ -857,19 +1135,10 @@ export class Kitchen {
     // A pointer can mean either “apply this tool” or “take that item”.
     // A direct pickup remains possible when another item is in the hand,
     // e.g. the finished plate while still holding the pepper mill.
-    const intent = this.guide()
-    if (
-      intent.target === target &&
-      intent.pickup &&
-      !options.explicitPour &&
-      !options.dropping &&
-      target !== id &&
-      movable.includes(target)
-    ) {
-      return this.grab(target, hand)
-    }
+    if (this.willPickUp(target, id, options)) return this.grab(target, hand)
     if (target === 'plate' && (raw.includes(id) || id === 'eggs'))
       return this.feedback('Keep raw foods separate from the serving plate.', 'warn')
+    if (options.dropping && id === 'knife') return false
     if (id === 'knife' && (target === 'board' || (location === 'board' && !this.chopped(target)))) {
       const recommended = this.guide().target
       return this.cut(
@@ -885,7 +1154,6 @@ export class Kitchen {
         return this.feedback('Keep the prep tray clear for ingredients.')
       if (Object.values(this.items).filter((i) => i.place === 'prepMat').length >= 4)
         return this.feedback('The prep tray is full. Take an ingredient off first.')
-      this.items[id].slot = this.freeSlot('prepMat')
       return this.place(hand, 'prepMat')
     }
     if (target === 'board') {
@@ -898,17 +1166,13 @@ export class Kitchen {
       return this.onBoard(hand)
     }
     if (id === target) return this.putBack(hand)
-    if (location === 'board' && cutCount[id] && !this.held(target)) return this.onBoard(hand)
+    if (location === 'board' && cutCount[id] && !this.held(target)) {
+      const next = this.guide()
+      if (options.dropping || (next.target === 'board' && next.with === id)) return this.onBoard(hand)
+    }
     if (['plate', 'sheet', 'pan', 'pot', 'mix', 'rest'].includes(location)) target = location
+    if (pans.includes(target) && this.held(target)) return this.feedback('Set the cookware down first.')
     if (id && seasonings.includes(id) && ['pan', 'pot', 'rest', 'sheet', 'plate', 'mix'].includes(target)) {
-      // A finished measurement goes back on the counter before lifting a vessel.
-      if (
-        ((target === 'mix' && c.whisk >= 5) ||
-          (target === 'sheet' && c.oil && c.salt && c.pepper && this.loc('lemon') === 'sheet') ||
-          (target === 'plate' && this.id === 'caprese' && c.salt && c.oil)) &&
-        !options.explicitPour
-      )
-        return this.grab(target, hand)
       return this.season(id, target, hand, amount)
     }
     if (id && target === 'rest') return this.proteinTray(hand, 'rest')
@@ -923,7 +1187,8 @@ export class Kitchen {
       return this.proteinTray(hand, 'sheet')
     }
     if (target === 'mix' && id && ['eggs', 'whisk'].includes(id)) {
-      if (id === 'whisk' && c.whisk >= 5 && this.guide().target === 'mix') return this.grab('mix', hand)
+      if (!options.dropping && id === 'whisk' && c.whisk >= 5 && this.guide().target === 'mix')
+        return this.grab('mix', hand)
       return this.bowl(hand)
     }
     if (target === 'pan') return this.skillet(hand)
@@ -933,8 +1198,9 @@ export class Kitchen {
       id &&
       (this.load[id] || ['chives', 'basil', 'tomato', 'mozzarella'].includes(id))
     )
-      return this.onPlate(hand, point)
+      return this.onPlate(hand, point, options.local)
     if (movable.includes(target)) {
+      if (options.dropping) return false
       if (this.load[id] && target !== 'plate')
         return this.feedback('Set the food down or return the utensil first.')
       return this.grab(target, hand)

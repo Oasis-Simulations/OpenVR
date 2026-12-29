@@ -6,7 +6,7 @@ import { presentation } from './presentation.js'
 import { hud } from './hud.js'
 import { desktopInput } from './inputs.js'
 import { createXR } from './xr.js'
-import { photograph } from './photo.js'
+import { plateReview } from './photo.js'
 
 const canvas = document.getElementById('kitchen')
 const load = document.getElementById('load')
@@ -28,6 +28,7 @@ async function start() {
   const status = hud(app, view, g)
   app.input = desktopInput(app, view, g, volumes, visuals)
   app.vr = createXR(app, view, g, volumes, visuals)
+  const review = plateReview(view, g, app)
   let last = null,
     seconds = 0,
     failed = false
@@ -37,6 +38,7 @@ async function start() {
       mode: app.vr.active ? 'vr' : 'flat',
       menu: g.menu,
       lesson: g.id,
+      handsOn: g.handsOn,
       task: guide.target,
       right: g.hands[0] || '',
       left: g.hands[1] || '',
@@ -45,6 +47,16 @@ async function start() {
       step: guide.step + 1,
       station: app.currentStation(),
       progress: g.revision,
+      damage: Math.round(g.cook.burn),
+      danger: g.cook.danger,
+      heat: [g.cook.heat.left, g.cook.heat.right, g.cook.dial].join(','),
+      angle: Math.round((g.items.plate.yaw * 180) / Math.PI),
+      handAngle: g.hands[0] ? Math.round((g.items[g.hands[0]].yaw * 180) / Math.PI) : '',
+      gesture: visuals.gestures[0]?.kind || '',
+      load: g.load[g.hands[0]] || '',
+      doors: Object.keys(g.open)
+        .filter((key) => g.open[key])
+        .join(','),
     }
     for (const [k, value] of Object.entries(fields))
       if (canvas.dataset[k] !== String(value)) canvas.dataset[k] = String(value)
@@ -64,20 +76,12 @@ async function start() {
         visuals.action(e)
         sound.effect(e)
         if (app.vr.active) app.vr.action(e)
+        else app.input.action(e)
       }
       g.events.length = 0
       const active = app.vr.active ? app.vr.activeTarget : app.input.active()
       const power = visuals.render(seconds, dt, active?.id)
-      if (g.completed && app.review !== g.completed) {
-        const review = (app.review = g.completed)
-        photograph(view, app.vr.rig)
-          .then((photo) => {
-            if (g.completed === review) app.photo = photo
-          })
-          .catch(() => {
-            /* The illustrated recipe remains available if capture is unsupported. */
-          })
-      }
+      review()
       sound.update(power)
       status.frame(guide, active)
       describe(guide)

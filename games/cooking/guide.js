@@ -1,6 +1,17 @@
 import { HEAT, clockText } from './recipes.js'
 import { fridgeItems, nameOf } from './layout.js'
-import { READY } from './cooking.js'
+import {
+  READY,
+  SET,
+  FOLDS,
+  ruined,
+  canLoadOven,
+  needsBroth,
+  coolButter,
+  coolOil,
+  garlicReady,
+  stockReady,
+} from './cooking.js'
 
 const lower = (id) => nameOf(id).toLowerCase()
 const toolVerb = {
@@ -27,7 +38,7 @@ export function guidance(g) {
   function ask(target, text, verb = '', extra = {}) {
     // Prompt while the player is still beside the fridge, before carrying
     // a portion away. Manual movements remain possible in either order.
-    if (g.open.fridge && fridgeItems.includes(extra.with) && foods[extra.with].from === 'home') {
+    if (!g.dirty && g.open.fridge && fridgeItems.includes(extra.with) && foods[extra.with].from === 'home') {
       return ask('fridge', 'Close the fridge to keep the food cold.', 'Close fridge')
     }
     const station = g.stationOf(target)
@@ -78,7 +89,7 @@ export function guidance(g) {
     const chop = {
       onion: 'Dice the onion',
       asparagus: 'Trim the woody ends',
-      garlic: g.id === 'steak' ? 'Crush the garlic' : 'Mince the garlic',
+      garlic: g.id === 'steak' ? 'Crush the garlic with the flat of the knife' : 'Mince the garlic',
       chives: 'Chop the chives',
       tomato: g.id === 'soup' ? 'Chop both tomatoes' : 'Slice the tomato',
     }
@@ -103,7 +114,7 @@ export function guidance(g) {
     ask(
       key,
       'Set the ' + (key === 'left' ? 'skillet' : 'pot') + ' burner to ' + HEAT[n].toLowerCase() + '.',
-      'Turn dial',
+      n ? 'Turn dial' : 'Turn off',
       { setting: n },
     )
   const wait = (target, text, value, goal, voice) =>
@@ -124,11 +135,26 @@ export function guidance(g) {
     if (g.open.oven) return ask('oven', 'Close the oven door.', 'Close oven')
     if (c.heat.left) return heat('left', 0)
     if (c.heat.right) return heat('right', 0)
-    if (c.dial) return ask('dial', 'Turn the oven off.', 'Turn dial', { setting: 0 })
+    if (c.dial) return ask('dial', 'Turn the oven off.', 'Turn off', { setting: 0 })
     if (g.probeDirty) return clean('probe')
     if (g.open.drawer) return ask('drawer', 'Close the utensil drawer.', 'Close drawer')
     if (loc('plate') !== 'pass') return move('plate', 'counter', 'Set your dish by the bell.', { voice: 15 })
     return ask('bell', 'Ring the bell for Chef Lucia.', 'Serve')
+  }
+  if (ruined(c)) {
+    step = g.chapter
+    for (const key of ['left', 'right']) if (c.heat[key]) return { ...heat(key, 0), title: 'Batch ruined' }
+    if (c.dial)
+      return ask('dial', 'Turn the oven off before discarding the batch.', 'Turn dial', {
+        setting: 0,
+        title: 'Batch ruined',
+      })
+    const target = g.id === 'salmon' ? 'oven' : g.id === 'soup' ? 'pot' : 'pan'
+    if (holding(target)) return moveCookware(target, true)
+    return ask(target, 'This batch is beyond saving. Discard it for a fresh start.', 'Discard batch', {
+      discard: true,
+      title: 'Batch ruined',
+    })
   }
   if (g.washing > 0) {
     step = g.washStep
@@ -137,7 +163,7 @@ export function guidance(g) {
       wait: true,
     })
   }
-  if (g.id === 'eggs' && g.dirty) {
+  if (g.id === 'eggs' && g.dirty && (!holding('eggs') || c.cracked === 3)) {
     step = 1
     return wash()
   }
@@ -152,7 +178,8 @@ export function guidance(g) {
     })
   }
   const finishedSoup = g.id === 'soup' && c.simmer >= 720
-  if (holding('pan') || (['eggs', 'steak'].includes(g.id) && loc('pan') === 'rear' && !p.main)) {
+  const donePan = g.id === 'eggs' ? c.eggPeak >= SET : c.check >= READY && c.bastes >= 3
+  if (holding('pan') || (['eggs', 'steak'].includes(g.id) && loc('pan') === 'rear' && !p.main && !donePan)) {
     step = g.chapter
     return moveCookware('pan', false)
   }
@@ -170,7 +197,10 @@ export function guidance(g) {
       step = 2
       if (p.tomato < 4 || p.mozzarella < 4) {
         let id = p.tomato <= p.mozzarella ? 'tomato' : 'mozzarella'
-        if (holding('mozzarella') || holding('tomato')) id = holding('mozzarella') ? 'mozzarella' : 'tomato'
+        if (p.sequence.at(-1) === id && p[id === 'tomato' ? 'mozzarella' : 'tomato'] < 4)
+          id = id === 'tomato' ? 'mozzarella' : 'tomato'
+        if (!holding(id) && (holding('mozzarella') || holding('tomato')))
+          id = holding('mozzarella') ? 'mozzarella' : 'tomato'
         const extra = { voice: 3, meter: [p.sequence.length, 8] }
         return holding(id)
           ? ask('plate', 'Place a slice on the plate. Alternate red and white.', 'Arrange', {
@@ -188,19 +218,26 @@ export function guidance(g) {
       break
     }
     case 'eggs': {
-      const herbs = prep('chives', 4)
+      // If the player started cracking the eggs first, finish that task
+      // and clean up before sending them back to the herbs.
+      const herbs = !g.dirty && prep('chives', 4)
       if (herbs) return herbs
       step = 1
       if (c.cracked < 3)
         return use('eggs', 'mix', 'Tap an egg on the counter and open it into the bowl.', 'Crack egg', {
           meter: [c.cracked, 3],
+          gesture: 'crack',
         })
       if (g.dirty) return wash()
       step = 2
       if (!c.salt) return flavor('salt', 'mix', 'Season with a pinch of salt.')
       if (c.whisk < 5) return mix('whisk', 'mix', 'Whisk the eggs until evenly yellow.', c.whisk, 5, 5)
-      step = 3
-      if (!p.main && c.egg < 71 && c.heat.left !== 1) return heat('left', 1)
+      step = loc('eggs') === 'pan' ? 4 : 3
+      if (loc('eggs') !== 'pan' && coolButter(c)) {
+        if (c.heat.left) return heat('left', 0)
+        return wait('pan', 'Let the skillet cool before adding the eggs.', 218 - c.degrees.pan, 100)
+      }
+      if (!p.main && c.eggPeak < SET && c.heat.left !== 1) return heat('left', 1)
       if (loc('butter') !== 'pan') return move('butter', 'pan', 'Add butter to the warm skillet.')
       if (c.foam < 1) return wait('pan', 'Let the butter melt and foam gently.', c.foam * 100, 100)
       step = 4
@@ -209,13 +246,27 @@ export function guidance(g) {
           gesture: 'pour',
           voice: 6,
         })
-      if (c.folds < 5) return mix('spatula', 'pan', 'Sweep the spatula across the pan.', c.folds, 5, 6)
-      if (c.egg < 71)
-        return {
-          ...wait('pan', 'Let the curds set fully. Keep folding gently.', c.egg, 71, 6),
-          with: 'spatula',
-          gesture: 'stir',
-        }
+      if (c.eggPeak < SET) {
+        if (!holding('spatula')) return pick('spatula', null, { voice: 6 })
+        const goal = FOLDS[c.folds] || SET
+        if (c.folds < 5 && c.eggPeak >= goal && c.foldDelay > 0)
+          return wait('pan', 'Let the next layer of egg start to set.', 9 - c.foldDelay, 9, 6)
+        if (c.eggPeak < goal)
+          return {
+            ...wait(
+              'pan',
+              c.folds === 5
+                ? 'Let the curds set fully. Watch for any liquid.'
+                : 'Let the next layer start to set.',
+              c.egg,
+              goal,
+              6,
+            ),
+            with: 'spatula',
+            gesture: 'stir',
+          }
+        return mix('spatula', 'pan', 'Sweep the bottom and fold the curds in.', c.folds, 5, 6)
+      }
       step = 5
       if (c.heat.left !== 0) return heat('left', 0)
       if (!p.main)
@@ -236,11 +287,14 @@ export function guidance(g) {
       if (!c.oil) return flavor('stoveOil', 'pot', 'Pour 1 tbsp of olive oil into the pot.')
       if (loc('onion') !== 'pot') return move('onion', 'pot', 'Add the diced onion to the oil.')
       if (!c.salt) return flavor('stoveSalt', 'pot', 'Sprinkle a pinch of salt over the onion.')
-      if (c.stirs < 3) return mix('spoon', 'pot', 'Stir the onion to coat it evenly.', c.stirs, 3)
+      if (!c.stock && c.degrees.pot <= 65) return wait('pot', 'Let the oil warm gently.', c.degrees.pot, 66)
+      if (c.stirs < 3 && c.onion >= 80 * c.stirs)
+        return mix('spoon', 'pot', 'Stir the onion to coat it evenly.', c.stirs, 3)
       if (c.onion < 240) return wait('pot', 'Soften the onion until translucent.', c.onion, 240)
       step = 2
       if (loc('garlic') !== 'pot') return move('garlic', 'pot', 'Add the minced garlic.')
-      if (!c.aromatics) return mix('spoon', 'pot', 'Stir the garlic through the softened onion.', 0, 1)
+      if (!c.aromatics && !garlicReady(c))
+        return mix('spoon', 'pot', 'Stir the garlic through the softened onion.', 0, 1)
       if (c.garlic < 30)
         return {
           ...wait('pot', 'Cook the garlic briefly, just until fragrant.', c.garlic, 30),
@@ -250,18 +304,24 @@ export function guidance(g) {
       step = 3
       if (loc('tomato') !== 'pot')
         return move('tomato', 'pot', 'Tip the chopped tomatoes and juices into the pot.')
-      if (c.baseStirs < 2) return mix('spoon', 'pot', 'Stir and crush a few chunks.', c.baseStirs, 2)
-      if (c.tomato < 180) return wait('pot', 'Watch for the tomatoes to release their juices.', c.tomato, 180)
+      if (!stockReady(c) && c.baseStirs < 2 && c.tomato >= 80 * c.baseStirs)
+        return mix('spoon', 'pot', 'Stir and crush a few chunks.', c.baseStirs, 2)
+      if (!stockReady(c) && c.tomato < 180)
+        return wait('pot', 'Watch for the tomatoes to release their juices.', c.tomato, 180)
       step = 4
       if (!c.stock) return flavor('stock', 'pot', 'Pour in 250 ml of stock.')
+      if (needsBroth(c)) {
+        if (c.heat.right) return heat('right', 0)
+        return flavor('stock', 'pot', 'Top up the pot with stock to replace the lost liquid.')
+      }
       if (!c.boiled && c.heat.right !== 3) return heat('right', 3)
       if (!c.boiled) return wait('pot', 'Bring the soup to a rolling boil.', c.degrees.pot, 100)
       step = 5
       if (c.simmer < 720 && c.heat.right !== 1) return { ...heat('right', 1), voice: 8 }
       if (c.simmer < 720) {
-        const n = Math.floor(c.simmer / 300) + 1
-        if (c.simmerStirs < n)
-          return mix('spoon', 'pot', 'Sweep the bottom to keep the soup from sticking.', c.simmerStirs, n)
+        const window = Math.floor(c.simmer / 300)
+        if (c.lastSweep !== window)
+          return mix('spoon', 'pot', 'Sweep the bottom to keep the soup from sticking.', window, 3)
         return wait('pot', 'Simmer gently for ' + clockText(720 - c.simmer) + ' more.', c.simmer, 720)
       }
       step = 6
@@ -292,7 +352,13 @@ export function guidance(g) {
       if (!c.pepper) return flavor('pepper', 'rest', 'Grind pepper over both sides.')
       step = 2
       if (loc('steak') === 'rest') {
-        if (c.heat.left !== 3) return heat('left', 3)
+        if (coolOil(c)) {
+          if (c.heat.left === 3) return heat('left', 2)
+          return wait('pan', 'Let the oil stop smoking before searing.', 218 - c.degrees.pan, 13)
+        }
+        if (c.heat.left !== 3 && !(c.hotOil > 80 && c.degrees.pan >= 181)) return heat('left', 3)
+        if (g.load.tongs === 'raw' && !c.oil)
+          return ask('rest', 'Set the steak back while you heat the oil.', 'Set down', { with: 'tongs' })
         if (!c.oil) return flavor('searOil', 'pan', 'Add 1 tbsp of sunflower oil.')
         if (c.degrees.pan < 181) return wait('pan', 'Let the oil heat until it shimmers.', c.degrees.pan, 181)
         if (!g.load.tongs) return use('tongs', 'rest', 'Lift the steak with the tongs.', 'Lift')
@@ -300,17 +366,30 @@ export function guidance(g) {
       }
       step = 3
       if (!p.main && Math.min(...c.sear) < 78) {
+        if (c.sear[c.face] >= 78)
+          return use('tongs', 'pan', 'Turn the steak with the tongs.', 'Flip', { gesture: 'flip' })
         if (c.heat.left < 2) return heat('left', 3)
-        if (c.sear[c.face] < 78)
-          return wait('pan', 'Sear this side until a brown crust forms.', c.sear[c.face], 78)
-        return use('tongs', 'pan', 'Turn the steak with the tongs.', 'Flip', { gesture: 'flip' })
+        return wait('pan', 'Sear this side until a brown crust forms.', c.sear[c.face], 78)
       }
       step = 4
-      if (!p.main && (c.core < READY || (c.heat.left > 1 && c.bastes < 3)) && c.heat.left !== 1)
+      if (
+        !p.main &&
+        c.heat.left !== 1 &&
+        (c.bastes < 3 || (c.check < READY && (c.core < READY || c.heat.left > 1)))
+      )
         return { ...heat('left', 1), voice: 11 }
+      if (!p.main && loc('butter') !== 'pan' && c.degrees.pan > 147)
+        return wait('pan', 'Let the pan cool a little to protect the butter.', 218 - c.degrees.pan, 71, 11)
       for (const id of ['butter', 'garlic', 'rosemary']) {
         if (loc(id) !== 'pan')
           return move(id, 'pan', 'Add the ' + lower(id) + ' to the skillet.', { voice: 11 })
+      }
+      if (c.bastes < 3) {
+        if (c.heat.left !== 1) return heat('left', 1)
+        if (c.foam < 1 || c.degrees.pan < 75)
+          return wait('pan', 'Wait for the butter to foam.', c.foam * 100, 100)
+        if (c.panned - c.lastBaste < 2.5)
+          return wait('pan', 'Let the butter pool again.', c.panned - c.lastBaste, 2.5)
       }
       if (c.bastes < 3)
         return use('spoon', 'pan', 'Spoon foaming butter over the steak.', 'Baste', {
@@ -337,7 +416,7 @@ export function guidance(g) {
       break
     }
     case 'salmon': {
-      if (c.dial !== 3 && c.check < READY)
+      if (c.dial !== 3 && c.check < READY && c.core < READY)
         return ask('dial', 'Set the oven to 200°C.', 'Turn dial', { setting: 3 })
       step = 1
       const veg = prep('asparagus', 13)
@@ -358,20 +437,25 @@ export function guidance(g) {
       if (!c.pepper) return flavor('pepper', 'sheet', 'Add freshly ground pepper.')
       if (loc('lemon') !== 'sheet') return move('lemon', 'sheet', 'Lay the lemon rounds on the salmon.')
       step = 4
-      if (loc('sheet') !== 'oven' && c.core < READY) {
-        if (g.open.oven && c.degrees.oven < 170)
+      if (loc('sheet') !== 'oven' && c.core < READY && c.check < READY) {
+        if (g.open.oven && !canLoadOven(c))
           return ask('oven', 'Close the door to let the oven heat up.', 'Close door')
         if (!g.open.oven && c.degrees.oven < 198)
           return wait('dial', 'Allow the oven to reach 200°C.', c.degrees.oven, 200)
         if (!g.open.oven) return ask('oven', 'Open the preheated oven.', 'Open door')
-        if (c.roast > 0 && !holding('sheet'))
+        if (c.roast > 0 && c.degrees.sheet > 52 && !holding('sheet'))
           return use('mitt', 'sheet', 'Use the mitt to put the hot tray back in.', 'Return tray')
         return move('sheet', 'oven', 'Slide the tray onto the middle rack.', { verb: 'Insert tray' })
       }
-      if (loc('sheet') === 'oven' && (c.core < READY || !c.ovenTime)) {
+      if (loc('sheet') === 'oven' && c.core < READY) {
         if (g.open.oven) return ask('oven', 'Close the oven door to bake.', 'Close door')
-        if (!c.ovenTime) return ask('ovenTimer', 'Set a 12 minute timer.', 'Set timer')
-        return wait('oven', 'Bake until the salmon turns opaque.', c.roast, 720)
+        if (!c.ovenTime && c.roast < 540)
+          return ask(
+            'ovenTimer',
+            'Set the timer for ' + clockText(g.timerPreset()) + ' to check the fish.',
+            'Set timer',
+          )
+        return wait('oven', 'Bake until the salmon turns opaque.', c.core - 5, READY - 5)
       }
       step = 5
       if (loc('sheet') === 'oven') {
@@ -380,7 +464,7 @@ export function guidance(g) {
       }
       if (c.check < READY) return probe('sheet', 14)
       step = 6
-      if (c.dial) return ask('dial', 'Turn the oven off.', 'Turn dial', { setting: 0 })
+      if (c.dial) return ask('dial', 'Turn the oven off.', 'Turn off', { setting: 0 })
       if (g.probeDirty) return clean('probe')
       if (!p.main)
         return g.load.spatula

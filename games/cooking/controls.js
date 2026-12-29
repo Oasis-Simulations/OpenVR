@@ -2,6 +2,7 @@ import { Kitchen, SAVE_KEY, prettyName } from './game.js'
 import { OVEN_SETTINGS, HEAT, RECIPES, clockText } from './recipes.js'
 import { nameOf, seasonings, movable, clamp, stations, timerButtons } from './layout.js'
 import { cookingStatus } from './cooking.js'
+import { gestureFor, instructions, trackedInstructions } from './technique.js'
 
 export function loadGame() {
   let save
@@ -21,7 +22,9 @@ export const toggleOptions = [
   ['sound', 'Kitchen sounds', 'Utensils, cooking, timers and voice'],
   ['voice', 'Chef Lucia', 'Spoken technique tips with captions'],
   ['assist', 'Show hints', 'Highlight the next object to use'],
+  ['handsOn', 'Hands-on cooking', 'Require tool movements for kitchen techniques'],
   ['motion', 'Motion effects', 'Camera sway and station transitions'],
+  ['haptics', 'Vibration', 'Feel contact on supported phones and controllers'],
   ['seated', 'Seated VR', 'Raise the virtual viewpoint to counter height'],
 ]
 export function actionName(g, id, hand = 0, guide = g.guide()) {
@@ -80,13 +83,18 @@ export function handTitle(g, h = 0) {
 }
 export function stateText(g) {
   const { cook: c } = g
+  if (c.alert) {
+    if (g.probeDirty && g.held('probe') && c.lastReading !== null)
+      return (Math.floor(c.lastReading * 10) / 10).toFixed(1) + '°C · ' + c.alert
+    return c.alert
+  }
   if (g.washing > 0) return 'Hand wash · ' + Math.ceil(g.washing) + 's'
   const heat = []
   if (c.heat.left) heat.push('Skillet · ' + HEAT[c.heat.left])
   if (c.heat.right) heat.push('Pot · ' + HEAT[c.heat.right])
   if (c.dial) heat.push('Oven · ' + Math.round(c.degrees.oven) + '°C')
-  if (g.held('probe') && g.probeDirty && c.check !== null)
-    heat.push('Probe · ' + (Math.floor(c.check * 10) / 10).toFixed(1) + '°C')
+  if (g.held('probe') && g.probeDirty && c.lastReading !== null)
+    heat.push('Probe · ' + (Math.floor(c.lastReading * 10) / 10).toFixed(1) + '°C')
   const result = cookingStatus(g)
   if (result && !c.plate.main) heat.push(result)
   return heat.join('   /   ')
@@ -118,8 +126,27 @@ export function controls(g, volumes, sound) {
     },
     use(id, h = 0, options = {}) {
       if (!id || g.paused) return false
+      if (g.handsOn && !options.physical) {
+        const kind = gestureFor(g, id, h, options)
+        if (kind) {
+          const crush = kind === 'cut' && g.id === 'steak' && id === 'garlic'
+          return g.feedback(
+            app.vr?.active
+              ? crush
+                ? 'Lay the flat of the blade on the clove and press down.'
+                : trackedInstructions[kind]
+              : instructions[kind],
+            'technique',
+            2.5,
+          )
+        }
+      }
       const rev = g.revision
+      const start = g.events.length
       const result = g.use(id, h, options)
+      // Pointer motions have already moved the tool to the contact point.
+      // Retain the effects but do not play a second scripted stroke.
+      if (options.physical) for (let i = start; i < g.events.length; i++) g.events[i].physical = true
       if (g.revision !== rev) volumes.refresh()
       return result
     },
@@ -144,7 +171,7 @@ export function controls(g, volumes, sound) {
     },
     start(index) {
       g.start(index)
-      app.review = app.photo = null
+      app.photo = null
       volumes.refresh()
       app.prev = ''
       app.go('prep')
@@ -245,7 +272,8 @@ export function controls(g, volumes, sound) {
           app.open('')
           break
         case 'toggleTime':
-          g.toggleTimer()
+          if (g.timerEdit !== Math.ceil(g.timer.remaining)) g.setTimer(g.timerEdit, !g.timer.running)
+          else g.toggleTimer()
           app.open('')
           break
         case 'retry':

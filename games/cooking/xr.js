@@ -3,7 +3,7 @@ import { enterXR, supports } from '../../src/xr.ts'
 import { group, vec } from './geometry.js'
 import { clamp, walk, stationPose, nearestStation } from './layout.js'
 import { glove } from './glove.js'
-import { handActions, heldPose, poseGrip, vibrate } from './hands.js'
+import { handActions, heldPose, poseGrip, vibrate, buttonState } from './hands.js'
 import { spatialUI } from './xr-ui.js'
 
 const up = vec(0, 1, 0)
@@ -97,13 +97,14 @@ export function createXR(app, view, g, volumes, visuals) {
   supports('immersive-vr').then((ok) => {
     unavailable = !ok
   })
-  function resetInputs() {
+  function resetInputs(release = false) {
     for (const hand of hands) {
+      if (release) hand.events.release(true)
       hand.events.reset()
       hand.glove.hand.visible = false
       hand.pointer.rig.visible = false
       hand.last = hand.pad = null
-      hand.seen = false
+      hand.seen = hand.pose.tracked = false
       visuals.grip[hand.h] = null
     }
     app.input.cancel()
@@ -170,7 +171,7 @@ export function createXR(app, view, g, volumes, visuals) {
     active.addEventListener('end', end, { once: true })
     active.addEventListener('visibilitychange', () => {
       if (active.visibilityState !== 'visible') {
-        resetInputs()
+        resetInputs(true)
         if (!g.menu) app.open('pause')
       }
     })
@@ -196,7 +197,12 @@ export function createXR(app, view, g, volumes, visuals) {
     rigged = true
     request = null
     blink = true
-    for (const hand of hands) hand.events.reset(hand.press?.grip)
+    for (const hand of hands) {
+      // Resolve a simultaneous release before invalidating the source
+      // pose. A teleport must never drop food at the destination.
+      if (hand.press?.released) hand.events.release(true)
+      hand.events.reset(hand.press?.grip)
+    }
   }
   function locomotion(dt, transform, localYaw) {
     if (request) moveTo(transform, localYaw)
@@ -234,9 +240,13 @@ export function createXR(app, view, g, volumes, visuals) {
       b = pad?.buttons,
       signal = signals.get(source)
     const prev = hand.last
+    const triggerInput = buttonState(b?.[0]?.pressed, signal?.trigger, prev?.triggerInput)
+    const gripInput = buttonState(b?.[1]?.pressed, signal?.grip, prev?.gripInput)
     const val = {
-      trigger: !!(b?.[0]?.pressed || signal?.trigger),
-      grip: !!(b?.[1]?.pressed || signal?.grip),
+      triggerInput,
+      gripInput,
+      trigger: triggerInput.down,
+      grip: gripInput.down,
       a: !!b?.[4]?.pressed,
       b: !!b?.[5]?.pressed,
     }
@@ -251,7 +261,7 @@ export function createXR(app, view, g, volumes, visuals) {
     const aim = frame.getPose(source.targetRaySpace, space)
     const grip = source.gripSpace ? frame.getPose(source.gripSpace, space) : aim
     if (!aim || !grip) return
-    hand.seen = true
+    hand.seen = hand.pose.tracked = true
     const { ray, h, position, orientation, press, pose } = hand
     position.copy(grip.transform.position).applyQuaternion(player.quaternion).add(player.position)
     // The grip origin is the palm. Native controllers give the pointing
@@ -260,9 +270,11 @@ export function createXR(app, view, g, volumes, visuals) {
     orientation.copy(aim.transform.orientation).premultiply(player.quaternion)
     ray.origin.copy(aim.transform.position).applyQuaternion(player.quaternion).add(player.position)
     ray.direction.set(0, 0, -1).applyQuaternion(orientation)
-    poseGrip(pose, g.hands[h], position, orientation, h)
+    poseGrip(pose, g.hands[h], position, orientation, h, g.items[g.hands[h]])
     visuals.grip[h] = pose
-    hand.glove.update(position, orientation, !!g.hands[h], press.grip, press.trigger)
+    const held = g.hands[h]
+    const gripShape = held === 'plate' && g.id === 'soup' ? 'bowl' : held
+    hand.glove.update(position, orientation, gripShape, press.grip, press.trigger)
     if (g.hands[h] === 'mitt' || g.items[g.hands[h]]?.withMitt) hand.glove.hand.visible = false
     const menuHit = ui.hit(ray)
     let hit = menuHit || (!g.menu && volumes.raycast(ray, h, 4.1))
@@ -274,7 +286,7 @@ export function createXR(app, view, g, volumes, visuals) {
     hand.hit = hit
     hand.pointer.aim(ray, hit, !!g.menu || !!menuHit || (!press.grip && hit?.distance !== 0))
     const hover = hit?.action || hit?.id
-    if (hover && hover !== hand.hover && hover !== 'surface') vibrate(hand.pad, 0.066, 12)
+    if (g.haptics && hover && hover !== hand.hover && hover !== 'surface') vibrate(hand.pad, 0.066, 12)
     hand.hover = hover
   }
   function execute(hand, t) {
@@ -300,15 +312,17 @@ export function createXR(app, view, g, volumes, visuals) {
       } else if (hit.action) app.command(hit.action)
       return true
     }
-    if (g.menu) return false
+    if (g.menu) {
+      events.reset(press.grip)
+      return false
+    }
     if (press.get('grip')) events.gripStart(position, orientation, hit?.ui ? null : hit)
     if (press.grip) events.dragControl(position, orientation)
-    if (press.released) events.release()
     if (press.get('trigger') && hit?.id) {
       if (hit.distance > 1.98 && hit.id !== 'surface') app.go(hit.station, hit.id)
       else if (hit.distance <= 1.98) app.use(hit.id, h, { point: volumes.relative(hit.id, hit.point) })
     } else if (!press.trigger && !press.get('grip') && !press.released) events.sample(t)
-    poseGrip(hand.pose, g.hands[h], position, orientation, h)
+    poseGrip(hand.pose, g.hands[h], position, orientation, h, g.items[g.hands[h]])
     return g.menu !== wasOpen
   }
   function frame(frame, dt, t) {
@@ -321,7 +335,7 @@ export function createXR(app, view, g, volumes, visuals) {
     direction.set(0, 0, -1).applyQuaternion(orientation.copy(transform.orientation))
     const localYaw = Math.atan2(-direction.x, -direction.z)
     for (const hand of hands) {
-      hand.seen = false
+      hand.seen = hand.pose.tracked = false
       hand.source = null
       hand.pad = null
     }
@@ -341,14 +355,18 @@ export function createXR(app, view, g, volumes, visuals) {
       if (!hand.seen) {
         hand.glove.hand.visible = false
         hand.pointer.rig.visible = false
-        hand.events.reset()
-        hand.last = null
+        if (hand.source && hand.press.released) hand.events.release(true)
+        hand.events.reset(hand.source && hand.press.grip)
+        visuals.grip[hand.h] = null
+        if (!hand.source) hand.last = null
         if (!hand.source && g.hands[hand.h]) {
           g.putBack(hand.h)
           volumes.refresh()
         }
       }
     }
+    // Resolve both grips before a menu button can consume the frame.
+    for (const hand of hands) if (hand.seen && hand.press.released) hand.events.release(!!g.menu)
     let focus
     for (const hand of hands) {
       if (!hand.seen) continue
@@ -365,7 +383,9 @@ export function createXR(app, view, g, volumes, visuals) {
   }
   function action(e) {
     if (e.type === 'start') hands.forEach((h) => h.events.reset())
-    if (['alarm', 'serve', 'progress'].includes(e.type))
+    if (!g.haptics) return
+    if (e.type === 'warn') hands.forEach((h) => vibrate(h.pad, 0.52, 138))
+    if (['alarm', 'serve', 'progress', 'ready'].includes(e.type))
       hands.forEach((h) => vibrate(h.pad, 0.34, e.type === 'progress' ? 48 : 156))
     if (e.type === 'switch' || e.type === 'door') hands.forEach((h) => vibrate(h.pad, 0.17, 29))
     if (e.hand !== undefined)

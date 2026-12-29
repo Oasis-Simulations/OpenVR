@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { touchMotions, touchLessons } from './cooking-touch.mjs'
 import { playVR } from './cooking-xr.mjs'
 import { chromium } from 'playwright'
 import { buildCooking, serveCooking } from '../scripts/cooking.mjs'
@@ -137,6 +138,12 @@ async function desktop() {
   assert.equal((await state(p)).step, '2')
   await key(p, 'q')
   assert.equal((await state(p)).right, '')
+  assert.equal((await state(p)).handsOn, 'true')
+  // Keep an accessible keyboard path through each complete lesson.
+  await key(p, 'Escape')
+  await button(p, 'toggle:handsOn')
+  await button(p, 'resume')
+  assert.equal((await state(p)).handsOn, 'false')
   await key(p, 'Tab')
   assert.equal(await p.locator('[data-do="locate:tomato"]').innerText(), 'Board')
   await button(p, 'locate:mozzarella')
@@ -198,11 +205,28 @@ async function desktop() {
         return { reds, greens }
       })
       assert.ok(photo.reds > 3000 && photo.greens > 900, 'Missing tomato or basil in the 3D plate photo')
+      const image = p.locator('#dialog.inspect canvas')
+      const original = await image.evaluate((el) => el.toDataURL())
+      await image.focus()
+      await key(p, 'ArrowRight')
+      await p.waitForFunction(
+        () =>
+          document.querySelector('#dialog.inspect canvas').dataset.angle ===
+          document.getElementById('kitchen').dataset.angle,
+      )
+      const turned = await image.evaluate((el) => el.toDataURL())
+      assert.ok(turned !== original, 'Keyboard rotation should re-render the served plate')
       const requested = p.waitForEvent('download')
       await button(p, 'savePhoto')
       const png = await requested
       assert.equal(png.suggestedFilename(), 'Cucina-caprese.png')
       assert.equal(await png.failure(), null)
+      const chunks = []
+      for await (const part of await png.createReadStream()) chunks.push(part)
+      assert.ok(
+        Buffer.concat(chunks).equals(Buffer.from(turned.split(',')[1], 'base64')),
+        'The download must match the current plate angle',
+      )
       await png.delete()
       await button(p, 'back')
     }
@@ -263,12 +287,19 @@ async function touch() {
 try {
   server = await serveCooking(0, html)
   browser = await chromium.launch()
-  if (!process.argv.includes('--vr')) {
+  const techniques = process.argv.includes('--techniques')
+  if (techniques || !process.argv.slice(2).length) await touchLessons({ open, frame, state, dot })
+  if (!techniques && !process.argv.includes('--vr')) await touchMotions({ open, frame, state, dot })
+  if (!techniques && !process.argv.includes('--vr') && !process.argv.includes('--touch')) {
     await touch()
     await desktop()
   }
-  if (!process.argv.includes('--flat')) await playVR({ open, key, button })
+  if (!techniques && !process.argv.includes('--flat') && !process.argv.includes('--touch'))
+    await playVR({ open, key, button })
   assert.deepEqual(errors, [])
+} catch (error) {
+  if (errors.length) console.error(errors)
+  throw error
 } finally {
   await browser?.close()
   server?.close()

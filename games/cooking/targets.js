@@ -1,8 +1,13 @@
-import { Box3, Vector3 } from 'three'
-import { mounts, wells, tools, fridgeItems, BOARD, COUNTER, nearestStation, timerButtons } from './layout.js'
+import { Box3, Vector3, Ray } from 'three'
+import { mounts, wells, fridgeItems, BOARD, COUNTER, timerButtons } from './layout.js'
+
+import { canLoadOven } from './cooking.js'
+import { surfacePoint, flatSize } from './worktop.js'
+
+export { surfacePoint }
 
 const v = (x, y, z) => new Vector3(x, y, z)
-const flatTools = tools.filter((id) => id !== 'towel')
+
 const baseCentered = [
   'soap',
   'tap',
@@ -76,11 +81,13 @@ export function cutPoint(g, id, n = g.items[id].cuts) {
   const { x, y, z } = positionOf(g, id)
   const offsets = id === 'tomato' && g.id === 'soup' ? twinTomatoes : cutPlanes[id]
   const height = { onion: 0.105, garlic: 0.022, asparagus: 0.02, chives: 0.026, lemon: 0.08 }[id] || 0.092
-  return { x: x + (offsets?.[n] ?? 0), y: y + height, z }
+  const yaw = g.items[id].yaw,
+    d = offsets?.[n] ?? 0
+  return { x: x + d * Math.cos(yaw), y: y + height, z: z - d * Math.sin(yaw) }
 }
 export function loosePose(id, point) {
-  const low = flatTools.includes(id)
-  return { x: point.x, y: point.y + (low ? 0.019 : 0), z: point.z, flat: low }
+  const low = flatSize[id]
+  return { x: point.x, y: point.y + (low?.[3] || 0), z: point.z, flat: !!low }
 }
 export function positionOf(g, id, override) {
   const m = mounts[id]
@@ -120,12 +127,17 @@ function dims(g, id) {
     if (item.cuts && ['tomato', 'mozzarella', 'lemon'].includes(id)) {
       w = 0.226
       d = 0.126
-      x -= 0.017
+      x -= 0.017 * Math.cos(item.yaw)
+      z += 0.017 * Math.sin(item.yaw)
       if (g.chopped(id)) h = 0.061
     }
     if (flat) {
-      w = 0.116
-      d = 0.345
+      const [width, tip, handle] = flatSize[id]
+      const offset = (handle - tip) / 2
+      x += offset * Math.sin(item.yaw)
+      z += offset * Math.cos(item.yaw)
+      w = Math.max(0.087, width * 2)
+      d = tip + handle
       h = 0.064
     }
     centered = flat
@@ -145,7 +157,7 @@ function dims(g, id) {
     w = 0.906
     h = 0.124
     d = 0.815
-    if (g.held('sheet') && g.cook.degrees.oven >= 170) {
+    if (g.held('sheet') && canLoadOven(g.cook)) {
       y = 1.063
       z = -2.481
       w = 0.77
@@ -165,22 +177,13 @@ function dims(g, id) {
   if (id === 'mix') h = 0.131
   if (id === 'pan' || id === 'pot') h += 0.011
   if (!centered) y += h * 0.48
-  return { id, x, y, z, w, h, d, station: g.stationOf(id) }
-}
-export function surfacePoint(p) {
-  const { x, z } = p
-  if (x > -1.68 && x < 1.68 && z > -0.51 && z < 0.497) {
-    if (x < -0.8 && x > -1.44 && z > -0.096 && z < 0.38) return
-    return { x, y: COUNTER, z, station: 'prep' }
-  }
-  if (z < -2.355 && z > -3.22 && x > -1.94 && x < 3.118 && (x < -0.81 || x > 2.31 || (x > 0.91 && x < 1.1)))
-    return { x, y: COUNTER, z, station: x > 2 ? 'oven' : 'stove' }
-  if ((x < -3.49 && x > -4.09 && Math.abs(z) < 2.659) || (z >= 2.76 && z < 3.37 && Math.abs(x) < 3.53))
-    return { x, y: COUNTER, z, station: nearestStation(p) }
+  return { id, x, y, z, w, h, d, uncutWidth: widths[id], station: g.stationOf(id) }
 }
 // The same physical volumes drive direct hand contact, rays and desktop
 // hit testing. A door occludes its contents until it has swung clear.
 export function targets(g) {
+  const axis = v(0, 1, 0),
+    localRay = new Ray()
   const volumes = new Map(),
     temp = v(),
     hit = v(),
@@ -207,7 +210,22 @@ export function targets(g) {
       if (loc === 'oven' && !g.open.oven) continue
       if (id === 'steak' && g.load.tongs === 'raw') continue
       const o = dims(g, id)
+      if (loc === 'board' || loc === 'prepMat' || loc === 'loose' || id === 'sheet') o.turn = g.items[id]
       o.center = v(o.x, o.y, o.z)
+      // A contact cue needs a clear line of sight. Keep the full bounds
+      // for collisions, but mark the exposed grip or an empty board slot.
+      // The edge nearest the hinge stays above the station bar on
+      // short screens. Leave the oven cavity as the target when loading.
+      if (id === 'oven' && g.open.oven && o.y < 0.8) o.pin = v(o.x, o.y + 0.04, o.z - 0.185)
+      if (id === 'potHandle') o.pin = v(o.x + 0.024, o.y + 0.012, o.z)
+      if (id === 'spoon' && loc === 'home') o.pin = v(o.x - 0.016, o.y + 0.099, o.z + 0.02)
+      if (id === 'board') {
+        const piles = Object.values(g.items).filter((item) => item.place === 'board')
+        if (piles.length) {
+          const slot = boardSlots.find((_, index) => !piles.some((p) => p.slot === index))
+          if (slot) o.pin = v(slot[0], BOARD, slot[1])
+        }
+      }
       o.bounds = new Box3().setFromCenterAndSize(o.center, v(o.w, o.h, o.d))
       volumes.set(id, o)
       contact.push(o)
@@ -235,8 +253,20 @@ export function targets(g) {
     const held = g.hands[hand]
     const guide = g.guide()
     for (const o of contact) {
-      if (!ray.intersectBox(o.bounds, temp)) continue
-      const d = temp.distanceTo(ray.origin)
+      // A rotated tray or a row of slices keeps its narrow hit box. Cast
+      // in object space and map the contact back to the real incoming ray.
+      const yaw = o.turn?.yaw
+      let d
+      if (yaw) {
+        localRay.origin.subVectors(ray.origin, o.center).applyAxisAngle(axis, -yaw).add(o.center)
+        localRay.direction.copy(ray.direction).applyAxisAngle(axis, -yaw)
+        if (!localRay.intersectBox(o.bounds, temp)) continue
+        d = temp.distanceTo(localRay.origin)
+        ray.at(d, temp)
+      } else {
+        if (!ray.intersectBox(o.bounds, temp)) continue
+        d = temp.distanceTo(ray.origin)
+      }
       const bias = timerButtons.includes(o.id) ? 0.042 : o.id === guide.target ? 0.026 : 0
       if (d - bias < best) {
         answer = { ...o, distance: d, point: temp.clone() }
@@ -268,7 +298,9 @@ export function targets(g) {
       best = r
     for (const o of contact) {
       if (exclude === o.id) continue
-      const d = o.bounds.distanceToPoint(pos)
+      const yaw = o.turn?.yaw
+      const test = yaw ? temp.subVectors(pos, o.center).applyAxisAngle(axis, -yaw).add(o.center) : pos
+      const d = o.bounds.distanceToPoint(test)
       // Prefer the object on top of a work surface, even when both volumes
       // touch the palm and the larger surface is closer to the wrist.
       const movable = !!g.items[o.id]
