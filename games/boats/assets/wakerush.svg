@@ -1,0 +1,19 @@
+<svg class="brand" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 507 68" role="img" aria-label="Wake Rush">
+  <g fill="#efff29">
+    <path d="M2 45Q22 12 68 7L55 18Q86 6 110 9L94 15Q65 16 37 35l7-10Q23 30 2 45Z"/>
+    <path d="M2 51q36-22 76-3L61 33q-8 0-20 4 25-20 52-18-14 2-20 8l19 24-20 8Q30 42 2 51Z"/>
+    <path d="M16 55q22-3 48 6H39Z"/>
+  </g>
+  <g transform="translate(107 11) skewX(-15)" fill="white" fill-rule="evenodd">
+    <path d="M0 0h15l2 26 8-26h13l2 26 8-26h15L46 47H29l-1-21-7 21H5Z"/>
+    <path d="M49 47 69 3q1-3 5-3h22l4 47H84l-.2-8H69l-3 8Zm24-19h10L82 10h-1Z"/>
+    <path d="M104 0h16v17h3l13-17h19l-21 23 13 24h-19l-8-19v19h-16Z"/>
+    <path d="M155 0h42l-2 12h-25v5h23l-2 11h-21v6h25l-2 13h-38Z"/>
+    <g fill="#efff29" transform="translate(203)">
+      <path d="M0 0h34q12 0 12 10v10q0 9-9 10l9 17H28l-7-16h-5v16H0Zm16 12v8h11q3 0 3-3v-2q0-3-3-3Z"/>
+      <path d="M50 0h16v30q0 4 4 4h6q4 0 4-4V0h16v34q0 13-13 13H63q-13 0-13-13Z"/>
+      <path d="M100 34h26q3 0 3-3 0-2-4-2l-14-2q-11-1-11-10v-6q0-11 13-11h33l-2 12h-25q-3 0-3 3 0 2 3 2l16 2q10 1 10 10v6q0 12-12 12H98Z"/>
+      <path d="M150 0h16v17h13V0h16v47h-16V30h-13v17h-16Z"/>
+    </g>
+  </g>
+</svg>

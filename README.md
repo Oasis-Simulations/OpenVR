@@ -4,9 +4,13 @@ Bring a web app you control into WebXR. Start with a single panel, keep its real
 
 **[Download the demo ZIP](https://github.com/Oasis-Simulations/OpenVR/releases/latest/download/OpenVR-demo.zip)** · **[Download openvr.js](https://github.com/Oasis-Simulations/OpenVR/releases/latest/download/openvr.js)** · [Porting guide](docs/porting.md) · [Lessons from four simulations](docs/principles.md)
 
+## Wake Rush
+
+Run `npm ci` and `npm run dev`, then open [localhost:5173](http://localhost:5173/). Tune a powerboat, race up to 11 CPU pilots in Palm Bay or Neon Harbor, or chart and test your own circuits. Pick **Cup** for a series with points carried between races. [Controls, arena builder, headset setup and offline build](games/boats/README.md)
+
 ## Tops
 
-Run `npm ci` and `npm run dev`, then open [localhost:5173](http://localhost:5173/). Choose your parts in the warehouse and pull the ripcord when the announcer calls “Rip!” A faster pull spins the top faster and gets it into the bowl sooner. Play against a CPU rival, pass the launcher to a friend or practice solo. [Controls, upgrades and headset setup](games/tops/README.md)
+Run `npm ci` and `npm run dev:tops`, then open [localhost:5173](http://localhost:5173/). Choose your parts in the warehouse and pull the ripcord when the announcer calls “Rip!” A faster pull spins the top faster and gets it into the bowl sooner. Play against a CPU rival, pass the launcher to a friend or practice solo. [Controls, upgrades and headset setup](games/tops/README.md)
 
 ## Red Light Green Light
 

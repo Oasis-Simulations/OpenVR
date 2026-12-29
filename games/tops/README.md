@@ -8,10 +8,10 @@ Open the standalone `Tops.html` in a WebGL 2 browser, or run these commands from
 
 ```sh
 npm ci
-npm run dev
+npm run dev:tops
 ```
 
-Open [localhost:5173](http://localhost:5173/). Use `npm run dev -- --port 5801` to choose another port.
+Open [localhost:5173](http://localhost:5173/). Use `npm run dev:tops -- --port 5801` to choose another port.
 
 | Input | Launch after the cue | Aim | Strike | Pause or back |
 | --- | --- | --- | --- | --- |
@@ -50,7 +50,7 @@ Each side has 12 editable builds and its own part levels. An upgrade follows tha
 
 ## Headset setup
 
-Use `npm run build:tops` and serve the ZIP's extracted `index.html` on a trusted HTTPS site. Open the site in an immersive WebXR browser and choose **Enter VR**. The table is positioned from your eye height and facing direction. For a USB development headset already authorized for Android Debug Bridge, run `npm run dev`, then `adb reverse tcp:5173 tcp:5173` in another terminal. Open [localhost:5173](http://localhost:5173/) on the headset. Remove the forwarding rule afterward with `adb reverse --remove tcp:5173`.
+Use `npm run build:tops` and serve the ZIP's extracted `index.html` on a trusted HTTPS site. Open the site in an immersive WebXR browser and choose **Enter VR**. The table is positioned from your eye height and facing direction. For a USB development headset already authorized for Android Debug Bridge, run `npm run dev:tops`, then `adb reverse tcp:5173 tcp:5173` in another terminal. Open [localhost:5173](http://localhost:5173/) on the headset. Remove the forwarding rule afterward with `adb reverse --remove tcp:5173`.
 
 Aim a controller at a menu button and pull the trigger. The grip on your other controller lets you position the launcher in the near half of the bowl. Pause and choose **Center view** to place the table again. **Exit VR** returns to the desktop. Headset tracking, haptics and performance depend on the hardware and browser.
 
