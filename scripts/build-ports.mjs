@@ -2,7 +2,7 @@
 // adapter that every conversion uses. Everything is assembled in
 // memory and checked first, so a failed port never leaves half a site behind.
 import { build } from 'esbuild'
-import { toolkitLicense } from './license.mjs'
+import { openvrLicense } from './license.mjs'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -13,7 +13,7 @@ export const portCount = 10
 
 /** Add attribution for the copy of Three.js in a browser bundle. */
 export async function threeBanner(title = 'Includes Three.js') {
-  return '/*! OpenVR Toolkit components\n' + toolkitLicense + '*/\n/*! ' + title + '\n' + await readFile(join(root, 'node_modules/three/LICENSE'), 'utf8') + '*/'
+  return '/*! OpenVR\n' + openvrLicense + '*/\n/*! ' + title + '\n' + await readFile(join(root, 'node_modules/three/LICENSE'), 'utf8') + '*/'
 }
 
 /** The one runtime file every converted game loads. Exposes OpenVRAdapter.attachOpenVR. */
@@ -27,8 +27,8 @@ export async function buildAdapter() {
 }
 
 /** The file picker and MCP server use the same pinned Three.js files and starter. */
-export async function buildAgentFiles(adapter) {
-  const [{ prompts, starter }, { packHTML }, { convertGame }] = await Promise.all([
+export async function buildAgentFiles(adapter, { local = false, host = 'openvr.dev' } = {}) {
+  const [{ hostedPrompts, localPrompts, starter }, { packHTML }, { convertGame }] = await Promise.all([
     import('../library/agent-guide.js'), import('../porter/single.mjs'), import('../porter/convert.mjs'),
   ])
   const three = join(root, 'node_modules/three')
@@ -37,16 +37,22 @@ export async function buildAgentFiles(adapter) {
     'three.core.min.js': await readFile(join(three, 'build/three.core.min.js')),
     'THREE-LICENSE.txt': await readFile(join(three, 'LICENSE')),
   }, { level: 9, mtime: new Date(2026, 0, 1) })
-  if (!starter.includes(toolkitLicense.trim())) throw Error('Missing toolkit license in the downloadable starter')
+  if (!starter.includes(openvrLicense.trim())) throw Error('Missing OpenVR license in the downloadable starter')
   const source = await packHTML(starter, threeZip)
   const { report, files } = await convertGame(source, { adapter })
   if (report.requiresRemoteScripts || strToU8(starter).length > 65536) throw Error('The starter must fit in an offline MCP draft')
+  const prompts = local ? localPrompts : hostedPrompts(host)
   const guide = [
     '# OpenVR', 'Build or port an authorized Three.js game for standalone Quest Browser.',
-    'The player can drop an HTML file or a finished game ZIP at https://openvr.dev/#port.',
-    'The agent setup page is https://openvr.dev/#agent. The Streamable HTTP MCP endpoint is https://openvr.dev/mcp.',
-    'Use openvr_starter to get an example. With permission to send the HTML, use openvr_prepare_game for a 30-minute review link. The user chooses whether to publish.',
-    'For an HTML example, read https://openvr.dev/openvr-starter.html. For a complete build with Three.js, download https://openvr.dev/openvr-starter.zip.',
+    ...(local ? [
+      'Give the player an HTML file or a finished ZIP to drop in the local OpenVR window. Keep the game on their device.',
+      'The starter is available at /openvr-starter.html and /openvr-starter.zip on the same local server.',
+    ] : [
+      'The player can drop an HTML file or a finished game ZIP at https://openvr.dev/#port.',
+      'The agent setup page is https://openvr.dev/#agent. The Streamable HTTP MCP endpoint is https://openvr.dev/mcp.',
+      'Use openvr_starter to get an example. With permission to send the HTML, use openvr_prepare_game for a 30-minute review link. The user chooses whether to publish.',
+      'For an HTML example, read https://openvr.dev/openvr-starter.html. For a complete build with Three.js, download https://openvr.dev/openvr-starter.zip.',
+    ].map(line => line.replaceAll('openvr.dev', host))),
     '## Build a game', prompts.build, '## Port a game', prompts.port,
   ]
   // Only this repository's own starter is hosted on the library origin.
@@ -129,12 +135,12 @@ export async function portSamples({ samples, convertGame, adapter, count = portC
 }
 
 /** Build everything the porter adds to the library, without touching dist. */
-export async function buildPorts() {
+export async function buildPorts(options) {
   const [{ buildSamples }, { convertGame }, adapter] = await Promise.all([
     import('../samples/build.mjs'), import('../porter/convert.mjs'), buildAdapter(),
   ])
   const [ports, agentFiles] = await Promise.all([
-    portSamples({ samples: await buildSamples(), convertGame, adapter }), buildAgentFiles(adapter),
+    portSamples({ samples: await buildSamples(), convertGame, adapter }), buildAgentFiles(adapter, options),
   ])
   return { adapter, agentFiles, ...ports }
 }

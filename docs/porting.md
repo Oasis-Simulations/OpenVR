@@ -33,7 +33,7 @@ OpenVR copies the panel's common resolved styles and maps texture hits to the or
 
 ## Use a module in an app
 
-From the toolkit checkout run `npm ci` and `npm pack`. Copy the generated archive into your app. Install it under the local name `openvr`, using the filename printed by npm for your version.
+From the OpenVR checkout run `npm ci` and `npm pack`. Copy the generated archive into your app. Install it under the local name `openvr`, using the filename printed by npm for your version.
 
 ```sh
 npm install openvr@file:./oasis-simulations-openvr-0.1.1.tgz three@0.185.1

@@ -1,5 +1,7 @@
 # Build or port a game with a coding agent
 
+For local use, run `npm ci` and `npm run dev`. The static launcher includes the starter, file-based agent prompts and conversion. See [build modes](releasing.md) for the optional hosted services.
+
 Any coding agent can prepare a game for OpenVR. It does not need this repository, an account or a hosted tool. The agent makes one HTML file or a finished ZIP, and a person reviews, converts and publishes it at [openvr.dev](https://openvr.dev/#port).
 
 Only build original games, or port games you made or have permission to change.

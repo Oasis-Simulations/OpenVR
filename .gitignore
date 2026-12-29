@@ -22,3 +22,14 @@ playwright-report/
 test-results/
 /outputs/
 *-quest.zip
+
+# Local games, provider configuration and recordings
+*.zip
+*.har
+*.trace
+*.mobileprovision
+*.jks
+*.keystore
+*.tsbuildinfo
+/uploads/
+/recordings/

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <title>A whiskered challenger and a floppy-eared rival</title>
+  <defs>
+    <linearGradient id="blue" x2="1" y2="1"><stop stop-color="#0a328b"/><stop offset="1" stop-color="#19ddfb"/></linearGradient>
+    <linearGradient id="red" x2="1" y2=".4"><stop stop-color="#ffba34"/><stop offset="1" stop-color="#eb3041"/></linearGradient>
+    <linearGradient id="fur" x2=".1" y2="1"><stop stop-color="#385794"/><stop offset="1" stop-color="#111e4f"/></linearGradient>
+    <linearGradient id="coat" x2=".5" y2=".9"><stop stop-color="#ffda80"/><stop offset="1" stop-color="#ee7624"/></linearGradient>
+    <path id="star" d="M0-31L9-9 29 0 9 9 0 31-9 9-29 0-9-9z"/>
+    <pattern id="dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="4" fill="white" opacity=".23"/></pattern>
+  </defs>
+  <path fill="url(#blue)" d="M0 0h960v540H0z"/>
+  <path fill="url(#red)" d="M584 0h376v540H408l116-262-42-20z"/>
+  <path fill="url(#dots)" d="M0 0h451L0 400zm960 540H652l308-266z"/>
+  <path fill="#fff" opacity=".24" d="M0 128l477 154L0 202zm0 335 491-159L0 540zm960-358L542 289l418-92zm0 334L556 316l404 178z"/>
+  <path fill="#fffde8" d="M576 0h63L518 220l70-21-172 341h-30l97-250-60 19z"/>
+  <g fill="#fff8cf">
+    <use href="#star" x="106" y="222"/><use href="#star" x="426" y="99"/><use href="#star" x="848" y="90"/>
+    <use href="#star" transform="translate(543 405) scale(.6)"/><use href="#star" transform="translate(203 424) scale(.5)"/>
+  </g>
+  <g transform="rotate(-10 313 289)">
+    <path fill="url(#fur)" stroke="#aefaff" stroke-width="8" d="M175 300l-9-167q1-21 18-13l88 55 71-4 61-56q15-9 17 15l-10 112q70 128-65 154-177 16-171-96z"/>
+    <path fill="#fb79a6" d="M190 153l54 34-47 35zm203-5-33 34 31 17z"/>
+    <path fill="#4266ae" d="M257 186l20 42 17-28 16 32 10-45z"/>
+    <path fill="#d8ffff" d="M243 248l80 28q-72 40-80-28zm123 22 48-28q-4 65-48 28z"/>
+    <path fill="#101938" d="M287 265q8 38 15 5zm96-7q7 39 12-9z"/>
+    <path fill="#e2f9ff" d="M245 342q-5-30 87-43 80-2 77 35-7 37-60 51-84 14-104-43z"/>
+    <path fill="#1a2252" d="M318 307l39-2-18 17z"/>
+    <path fill="none" stroke="#1a2252" stroke-width="6" stroke-linecap="round" d="M338 314q9 28-31 20m31-20q2 26 23 13M229 302l-103-24m109 42-122 14m122 2-90 36"/>
+  </g>
+  <g transform="rotate(12 714 280)">
+    <path fill="url(#coat)" stroke="#fff6be" stroke-width="8" d="M580 279q-6-136 135-135 147 0 139 182-25 95-177 73-115-25-97-120z"/>
+    <path fill="#733042" d="M649 153q-73-39-111 78 10 23 45 22l42-82zm112-3q99-51 142 81-23 57-69 36z"/>
+    <path fill="#fff4ca" d="M667 154q40 21 43 143l-83 3q43-42 40-146z"/>
+    <path fill="#a64730" d="M701 208q64-43 86 25 3 101-85 64z"/>
+    <path fill="#2f1a36" d="M694 243l83-32-3 10-71 35zm-43 2-58-26 6 15 50 25z"/>
+    <ellipse fill="#26172b" cx="620" cy="262" rx="10" ry="17"/><ellipse fill="#26172b" cx="723" cy="261" rx="12" ry="18"/>
+    <path fill="#fff7d2" d="M590 302q90-30 144-2 63 46 2 89-77 39-145-10-33-19-1-77z"/>
+    <path fill="#351c38" d="M605 302q11-17 68-8 7 19-33 38-42-20-35-30z"/>
+    <path fill="none" stroke="#351c38" stroke-width="7" stroke-linecap="round" d="M641 324q3 28 35 14t36-4m-71-10q0 26-25 23"/>
+  </g>
+</svg>

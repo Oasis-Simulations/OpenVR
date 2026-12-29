@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { zipSync } from 'fflate'
-import { toolkitLicense } from '../scripts/license.mjs'
+import { openvrLicense } from '../scripts/license.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const three = join(here, '../node_modules/three')
@@ -84,7 +84,7 @@ export async function buildSamples() {
   const options = { level: 9, mtime: new Date(2026, 0, 1) }
   return Promise.all(catalog.map(async ({ three: module, ...sample }) => {
     const root = join(here, 'projects', sample.id)
-    const files = { 'LICENSE.txt': new TextEncoder().encode(toolkitLicense) }
+    const files = { 'LICENSE.txt': new TextEncoder().encode(openvrLicense) }
     for (const file of await filesUnder(root)) {
       files[relative(root, file).split(sep).join('/')] = new Uint8Array(await readFile(file))
     }

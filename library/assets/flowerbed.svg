@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <title>Wildflowers and butterflies in a sunlit garden</title>
+  <defs>
+    <radialGradient id="sky" cx=".61" cy=".33" r=".6"><stop stop-color="#ffffb7"/><stop offset=".43" stop-color="#92e7bb"/><stop offset="1" stop-color="#157674"/></radialGradient>
+    <linearGradient id="pink" x2=".2" y2="1"><stop stop-color="#ffb69d"/><stop offset=".49" stop-color="#fa5384"/><stop offset="1" stop-color="#ac1e5f"/></linearGradient>
+    <linearGradient id="leaf" x2="1" y2="1"><stop stop-color="#cff17a"/><stop offset=".45" stop-color="#59b45a"/><stop offset="1" stop-color="#00685b"/></linearGradient>
+    <linearGradient id="gold" x2=".3" y2="1"><stop stop-color="#fff993"/><stop offset="1" stop-color="#fc7a1c"/></linearGradient>
+    <path id="petal" d="M0 0C-102-104-15-151 0-128 41-154 86-82 0 0"/>
+    <g id="bloom">
+      <use href="#petal"/><use href="#petal" transform="rotate(60)"/><use href="#petal" transform="rotate(120)"/>
+      <use href="#petal" transform="rotate(180)"/><use href="#petal" transform="rotate(240)"/><use href="#petal" transform="rotate(300)"/>
+      <circle r="38" fill="#cf4f28"/><circle r="34" cy="-4" fill="url(#gold)"/>
+      <circle r="22" fill="none" stroke="#fff39c" stroke-width="9" stroke-dasharray="7"/>
+    </g>
+    <g id="leaves">
+      <path fill="url(#leaf)" d="M0 0q-113-123-203-357Q28-326 0 0"/>
+      <path fill="#087f62" d="M0 0q-11-151-203-357Q-176-92 0 0"/>
+    </g>
+    <path id="wing" d="M0 0Q-17-90-67-62Q-93-48-48-9C-101 12-35 88 0 0z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h960v540H0z"/>
+  <g fill="#fffcc2" opacity=".6">
+    <circle cx="209" cy="44" r="12"/><circle cx="805" cy="69" r="17"/><circle cx="499" cy="97" r="6"/>
+    <circle cx="319" cy="216" r="37"/><circle cx="108" cy="210" r="24"/><circle cx="610" cy="178" r="41"/>
+  </g>
+  <path fill="#147b65" d="M0 180q238 159 495 134T960 143v397H0z"/>
+  <use href="#leaves" transform="translate(275 474) rotate(-3)"/><use href="#leaves" transform="translate(707 482) scale(-1 1)"/>
+  <use href="#leaves" transform="translate(763 427) rotate(22)"/><use href="#leaves" transform="translate(124 541) rotate(42)"/>
+  <path d="M309 540q117-142 49-267m181 267q52-131 102-303m112 303q-21-102 65-210" fill="none" stroke="#284f40" stroke-width="18"/>
+  <use href="#leaves" transform="translate(582 551) rotate(2) scale(.67)"/>
+  <use href="#leaves" transform="translate(548 552) scale(-.86 .65)"/>
+  <use href="#bloom" transform="translate(346 294) rotate(-24) scale(.83)" fill="#fff4d6"/>
+  <use href="#bloom" transform="translate(642 221) rotate(23)" fill="url(#pink)"/>
+  <use href="#bloom" transform="translate(833 332) rotate(-16) scale(.67)" fill="url(#gold)"/>
+  <use href="#bloom" transform="translate(37 341) rotate(-9) scale(1.22)" fill="url(#pink)"/>
+  <g transform="translate(452 131) rotate(23) scale(.72)" fill="#3a4dc6">
+    <use href="#wing"/><use href="#wing" transform="scale(.63 1)"/>
+    <use href="#wing" transform="scale(-.85 1)"/>
+    <path fill="#5ce6ff" d="M-14-8q-71-88-39-13zm20-6q39-70 39-13z"/>
+    <path stroke="#192b73" stroke-width="6" d="M0-17v38"/>
+  </g>
+  <path fill="#084a4c" d="M0 540V401q122-18 243 86-6-32-68-94 136 4 212 147 36-108 131-142l-34 119q86-74 253-47l-69 70q149-117 292-140v140z"/>
+  <use href="#bloom" transform="translate(687 519) rotate(17) scale(.54)" fill="#ff8291"/>
+  <use href="#bloom" transform="translate(471 485) scale(.34)" fill="#fffbc3"/>
+</svg>

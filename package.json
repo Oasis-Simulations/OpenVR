@@ -2,11 +2,9 @@
   "name": "@oasis-simulations/openvr",
   "version": "0.1.1",
   "private": true,
-  "license": "MIT",
-  "repository": "github:Oasis-Simulations/openvr-toolkit",
-  "homepage": "https://openvr.dev",
   "type": "module",
-  "description": "WebXR panels, a Three.js headset adapter and a local game converter",
+  "description": "WebXR viewer, Three.js game converter and standalone Quest game library",
+  "repository": "github:Oasis-Simulations/OpenVR",
   "engines": {
     "node": ">=22.13"
   },
@@ -23,36 +21,55 @@
   "files": [
     "dist/*.js",
     "dist/*.d.ts",
+    "!dist/player.js",
+    "!dist/game-input.*",
     "porter/*.mjs",
-    "docs/*.md"
+    "!porter/ai*.mjs",
+    "docs/importer.md",
+    "docs/porting.md",
+    "docs/adapter.md"
   ],
   "scripts": {
-    "build": "tsc && node scripts/build.mjs",
+    "build": "tsc && node scripts/build.mjs && node scripts/build-player.mjs",
     "prepare": "npm run build",
     "start": "node scripts/serve.mjs",
-    "convert": "node scripts/convert-ports.mjs",
+    "test": "npm run build && node --test test/*.test.mjs arena/*.test.mjs",
+    "test:browser": "node test/browser.mjs && node test/game-controls.mjs && node test/three-bridge.mjs && node test/play.mjs",
+    "play": "node scripts/play.mjs",
+    "pair": "node scripts/pair.mjs",
+    "build:library": "node scripts/build-library.mjs",
     "build:ports": "node scripts/build-ports.mjs",
-    "test": "npm run build && node --test test/*.test.mjs",
-    "test:browser": "node test/browser.mjs",
-    "test:porter": "node test/importer-browser.mjs && node test/adapter-browser.mjs && node test/single-browser.mjs",
+    "convert": "node scripts/convert-ports.mjs",
+    "test:library": "npm run build:library && node test/library.mjs",
     "test:samples": "node test/samples.mjs",
-    "test:ports": "npm run build:ports && node test/ports.mjs"
+    "test:ports": "npm run build:library && node test/ports.mjs --headers library/vercel.json",
+    "test:porter": "node test/importer-browser.mjs && node test/adapter-browser.mjs && node test/port-worker.mjs && node test/port-ui.mjs && node test/publish-browser.mjs && npm run test:agents",
+    "test:agents": "node test/agent-ui.mjs && node test/single-browser.mjs",
+    "build:local": "node scripts/build-library.mjs --local",
+    "dev": "npm run build:local && node scripts/dev.mjs",
+    "test:local": "npm run build:local && node test/library.mjs --local && node test/local.mjs",
+    "test:package": "npm run build && node scripts/check-package.mjs"
   },
   "peerDependencies": {
     "three": "^0.185.1"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@types/webxr": "^0.5.22",
+    "@vercel/functions": "4.0.8",
+    "esbuild": "^0.28.2",
+    "iwer": "2.10.0",
+    "mime": "^4.1.0",
+    "playwright": "1.61.1",
+    "three": "0.185.1",
+    "typescript": "~5.9.3",
+    "zod": "4.6.7"
   },
   "dependencies": {
     "@types/three": "^0.185.4",
     "acorn": "8.19.2",
     "fflate": "^0.8.4"
   },
-  "devDependencies": {
-    "@types/webxr": "^0.5.22",
-    "esbuild": "^0.28.2",
-    "iwer": "2.10.0",
-    "mime": "^4.1.0",
-    "playwright": "1.61.1",
-    "three": "0.185.1",
-    "typescript": "~5.9.3"
-  }
+  "license": "MIT",
+  "homepage": "https://openvr.dev"
 }

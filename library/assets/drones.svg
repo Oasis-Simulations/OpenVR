@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <title>Quadcopter banking through a neon race gate</title>
+  <defs>
+    <radialGradient id="tunnel" cx=".32" cy=".51" r=".67"><stop stop-color="#a14fe3"/><stop offset=".38" stop-color="#301761"/><stop offset="1" stop-color="#070d26"/></radialGradient>
+    <linearGradient id="body" x2=".2" y2="1"><stop stop-color="#b1faff"/><stop offset=".4" stop-color="#4b77c6"/><stop offset=".55" stop-color="#24345b"/><stop offset="1" stop-color="#080e28"/></linearGradient>
+    <linearGradient id="prop" x2="0" y2="1"><stop stop-color="#1568df" stop-opacity=".14"/><stop offset=".75" stop-color="#64d4ff" stop-opacity=".62"/><stop offset="1" stop-color="#b9ffff"/></linearGradient>
+    <radialGradient id="lens"><stop stop-color="#d8fbff"/><stop offset=".32" stop-color="#5eefff"/><stop offset="1" stop-color="#1082fa"/></radialGradient>
+    <g id="gate" fill="none">
+      <path stroke="#131b45" stroke-width="41" d="M-144 111v-215l55-47H95l58 47v215"/>
+      <path stroke="#fe2cbd" stroke-width="20" d="M-144 111v-215l55-47H95l58 47v215"/>
+      <path stroke="#ffceea" stroke-width="6" d="M-144 111v-215l55-47H95l58 47v215"/>
+    </g>
+    <g id="rotor">
+      <path fill="#0e1331" stroke="#5570cd" stroke-width="3" d="M-27-2h54v54h-54z"/>
+      <path d="M-25 30h50" stroke="#10e1ff" stroke-width="8"/>
+      <ellipse rx="117" ry="21" fill="url(#prop)" stroke="#6be5ff" stroke-width="3"/>
+      <path fill="#c5ffff" d="M-104-5Q-32 1 0-4t95 16L17 5q-77 6-121-10"/>
+      <ellipse rx="19" ry="10" cy="-4" fill="url(#body)"/>
+    </g>
+  </defs>
+  <path fill="url(#tunnel)" d="M0 0h960v540H0z"/>
+  <g transform="translate(331 283) rotate(-9)">
+    <path fill="#13102c" d="M-600 131L0 0l809 143v298H-600z"/>
+    <path fill="#7637c0" d="M-500 216L0 0l718 188v8L0 0l-462 249zM-382-259L0 0l603-153v-16L0 0l-391-302z"/>
+    <path fill="#24ddec" d="M-380 89L0 0l821 134v21L0 0l-389 117zM-265 361L0 0l370 386h-36L0 0l-239 378z"/>
+    <use href="#gate" transform="scale(.22)"/><use href="#gate" transform="scale(.5)"/>
+    <use href="#gate" transform="scale(1.1)"/><use href="#gate" transform="scale(2.6)"/>
+  </g>
+  <path fill="#ff2985" d="M173 0l86 153-71-153zm787 438L617 336l343 138zM0 346l194-41L0 358z"/>
+  <g transform="translate(591 245) rotate(17)">
+    <path stroke="#ba4bfd" stroke-width="12" fill="none" d="M76 21L442 4M3-35l378-50"/>
+    <path stroke="#111435" stroke-width="41" fill="none" d="M-106-42L-21 14l214 34M124-31L-4 22l-168 30"/>
+    <path stroke="#6593ee" stroke-width="11" fill="none" d="M-106-56L-21 0l214 34M124-45L-4 8l-168 30"/>
+    <use href="#rotor" transform="translate(-106 -78) scale(.78)"/><use href="#rotor" transform="translate(124 -81) scale(.8)"/>
+    <use href="#rotor" x="193"/><use href="#rotor" x="-172"/>
+    <path fill="url(#body)" stroke="#8feaff" stroke-width="4" d="M-93-14l36-37 121 4 33 46-22 74H-74z"/>
+    <path fill="#0d102c" d="M-84 13l42-38 79-5L64 5 25 60h-97z"/>
+    <path d="M-78-22l24-21h77M55 12L39 48" stroke="#ff338e" stroke-width="10" fill="none"/>
+    <circle fill="#101741" stroke="#4c6d9b" stroke-width="8" cx="-21" cy="21" r="40"/>
+    <circle fill="url(#lens)" cx="-21" cy="21" r="26"/>
+    <circle fill="#f4ffff" cx="-32" cy="10" r="7"/>
+  </g>
+</svg>

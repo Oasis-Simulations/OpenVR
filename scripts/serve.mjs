@@ -34,11 +34,11 @@ function byteRange(header, size) {
   return { start, end }
 }
 
-export async function serve({ directory, selector = 'main', port = 5173 } = {}) {
+export async function serve({ directory, selector = 'main', port = 5173, staticOnly = false } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Expected --port between 0 and 65535')
   const root = await realpath(directory ?? demo)
   if (!(await stat(root)).isDirectory()) throw Error(`Expected a static site directory, got ${root}`)
-  await access(bundle).catch(() => { throw Error('Missing dist/openvr.js. Run npm run build first.') })
+  if (!staticOnly) await access(bundle).catch(() => { throw Error('Missing dist/openvr.js. Run npm run build first.') })
 
   const server = createServer(async (req, res) => {
     const fail = (code, message) => res.writeHead(code, { 'Content-Type': 'text/plain' }).end(message)
@@ -53,7 +53,7 @@ export async function serve({ directory, selector = 'main', port = 5173 } = {}) 
       if (!path.startsWith('/') || path.startsWith('//') || /[\\\0]/.test(path)) return fail(400, 'Invalid path')
       if (path.split('/').some(part => part.startsWith('.'))) return fail(404, 'Not found')
 
-      const script = path === '/openvr.js'
+      const script = !staticOnly && path === '/openvr.js'
       const name = path.endsWith('/') ? path + 'index.html' : path
       const file = script ? bundle : await realpath(join(root, name))
       // Check the resolved path as well, including any symlinked parent or index file.
@@ -67,10 +67,19 @@ export async function serve({ directory, selector = 'main', port = 5173 } = {}) 
       }
       if (!info.isFile()) return fail(404, 'Not found')
 
+      if (staticOnly) {
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        res.setHeader('Referrer-Policy', 'no-referrer')
+        if (path === '/openvr-starter.html') {
+          res.setHeader('Content-Disposition', 'attachment; filename="openvr-starter.html"')
+          res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+        }
+        if (path === '/port-worker.js') res.setHeader('Content-Security-Policy', "default-src 'none'; connect-src 'self'")
+      }
       const type = mime.getType(name)
       const head = req.method === 'HEAD'
       res.setHeader('Content-Type', type ?? 'application/octet-stream')
-      if (directory != null && type === 'text/html') {
+      if (!staticOnly && directory != null && type === 'text/html') {
         const html = inject(await readFile(file, 'utf8'), selector)
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
         res.setHeader('Content-Length', Buffer.byteLength(html))

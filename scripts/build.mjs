@@ -1,7 +1,7 @@
 import { build } from 'esbuild'
 import { readFile, writeFile } from 'node:fs/promises'
 import { zipSync } from 'fflate'
-import { toolkitLicense } from './license.mjs'
+import { openvrLicense } from './license.mjs'
 import { buildAdapter, threeBanner } from './build-ports.mjs'
 
 async function bundle(entry, outfile) {
@@ -23,7 +23,7 @@ await bundle('examples/three.js', 'demo/scene.js')
 await writeFile('dist/openvr-adapter.js', await buildAdapter())
 
 // Both demos run as ordinary files after extraction, with no third-party downloads.
-const files = { LICENSE: Buffer.from(toolkitLicense), 'openvr.js': await readFile('dist/openvr.js') }
+const files = { LICENSE: Buffer.from(openvrLicense), 'openvr.js': await readFile('dist/openvr.js') }
 for (const name of ['index.html', 'demo.js', 'style.css', 'scene.html', 'scene.js']) {
   files[name] = await readFile('demo/' + name)
 }

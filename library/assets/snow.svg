@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <title>Carving fresh powder above the tree line</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#0464b3"/><stop offset=".56" stop-color="#63d5f9"/><stop offset="1" stop-color="#ffd99d"/>
+    </linearGradient>
+    <linearGradient id="ice" x2=".2" y2="1">
+      <stop stop-color="white"/><stop offset=".5" stop-color="#ccf2ff"/><stop offset="1" stop-color="#569ad8"/>
+    </linearGradient>
+    <linearGradient id="parka" x2=".7" y2="1">
+      <stop stop-color="#ffb83f"/><stop offset=".4" stop-color="#ff521d"/><stop offset="1" stop-color="#bb0832"/>
+    </linearGradient>
+    <radialGradient id="halo"><stop stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <path id="pine" d="M0 0l-16 47 9-4-18 38 12-6-23 41 31-7v14H5v-14l31 8-23-42 12 6L7 43l9 4z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h960v540H0z"/>
+  <circle fill="url(#halo)" cx="757" cy="131" r="174"/>
+  <circle fill="#fffee9" cx="757" cy="131" r="43"/>
+  <path fill="#fff" opacity=".54" d="M108 129l205-30 75-18 161-11-115 19-49 1-76 19zm536 34 104-23 88-3 124-24v20L823 152zM0 85l193-37-33 15L0 98z"/>
+  <path fill="#82bde3" d="M0 286l111-110 57 46 105-97 32 3 72 72 27-23 56 34 33-9 103 83 133-75 41 11 70-66 48 29 72-75v431H0z"/>
+  <path fill="#f7feff" d="M0 263L156 80l23 24 31 12 40 61 48 34 66 68-184-24L0 318zm692 4 147-112 38 27 83-83v123z"/>
+  <path fill="#3c80bd" d="M156 80l-21 85-43 41-20 80-72 42v-55l71-82 35-17zm0 0 14 83 35 64-9-55 25 13-12-40 68 99 88 38-73-69-45-30-37-67-31-12zm684 75-20 56-59 69 106-44-16-19 35-21 74-97-81 82-22-7z"/>
+  <path fill="#25619f" d="M0 232l96 54 73-41 96 24 78-46 57 36 88 28 84 44 205-96 183-39v344H0z"/>
+  <g fill="#123f73">
+    <use href="#pine" transform="translate(46 123) scale(1.6)"/><use href="#pine" x="110" y="219"/>
+    <use href="#pine" transform="translate(182 191) scale(1.25)"/><use href="#pine" x="245" y="234"/>
+    <use href="#pine" x="282" y="217"/><use href="#pine" x="335" y="240"/>
+  </g>
+  <path fill="url(#ice)" d="M0 277Q260 393 474 318T960 181v359H0z"/>
+  <path fill="#619dd2" d="M0 292q210 87 475 29-140 45-352 69L0 422zm168 248 392-150-281 150zm792-296L754 327l206-55z"/>
+  <path fill="#f1fcff" d="M171 476Q353 410 400 328l-40 28 65-103-15 48 45-33-23 45 73-42-21 46 49 4-2 30 133-1-365 85z"/>
+  <g transform="translate(599 227) rotate(-13)">
+    <!-- Board, boots and tucked knees -->
+    <path fill="#122451" d="M-127 102q-34-7-40 3t35 28q140 24 276-11 23-9 20-24-4-15-31-3z"/>
+    <path fill="#ff4b25" d="M-157 103q27 13 100 12L94 98q85-27 66 9-30 22-149 25l-137-6z"/>
+    <path fill="#10203f" d="M-41 12Q-85 8-93 44l17 42-14 15 50 1-7-39 45 8 47-14-6 32 44 6-1-12-15-5L88 43Q95 24 72 12L15 2z"/>
+    <path fill="#294275" d="M-71 30l13 54-20-33-1-16zm40 0 74 8-21 17-49-6zm98 15-24 26 10-20z"/>
+    <path fill="#0f244b" d="M-117-29l-15-17-24 3 5 13 29 13zm225 19 22 10 13 19-25 3-19-17z"/>
+    <path fill="url(#parka)" d="M-67-66l53-28 50 5 32 55 51 30-12 21-63-24 1 34-95 2-13-18 1-49-52 25-20-17 22-19z"/>
+    <path fill="#ffaf24" d="M-118-33l74-35-4 12-61 29zM-8-90l33 4 20 26-26 6z"/>
+    <path fill="#7f122b" d="M-58-44l24 44 49-7-35 17-35 1zm66-16 33 14-8 22z"/>
+    <path fill="#132953" d="M-41-53q-24-38-5-62 24-30 57-16 24 11 23 54l-14 25z"/>
+    <path fill="#71e6ff" d="M-20-103l55-4-1 22-29 4z"/>
+    <path fill="#fff" d="M6-104l13-1-10 15H0z"/>
+    <path fill="#ff7236" d="M-58-67l25-13 45 22-46 8z"/>
+  </g>
+  <path fill="white" d="M67 518q257-103 417-139l-48 23 147-23 85-29q-218 84-338 96z"/>
+  <g fill="#fff">
+    <circle cx="354" cy="280" r="8"/><circle cx="324" cy="313" r="5"/><circle cx="416" cy="212" r="7"/>
+    <circle cx="354" cy="229" r="4"/><circle cx="478" cy="261" r="4"/><circle cx="456" cy="298" r="8"/>
+    <circle cx="525" cy="246" r="5"/><circle cx="849" cy="293" r="7"/><circle cx="732" cy="92" r="4"/>
+  </g>
+</svg>

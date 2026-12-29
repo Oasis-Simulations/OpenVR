@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <title>A levitating key in a gallery of impossible doors</title>
+  <defs>
+    <linearGradient id="wall" x2=".2" y2="1"><stop stop-color="#14132d"/><stop offset=".7" stop-color="#58407c"/><stop offset="1" stop-color="#e66388"/></linearGradient>
+    <linearGradient id="sky" x2=".2" y2="1"><stop stop-color="#5a22df"/><stop offset=".55" stop-color="#ff6589"/><stop offset="1" stop-color="#ffd092"/></linearGradient>
+    <linearGradient id="floor" x2="0" y2="1"><stop stop-color="#ca7094"/><stop offset=".28" stop-color="#603883"/><stop offset="1" stop-color="#141435"/></linearGradient>
+    <linearGradient id="gold" x2=".8" y2="1"><stop stop-color="#ff8a3b"/><stop offset=".25" stop-color="#fffbc4"/><stop offset=".7" stop-color="#ffb83b"/><stop offset="1" stop-color="#ff7d36"/></linearGradient>
+    <g id="frame">
+      <path fill="#191932" stroke="#fdbd79" stroke-width="7" d="M0 0h147v200H0z"/>
+      <path fill="url(#sky)" d="M27 173V81a47 47 0 0194 0v92z"/>
+      <circle fill="#ffefd2" cx="67" cy="95" r="21"/>
+      <path fill="#512461" d="M27 173v-54l43 33 51-43v64z"/>
+    </g>
+    <path id="spark" fill="#fffed1" d="M0-20Q0 0 14 0 0 0 0 20 0 0-14 0 0 0 0-20"/>
+  </defs>
+  <path fill="url(#wall)" d="M0 0h960v540H0z"/>
+  <path fill="#161839" d="M0 0h121l238 110v273L0 498zm960 0h-46l-98 110v273l144 87z"/>
+  <path fill="#302355" d="M0 0h88l252 121v249L0 458zm960 17L835 125v245l125 73z"/>
+  <path fill="url(#floor)" d="M0 483l360-106h458l142 80v83H0z"/>
+  <g fill="none" stroke="#221635" stroke-width="3" opacity=".6">
+    <path d="M-10 539l442-162M200 542l300-165M370 542l174-165M548 542l31-165M746 542L639 377M930 542L690 377M240 410h650M83 452h867M0 508h960"/>
+  </g>
+  <use href="#frame" transform="matrix(1.25 .48 0 1.59 -41 20)"/>
+  <use href="#frame" transform="matrix(.73 .21 0 1 192 113)"/>
+  <use href="#frame" transform="matrix(.75 -.41 0 1.38 865 142)"/>
+  <!-- Nested luminous archways -->
+  <path fill="#31204b" stroke="#e48c94" stroke-width="4" d="M387 377V208a197 197 0 01394 0v169z"/>
+  <path fill="#8651aa" d="M409 377V206a175 175 0 01350 0v171z"/>
+  <path fill="url(#sky)" stroke="#ffc690" stroke-width="5" d="M425 377V212a159 159 0 01318 0v165z"/>
+  <circle fill="#ffe5ba" cx="581" cy="217" r="108"/>
+  <path fill="#ad457e" d="M425 296l55-22 95 44 83-33 85-46v138H425z"/>
+  <path fill="#632776" d="M425 278l83 33 77 35 121-40 37-28v99H425z"/>
+  <path fill="#fff1af" opacity=".24" d="M425 377h318l217 163H43z"/>
+  <path fill="#f9a878" d="M425 374h318l42 20H387z"/>
+  <path fill="#85336b" d="M387 393h398v20H387z"/>
+  <path fill="#c97392" d="M387 412h398l58 24H335z"/>
+  <path fill="#522556" d="M335 435h508v27H335z"/>
+  <ellipse cx="577" cy="377" rx="70" ry="7" fill="#903369" opacity=".65"/>
+  <g transform="translate(632 153) rotate(36)">
+    <path fill="none" stroke="#892648" stroke-width="26" d="M5 48v164m0-23h44v23m-40-62h29M5 48a50 50 0 110-100 50 50 0 010 100z"/>
+    <path fill="none" stroke="url(#gold)" stroke-width="23" d="M0 43v164m0-23h44v23M4 145h29M0 43a50 50 0 110-100 50 50 0 010 100z"/>
+    <path fill="none" stroke="#fffccc" stroke-width="4" d="M-7 48v155m-48-206a55 55 0 0155-55"/>
+  </g>
+  <use href="#spark" x="500" y="174"/><use href="#spark" x="674" y="121"/><use href="#spark" x="632" y="265"/>
+  <use href="#spark" transform="translate(480 244) scale(.45)"/><use href="#spark" transform="translate(657 248) scale(.6)"/>
+</svg>

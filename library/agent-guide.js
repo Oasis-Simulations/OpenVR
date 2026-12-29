@@ -12,17 +12,25 @@ const rules = `Rules for a game that converts well
 - Aim for a steady 72 frames per second in two views: few draw calls, shared geometry, no large shadows.
 - Keep everything local. No CDN, remote fonts, trackers, sign-ins or keys. Make models, textures and sounds in code when you can.`
 
-const deliver = `Deliver
-1. If the game fits in one HTML file up to 64 KiB with no remote scripts and you have openvr_prepare_game, tell me it sends the game's code to openvr.dev and ask before you call it. If I agree, give me the returned link. Anyone with that link can read the code for up to 30 minutes. I will review, convert and decide whether to publish.
-2. Otherwise give me a real downloadable file. If you cannot attach files, print the complete HTML in one code block and tell me to save it as game.html. I will drop it at https://openvr.dev/#port
+// Keep the same game requirements in both modes. Local projects only need a
+// file, even when the user's agent has access to a hosted OpenVR server.
+function makePrompts(host) {
+  const local = host === null
+  const deliver = local ? `Deliver
+Give me a downloadable game file to drop into my local OpenVR window. For a single page, if you cannot attach files, print the complete HTML in one code block for me to save as game.html. Do not upload, publish or send the game to a remote service. Never ask for passwords or keys.
+Tell me whether to choose First person or Third person, and the units per metre if it is not 1. Say what you tested and what still needs a headset check.` : `Deliver
+1. If the game fits in one HTML file up to 64 KiB with no remote scripts and you have openvr_prepare_game, tell me it sends the game's code to ${host} and ask before you call it. If I agree, give me the returned link. Anyone with that link can read the code for up to 30 minutes. I will review, convert and decide whether to publish.
+2. Otherwise give me a real downloadable file. If you cannot attach files, print the complete HTML in one code block and tell me to save it as game.html. I will drop it at https://${host}/#port
 Tell me whether to choose First person or Third person there, and the units per metre if it is not 1. Never assume a tool, repository or account exists. Never ask for passwords or keys, and never upload or publish anything without my consent. Say plainly what you tested and what you did not. A headset check is still needed.`
-
-export const prompts = {
-  build: `Build me an original Three.js game that I can play on a Meta Quest through OpenVR.
+  const starterHint = local
+    ? 'Use the attached OpenVR starter HTML if I supplied it. Otherwise the rules below are enough.'
+    : `Start from the openvr_starter tool if it is available, or from https://${host}/openvr-starter.html if you can open links. More detail is at https://${host}/llms.txt. If you can reach neither, the rules below are enough.`
+  return {
+    build: `Build me an original Three.js game that I can play on a Meta Quest through OpenVR.
 
 If I have not described a game, ask me for the idea in one short question, then wait. Use original names, characters, art and sound. Do not copy an existing game's protected content.
 
-Start from the openvr_starter tool if it is available, or from https://openvr.dev/openvr-starter.html if you can open links. More detail is at https://openvr.dev/llms.txt. If you can reach neither, the rules below are enough.
+${starterHint}
 
 Make one complete HTML file with its script in <script type="module">. The bare import 'three' is correct: OpenVR supplies a local copy and the import map, so the file may not run alone from disk. Finish the game: a clear goal, a fun core action, rising difficulty, feedback for every action, an ending and a quick restart. No placeholders.
 
@@ -30,11 +38,11 @@ ${rules}
 
 ${deliver}`,
 
-  port: `Prepare my existing browser game for Meta Quest through OpenVR.
+    port: `Prepare my existing browser game for Meta Quest through OpenVR.
 
 If I have not attached the game, ask me for its files or finished web build, then wait. Confirm that I made it or have permission to change it. A link to a play page is not permission, and do not extract a game from someone else's site.
 
-Read https://openvr.dev/llms.txt if you can open links. Look through the code before changing it. Tell me early if it is not a Three.js game drawn with WebGLRenderer and a PerspectiveCamera, because OpenVR cannot convert other engines directly.
+${local ? '' : `Read https://${host}/llms.txt if you can open links. `}Look through the code before changing it. Tell me early if it is not a Three.js game drawn with WebGLRenderer and a PerspectiveCamera, because OpenVR cannot convert other engines directly.
 
 Preserve the mechanics, levels, balance, art, saves, credits and licences. Change only what the headset needs: inputs that Quest controllers cannot reach, text that exists only in HTML, remote files that should be local, and rendering that breaks the rules below. Keep the Three.js version the game uses unless it is older than r152. Check that the desktop game still plays the same, then list what you changed.
 
@@ -42,10 +50,15 @@ ${rules}
 
 Package
 - A game that needs nothing but Three.js can be one HTML file.
-- A game with assets, several scripts, add-ons or other dependencies must be a finished ZIP. Run its build, put index.html at the root, include every file it loads with relative paths, and leave out source maps, node_modules and secrets. Drop that ZIP at https://openvr.dev/#port. The openvr_prepare_game tool does not take ZIPs.
+- A game with assets, several scripts, add-ons or other dependencies must be a finished ZIP. Run its build, put index.html at the root, include every file it loads with relative paths, and leave out source maps, node_modules and secrets.${local ? '' : ` Drop that ZIP at https://${host}/#port. The openvr_prepare_game tool does not take ZIPs.`}
 
 ${deliver}`,
+  }
 }
+
+export const hostedPrompts = host => makePrompts(host)
+export const prompts = hostedPrompts(typeof __OPENVR_HOST__ === 'undefined' ? 'openvr.dev' : __OPENVR_HOST__)
+export const localPrompts = makePrompts(null)
 
 /** A complete original game in one file. Drop it on openvr.dev as it is, or build on it. */
 export const starter = `<!doctype html>
