@@ -1,0 +1,282 @@
+import { stations, clamp } from './layout.js'
+import { actionName, handTitle, stateText, targetTitle } from './controls.js'
+import { clockText } from './recipes.js'
+import { icon as i } from './icons.js'
+import { menu, number, button, headShot, picture } from './menus.js'
+
+const gestures = { cut: 'Swipe down', stir: 'Stir in circles', pour: 'Hold to pour', flip: 'Swipe up' }
+export function hud(app, view, g) {
+  const el = document.getElementById('hud')
+  el.innerHTML = `<div id="blink"></div><div id="gameHud">
+    <div class="edgeLight"></div>
+    <section id="ticket">
+      <button id="lesson" data-do="book" aria-label="Open recipe book"></button>
+      <div id="track"></div>
+      <button id="task" data-do="hint" title="Focus on the next object (Space)">
+        <span class="stepHeading"><span id="step"></span><strong id="chapter"></strong></span>
+        <span id="goal" aria-live="polite"></span>
+        <span id="meter" hidden><span><span id="filled"></span></span><b></b></span>
+      </button>
+    </section>
+    <section id="actions">
+      ${button('timer', i('timer', 21) + '<span id="clock">00:00</span>' + i('add', 15), 'Kitchen timer (T)', 'glass time')}
+      ${button('vr', i('vr', 23) + '<span>Enter VR</span>', 'Enter VR', 'glass vr')}
+      ${button('toggle:sound', i('sound', 21), 'Mute (M)', 'glass audio')}
+      ${button('pause', i('pause', 19), 'Pause (Esc)', 'glass pause')}
+    </section>
+    <div id="heat" class="glass" hidden></div>
+    <div id="cursor" hidden></div>
+    <div id="target" hidden>
+      <div class="pinDot"></div><i></i>
+      <button type="button" data-do="interact" id="tag"></button>
+    </div>
+    <div id="message" hidden role="status"></div>
+    <div id="caption" hidden role="status">${headShot}<span><strong>Chef Lucia</strong><span></span></span></div>
+    <div id="shortcut" hidden></div>
+    <div id="hand" hidden></div>
+    <section id="nav">
+      ${button('book', i('book', 20) + '<span>Recipe book</span><kbd>Tab</kbd>', 'Recipe book (Tab)', 'glass recipes')}
+      ${button('stations', i('pin', 19) + '<span id="here">Prep</span>' + i('up', 14), 'Kitchen stations (G)', 'glass stations')}
+    </section>
+    <div id="bindings"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Move</span><span>${i('mouse', 18)}Drag to look</span><span><kbd>E</kbd>Interact</span><span><kbd>Q</kbd>Put back</span></div>
+    ${button('help', i('help', 20) + '<span>Controls</span>', 'Controls (H)', 'glass help')}
+    <div id="stick"><b></b></div>
+    </div>
+    <div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true" aria-label="Kitchen menu"></section></div>`
+
+  const ui = Object.fromEntries([...el.querySelectorAll('[id]')].map((n) => [n.id, n]))
+  const audio = el.querySelector('.audio')
+  const values = {}
+  let previous = '',
+    previousMenu = '',
+    caption = null
+  const put = (id, s) => {
+    if (values[id] !== s) {
+      ui[id].innerHTML = s
+      values[id] = s
+    }
+  }
+  const write = (id, s) => {
+    if (values[id] !== s) {
+      ui[id].textContent = s
+      values[id] = s
+    }
+  }
+  const set = (id, key, val) => {
+    const name = id + '-' + key
+    if (values[name] !== val) {
+      ui[id].style.setProperty(key, val)
+      values[name] = val
+    }
+  }
+  const hide = (id, hidden) => {
+    if (ui[id].hidden !== hidden) ui[id].hidden = hidden
+  }
+  const clicked = (e) => {
+    const btn = e.target.closest('button[data-do]')
+    if (btn) {
+      const action = btn.dataset.do
+      if (g.menu && !btn.closest('#dialog')) return
+      app.command(action)
+      if (!g.menu) view.renderer.domElement.focus({ preventScroll: true })
+    } else if (e.target === ui.overlay) app.command('back')
+  }
+  el.addEventListener('click', clicked)
+  el.addEventListener('keydown', (e) => {
+    if (!g.menu || e.key !== 'Tab') return
+    const options = Array.from(ui.dialog.querySelectorAll('button,[tabindex="0"]'))
+    const at = options.indexOf(document.activeElement)
+    if (at < 0 || (!e.shiftKey && at === options.length - 1) || (e.shiftKey && at === 0)) {
+      e.preventDefault()
+      options[e.shiftKey ? options.length - 1 : 0]?.focus()
+    }
+  })
+  function drawMenu() {
+    hide('overlay', !g.menu)
+    if (!g.menu) {
+      if (previousMenu) {
+        ui.dialog.replaceChildren()
+        ui.gameHud.inert = false
+        view.renderer.domElement.focus({ preventScroll: true })
+      }
+      previousMenu = previous = ''
+      return
+    }
+    ui.gameHud.inert = true
+    const key = [
+      g.menu,
+      g.id,
+      app.selected,
+      app.section,
+      g.timerEdit,
+      g.clockRate,
+      g.sound,
+      g.voice,
+      g.motion,
+      g.assist,
+      g.seated,
+      !!document.fullscreenElement,
+      !!app.photo,
+    ].join('/')
+    if (previous === key) return
+    previous = key
+    const lastAction = previousMenu === g.menu && document.activeElement?.dataset?.do
+    previousMenu = g.menu
+    const x = ui.dialog.querySelector('.options')?.scrollLeft
+    ui.dialog.className = g.menu
+    ui.dialog.innerHTML = menu(g, app)
+    if (app.photo) {
+      app.photo.setAttribute('role', 'img')
+      app.photo.setAttribute('aria-label', 'Your finished ' + g.recipe.title)
+      ui.dialog.querySelector('.platePhoto')?.appendChild(app.photo)
+    }
+    ui.dialog.setAttribute('aria-label', ui.dialog.querySelector('h2')?.textContent || 'Kitchen menu')
+    if (x && g.menu === 'book') ui.dialog.querySelector('.options').scrollLeft = x
+    const focus =
+      (lastAction &&
+        Array.from(ui.dialog.querySelectorAll('button')).find((b) => b.dataset.do === lastAction)) ||
+      ui.dialog.querySelector('.primary') ||
+      ui.dialog.querySelector('button')
+    focus?.focus({ preventScroll: true })
+    if (g.menu === 'book') {
+      const selected = ui.dialog.querySelector('.recipeOption.chosen')
+      selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }
+  function ticket(guide) {
+    if (values.recipe !== g.id) {
+      values.recipe = g.id
+      put(
+        'lesson',
+        picture(g.id) +
+          `<span><small class="eyebrow">Lesson ${number(g.index + 1)} / 05</small><strong class="${g.recipe.title.length > 15 ? 'long' : ''}">${g.recipe.title}</strong></span>` +
+          i('down', 17),
+      )
+    }
+    const count = g.recipe.chapters.length
+    put(
+      'track',
+      g.recipe.chapters
+        .map(
+          (_, k) => '<span class="' + (k < guide.step ? 'done' : k === guide.step ? 'now' : '') + '"></span>',
+        )
+        .join(''),
+    )
+    write('step', 'Step ' + (guide.step + 1) + '/' + count)
+    write('chapter', guide.title)
+    write('goal', g.assist ? guide.text : g.recipe.chapters[guide.step][1])
+    hide('meter', !guide.meter || !g.assist)
+    if (guide.meter) {
+      const [n, total] = guide.meter
+      set('filled', 'width', Math.round(clamp(n / total, 0, 1) * 100) + '%')
+      const amount =
+        total <= 9 ? Math.floor(n) + ' / ' + total : Math.floor(clamp(n / total, 0, 1) * 100) + '%'
+      if (values.amount !== amount) {
+        ui.meter.lastChild.textContent = amount
+        values.amount = amount
+      }
+    }
+  }
+  function clue(guide, active) {
+    const p = app.input
+    const focus = p.needsFocus(guide)
+    const waiting = guide.wait
+    const jump = g.assist && focus && !waiting
+    const gesture = guide.gesture && guide.with && g.hands[0] === guide.with && !focus
+    const held = g.hands[0]
+    const label = jump
+      ? 'Go to ' + stations[guide.station].name
+      : waiting
+        ? g.hurry
+          ? 'Normal speed'
+          : 'Speed up'
+        : gesture
+          ? gestures[guide.gesture]
+          : ''
+    const action = jump ? 'hint' : waiting ? 'hurry' : 'interact'
+    if (label) {
+      put(
+        'shortcut',
+        button(
+          action,
+          i(jump ? 'pin' : waiting ? 'fast' : guide.gesture === 'cut' ? 'knife' : 'hand', 18) +
+            '<span>' +
+            label +
+            '</span>' +
+            (jump || waiting ? '<kbd>Space</kbd>' : '<kbd>E</kbd>'),
+          '',
+          'glass',
+        ),
+      )
+    }
+    hide('shortcut', !label)
+    if (held)
+      put(
+        'hand',
+        button(
+          'return',
+          i('hand', 18) + '<span>' + handTitle(g) + '</span><kbd>Q</kbd>' + i('return', 15),
+          'Put back ' + handTitle(g),
+          'glass',
+        ),
+      )
+    hide('hand', !held)
+    const info = stateText(g)
+    if (info) put('heat', i('heat', 16) + '<span>' + info + '</span>')
+    hide('heat', !info)
+    const aim = active && p.project(active)
+    hide('cursor', !!active || g.assist)
+    if (!aim?.visible || active.id === 'surface' || (waiting && active.id === guide.target)) {
+      hide('target', true)
+      return
+    }
+    const w = innerWidth
+    const { id } = active
+    if (id !== ui.tag.dataset.object) ui.tag.dataset.object = id
+    const far = aim.distance > 2.17
+    const verb = far ? 'Go closer' : actionName(g, id)
+    const yOff = Math.min(114, Math.max(w <= 600 ? 42 : 53, aim.radius * 0.69 + 25))
+    put('tag', `<b>${targetTitle(g, id)}</b><span><kbd>E</kbd>${verb}</span>`)
+    ui.target.classList.toggle('suggested', id === guide.target && g.assist)
+    const wide = ui.tag.offsetWidth
+    const below = id === 'chef' || aim.y < yOff + 60 || (aim.y < yOff + 204 && aim.x < 346 && w >= 620)
+    set('target', 'transform', 'translate(' + Math.round(aim.x) + 'px,' + Math.round(aim.y) + 'px)')
+    set('target', '--line', Math.round(yOff) + 'px')
+    set('target', '--tx', Math.round(clamp(aim.x - wide / 2, 8, w - wide - 8) - aim.x) + 'px')
+    ui.target.classList.toggle('below', below)
+    hide('target', false)
+  }
+  function frame(guide, active) {
+    if (el.hidden) return
+    drawMenu()
+    if (g.menu) return
+    ticket(guide)
+    write('clock', clockText(g.timer.remaining))
+    ui.clock.parentElement.classList.toggle('ringing', g.timer.done)
+    ui.clock.parentElement.classList.toggle('running', g.timer.running)
+    if (g.sound !== values.sound) {
+      values.sound = g.sound
+      audio.innerHTML = i(g.sound ? 'sound' : 'mute', 21)
+      audio.title = (g.sound ? 'Mute' : 'Unmute') + ' (M)'
+      audio.setAttribute('aria-label', audio.title)
+    }
+    write('here', stations[app.currentStation()].name)
+    clue(guide, active)
+    const show = g.noteTime > 0 && g.notice
+    hide('message', !show)
+    if (show) {
+      ui.message.className = g.noteKind
+      put(
+        'message',
+        i(g.noteKind === 'warn' ? 'warning' : g.noteKind === 'good' ? 'check' : 'chef', 17) + g.notice,
+      )
+    }
+    const speaking = g.caption && g.caption.until > performance.now()
+    hide('caption', !speaking || !!show)
+    if (speaking && caption !== g.caption) {
+      caption = g.caption
+      ui.caption.lastElementChild.lastElementChild.textContent = caption.text
+    }
+  }
+  return { frame }
+}

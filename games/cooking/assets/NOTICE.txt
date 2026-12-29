@@ -1,0 +1,9 @@
+Cooking Simulator · Cucina
+Kitchen, utensils, produce, character models and interactive effects built for OpenVR.
+Original dish and chef illustrations, food surfaces and coastal vista generated with OpenAI Imagegen.
+Original kitchen effects, window ambience and Chef Lucia voice generated with OpenAI Sound.
+White Marble, White Oak Veneer and Marble 01 textures by Poly Haven, CC0
+https://polyhaven.com/a/white_marble
+https://polyhaven.com/a/white_oak_veneer
+https://polyhaven.com/a/marble_01
+Manrope and Fraunces from Fontsource, SIL Open Font License, included below.
