@@ -35,12 +35,12 @@ Failures return `{ error }` with a message to show as plain text.
 
 - 4 MiB per ZIP (4,194,304 bytes). This endpoint accepts a single request. For larger exports, see [Creator Drop](publishers.md#prepare-a-static-build).
 - 1,024 entries, 16 MiB per unpacked file and 48 MiB in total, checked before and after conversion.
-- 10 publication attempts and 30 removals per network every ten minutes, and 60 publication attempts in total. Failed attempts count. An IPv6 network is a /64.
+- Publication allows 10 attempts per network and 60 sitewide every ten minutes. Daily limits are 20 per network and 200 sitewide. Attempts can count even if conversion fails. Removal uses a separate regional cache limit of 30 attempts per network per ten minutes.
 - Two conversions at a time per function instance.
 - Browser game formats only. The list is `contentType` in [releases.mjs](../library/server/releases.mjs). Hidden files and unknown extensions are refused.
 - Everything the game loads must be in the ZIP. Publishing rejects remote scripts, import maps and stylesheets in the page and remote module imports the converter can resolve. Other requests, such as URLs constructed while playing, may go undetected. The browser blocks them on the game host.
 
-The runtime cache has no atomic increment, so these counts are best effort across instances. If the count cannot be saved, publication stops and removal continues. Add a Vercel Firewall rate limit on `/api/release` for a hard ceiling.
+Production checks publication limits atomically in Postgres. New anonymous releases share a 16 GiB [storage allowance](storage.md#files-and-deletion) for converted files and manifests. When it fills, existing games remain playable and the local converter still works. A secondary regional cache check is best effort across instances. Publication stops if a required budget cannot be confirmed. Removal uses the deletion key and a cache check without requiring a publication allowance. The [firewall](limits.md) also limits POST requests across publication and AI repair.
 
 ## Isolation
 
@@ -63,15 +63,15 @@ These headers do not make an untrusted game safe in every respect. A game can na
 
 ## Storage
 
-Each anonymous game uses two private blobs under `releases/<id>/`. The `pack` blob holds the converted files end to end, and `manifest.json` lists names and offsets with the token hash. The manifest is written last. The service discards the original ZIP and conversion report. It does not create an account or save separate publisher metadata. The playable files themselves can contain a title and author information. The publishing browser keeps the local title, release link and deletion key in local storage, or only in memory if storage is blocked. The rate limiter keeps a keyed hash of the network for about ten minutes. Vercel's own request logs are separate.
+Each anonymous game uses two private blobs under `releases/<id>/`. The `pack` blob holds the converted files end to end, and `manifest.json` lists names and offsets with the token hash. The manifest is written last. The service discards the original ZIP and conversion report. It does not create an account or save separate publisher metadata. The playable files themselves can contain a title and author information. The publishing browser keeps the local title, release link and deletion key in local storage, or only in memory if storage is blocked. The [request counters](storage.md#credential-and-cache-lifetimes) use keyed network identifiers in Postgres and a secondary ten-minute cache. Vercel's own request logs are separate.
 
 Links do not expire automatically. Anyone with the link can play and copy the files, and the hostname is visible to DNS. Removing the local key does not remove the game. After server deletion a fresh page request checks storage again. Anonymous asset lookups can reuse a cached manifest for about a minute. Previously cached assets may remain in browsers for up to an hour. Downloaded copies cannot be recalled.
 
-For an authorized takedown of an anonymous game, confirm its manifest has `version: 1` and the correct release ID, then remove both blobs under `releases/<id>/` in the Vercel dashboard. Version 2 and 3 manifests belong to [creator projects](publishers.md). Manage those releases through the project's controls. In particular, Creator Drop retains the original ZIP privately as separate archive parts. Neither a public game link nor a creator file pull grants access to that archive. See [files and deletion](storage.md#files-and-deletion). Interrupted uploads can leave inaccessible files. Before cleanup, verify the upload has finished and the files are orphaned.
+For an authorized takedown of an anonymous game, confirm its manifest has `version: 1` and the correct release ID, then remove both blobs under `releases/<id>/` in the Vercel dashboard. After confirming deletion, reconcile the [anonymous reservation](storage.md#files-and-deletion). Version 2 and 3 manifests belong to [creator projects](publishers.md). Manage those releases through the project's controls. In particular, Creator Drop retains the original ZIP privately as separate archive parts. Neither a public game link nor a creator file pull grants access to that archive. See [files and deletion](storage.md#files-and-deletion). Interrupted uploads can leave inaccessible files. Before cleanup, verify the upload has finished and the files are orphaned.
 
 ## Deployment
 
-1. Follow the [storage configuration](storage.md#configuration-and-verification) for the hosted application, including private Supabase Postgres and a **private** Vercel Blob store. Configure the production functions with `BLOB_READ_WRITE_TOKEN`. The anonymous route uses Blob directly. Its storage, links and deletion credentials remain independent of the creator database. Keep production secrets out of preview deployments.
+1. Follow the [storage configuration](storage.md#configuration-and-verification) for the hosted application, including private Supabase Postgres and a **private** Vercel Blob store. Configure the production functions with `BLOB_READ_WRITE_TOKEN`. Blob holds anonymous content and deletion key hashes. Publication and game file delivery also require the Postgres counters and `OPENVR_SESSION_KEY`. Keep production secrets out of preview deployments.
 2. Add `*.play.openvr.dev` to the same project. Verify wildcard DNS and TLS before accepting real games.
 3. Build with `npm run build:library`. The build must stage `api/release.mjs`, `api/play.mjs` and `public/openvr-adapter.js`, because `vercel.json` names all three.
 

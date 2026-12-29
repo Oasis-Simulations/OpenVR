@@ -7,11 +7,11 @@ test('normalizes game links and preserves paths, queries and fragments', async t
   const lookup = t.mock.method(dns, 'lookup', async () => [
     { address: '93.184.216.34' }, { address: '2606:4700:4700::1111' },
   ])
-  assert.equal(await publicGameURL('https://OpenGame.io:443/@bloo/cats-vs-dogs?q=a b#play'),
-    'https://opengame.io/@bloo/cats-vs-dogs?q=a%20b#play')
+  assert.equal(await publicGameURL('https://Games.Example:443/@creator/level-one?q=a b#play'),
+    'https://games.example/@creator/level-one?q=a%20b#play')
   assert.equal(await publicGameURL('https://93.184.216.34'), 'https://93.184.216.34/')
   assert.equal(await publicGameURL('https://[2606:4700:4700::1111]'), 'https://[2606:4700:4700::1111]/')
-  assert.deepEqual(lookup.mock.calls.map(c => c.arguments), [['opengame.io', { all: true }]])
+  assert.deepEqual(lookup.mock.calls.map(c => c.arguments), [['games.example', { all: true }]])
 })
 
 test('rejects non-HTTPS, credentials, custom ports and local or reserved addresses before lookup', async t => {

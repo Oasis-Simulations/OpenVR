@@ -1,3 +1,4 @@
+import { consume, deliveryRules, Limited, projectRules } from '../server/limits.mjs'
 import { BuildError, limits } from '../../cli/review.mjs'
 import { getUser } from '../server/auth.mjs'
 import { libraryHost, openRange, openStore, readManifest, requestHost, ReleaseError } from '../server/releases.mjs'
@@ -41,7 +42,7 @@ function dashboard(projects, user, now) {
   return { projects, limits: { ...limits, usedProjects: owned.length, usedBytes }, jams: activeJams(now) }
 }
 
-async function readProject(store, user, query) {
+async function readProject(store, user, query, request, budget) {
   if (user.scope === 'deploy' && (query.has('files') || query.has('file'))) {
     return fail(403, 'A deploy-only token cannot download private game files.', 'deploy_only')
   }
@@ -54,6 +55,7 @@ async function readProject(store, user, query) {
   if (query.has('files')) return ok({ files: Array.from(manifest.files, ([path, file]) => ({ path, size: file.length })) })
   const file = manifest.files.get(query.get('file'))
   if (!file) return fail(404, 'File not found.')
+  if (file.length) await budget?.(deliveryRules(request, file.length))
   const body = await openRange(store, version, manifest, file.start, file.length)
   if (!body) return fail(404, 'File not found.')
   // Downloads on the account host must never execute untrusted game content.
@@ -85,7 +87,7 @@ async function parseInput(request, query) {
   return input
 }
 
-export function createProjects({ open = openStore, authenticate = getUser, secret = process.env.OPENVR_SESSION_KEY, now = Date.now } = {}) {
+export function createProjects({ open = openStore, budget, authenticate = getUser, secret = process.env.OPENVR_SESSION_KEY, now = Date.now } = {}) {
   let uploading = 0
   return async request => {
     const write = request.method === 'POST'
@@ -103,7 +105,7 @@ export function createProjects({ open = openStore, authenticate = getUser, secre
       if (bearer && !['deploy','full'].includes(user.scope)) return fail(403, 'Missing terminal permission.')
       const query = new URL(request.url).searchParams
       if (!write) {
-        if (['stats','files','file'].some(name => query.has(name))) return await readProject(store, user, query)
+        if (['stats','files','file'].some(name => query.has(name))) return await readProject(store, user, query, request, budget)
         const projects = await myProjects(store, user.id)
         const data = dashboard(projects, user, now)
         if (query.has('deployment')) {
@@ -120,9 +122,15 @@ export function createProjects({ open = openStore, authenticate = getUser, secre
       if (intended && intended !== user.id) return fail(409, 'Your signed-in account changed.', 'account_changed', 'Reopen Your games and check the account and destination.')
       let selected
       if (input.action === 'create') {
+        await budget?.(projectRules(request, user, input))
         selected = await createProject(store, user, input)
       } else {
         const record = await authorizedRecord(store, user, input)
+        const charge = bytes => budget?.(projectRules(request, user, input, record.data.owner, bytes))
+        if (input.action === 'media' && typeof input.image === 'string') {
+          // Count the encoded payload, including rejected image attempts.
+          await charge(Buffer.byteLength(input.image))
+        } else if (!['part','upload'].includes(input.action)) await charge()
         if (input.action === 'preview') {
           if (bearer) return fail(403, 'Open the private preview link and sign in on the website.')
           if (record.data.external || !record.data.versions.some(v => v.id === input.version)) return fail(404, 'Build not found.')
@@ -131,10 +139,15 @@ export function createProjects({ open = openStore, authenticate = getUser, secre
         if (input.action === 'upload') {
           if (uploading >= 2) return fail(429, 'The uploader is busy. Try again shortly.')
           uploading++
-          try { selected = await changeProject(store, user, record, input, await read(request, zipLimits.upload), now) }
+          try {
+            const bytes = await read(request, zipLimits.upload)
+            await charge(bytes.length)
+            selected = await changeProject(store, user, record, input, bytes, now)
+          }
           finally { uploading-- }
         } else {
           const bytes = input.action === 'part' ? await read(request, limits.chunk) : undefined
+          if (bytes) await charge(bytes.length)
           selected = await changeProject(store, user, record, input, bytes, now)
         }
       }
@@ -146,6 +159,7 @@ export function createProjects({ open = openStore, authenticate = getUser, secre
       const data = dashboard(selected ? [selected, ...others] : others, user, now)
       return ok({ project: selected?.id ?? null, ...data, deployment })
     } catch (error) {
+      if (error instanceof Limited) return error.response()
       if (error instanceof ProjectError) return fail(error.status, error.message, error.code, error.fix)
       if (error instanceof BuildError) return fail(422, error.message, error.code, error.fix)
       if (error instanceof ZipError || error instanceof ReleaseError) return fail(422, error.message)
@@ -154,4 +168,4 @@ export function createProjects({ open = openStore, authenticate = getUser, secre
   }
 }
 
-export default { fetch: createProjects() }
+export default { fetch: createProjects({ budget: consume }) }

@@ -9,6 +9,9 @@ test('the same fixed domain drives game isolation, API checks, prompts and draft
   const host = 'vr.example.org'
   const config = siteConfig(host)
   const routes = config.vercel(JSON.parse(await readFile('library/vercel.json', 'utf8')))
+  const policy = routes.headers[0].headers.find(h => h.key === 'Content-Security-Policy').value
+  assert(policy.includes('form-action https://*.play.' + host + ';'))
+  assert(!policy.includes('openvr.dev'))
   const pattern = new RegExp('^' + routes.routes[0].has[0].value + '$')
   for (const name of ['play.vr.example.org', 'id.play.vr.example.org.']) assert(pattern.test(name))
   for (const name of [host, 'play.openvr.dev', 'id.play.vrXexample.org', 'id.play.vr.example.org.fake']) assert(!pattern.test(name))

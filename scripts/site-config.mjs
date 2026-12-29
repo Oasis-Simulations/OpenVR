@@ -13,7 +13,7 @@ export function siteConfig(host = 'openvr.dev') {
       if (!match) throw Error('Missing game host route')
       match.value = '(?:.+\\.)?play\\.' + host.replaceAll('.', '\\.') + '\\.?'
       for (const group of config.headers ?? []) for (const header of group.headers) {
-        if (header.key === 'Content-Security-Policy') header.value = header.value.replaceAll('*.openvr.dev', '*.' + host)
+        if (header.key === 'Content-Security-Policy') header.value = header.value.replaceAll('*.play.openvr.dev', '*.play.' + host).replaceAll('*.openvr.dev', '*.' + host)
       }
       return config
     },

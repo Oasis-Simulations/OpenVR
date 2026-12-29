@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { play } from '../scripts/play.mjs'
-import { openGame } from '../scripts/game-host.mjs'
+import { launchGame } from '../scripts/game-host.mjs'
 
 // Exercise the real tab capture, WebRTC and stereo pipeline without an external game.
 const fixture = `<!doctype html><body style="margin:0"><script type=module>
@@ -26,7 +26,7 @@ renderer.setAnimationLoop(time => { tile.rotation.z = .03 * Math.sin(time / 500)
 let hostPage, closed = false
 const server = await play({
   port: 0, validate: async () => 'https://game.test/',
-  start: (url, offer, done) => openGame(url, offer, () => { closed = true; done() }, async page => {
+  start: (url, offer, done) => launchGame(url, offer, () => { closed = true; done() }, async page => {
     hostPage = page
     await page.route('**/*', route => {
       const { hostname, pathname } = new URL(route.request().url())
@@ -65,6 +65,8 @@ try {
   })
   await page.goto(url)
   assert.equal((await fetch(url + '/connect', { method: 'POST' })).status, 403)
+  assert.equal(await page.locator('#url').inputValue(), '')
+  await page.locator('#url').fill('https://game.test/')
   await page.locator('#play').click()
   try {
     await page.waitForFunction(() => !document.querySelector('#enter').disabled, null, { timeout: 20000 })

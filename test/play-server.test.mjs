@@ -18,7 +18,10 @@ async function launcher(t, start) {
 
 test('game host serves the launcher only and rejects unrelated callers and invalid addresses', async t => {
   const { origin, connect } = await launcher(t, () => assert.fail('Unexpected browser launch'))
-  assert.match(await (await fetch(origin)).text(), /Cats-vs-dogs/i)
+  const html = await (await fetch(origin)).text()
+  const field = html.match(/<input[^>]*id="url"[^>]*>/)?.[0]
+  assert.match(field, /type="url"/)
+  assert.doesNotMatch(field, /\bvalue=/)
   for (const path of ['/scripts/game-host.mjs', '/.git/config', '/connect']) {
     assert.equal((await fetch(origin + path)).status, 404)
   }

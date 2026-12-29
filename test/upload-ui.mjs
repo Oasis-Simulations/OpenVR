@@ -23,7 +23,8 @@ const script = await build({
     const root = document.querySelector('#workspace')
     const data = await request()
     const signal = new AbortController().signal
-    uploadScreen({root,request,account:{id:'${a.id}',handle:'dev'},data,signal,navigate: page => location.hash=page})
+    const project = data.projects.find(p => p.id === new URLSearchParams(location.search).get('game'))
+    uploadScreen({root,request,account:{id:'${a.id}',handle:'dev'},data,project,signal,navigate: page => location.hash=page})
     document.querySelector('dialog').showModal()
   ` },
   bundle:true, write:false, format:'esm',
@@ -56,10 +57,28 @@ try {
     await click('Copy prompt')
     return page.evaluate(() => navigator.clipboard.readText())
   }
+  const command = async text => {
+    await click('Copy ' + text)
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), text)
+  }
+  const handoff = text => {
+    for (const part of [
+      'https://openvr.dev/agents.md', 'npm i -g https://openvr.dev/cli.tgz', 'openvr skills show',
+      'openvr setup --dry-run', 'openvr setup --yes only with my approval', 'openvr setup --no-skills',
+      'Ask separately before sign-in, every deployment and publication', '@dev', 'openvr login --scope deploy --json',
+      'openvr games', 'openvr limits', 'private preview', 'Stop before publishing',
+    ]) assert(text.includes(part), 'Missing from agent prompt: ' + part)
+    assert.doesNotMatch(text, /--scope full/)
+  }
   await page.goto(origin,{waitUntil:'commit'})
-  assert.match(await prompt(), /Deploy the game/)
-  await click('Copy openvr login')
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'openvr login')
+  const deploy = await prompt()
+  assert.match(deploy, /Deploy the game/)
+  assert.match(deploy, /--new only if I approve/)
+  handoff(deploy)
+  await command('openvr login --scope deploy')
+  await command('openvr deploy . --no-build --account dev --new')
+  await page.getByText(/Anonymous MCP drafts.*Anyone with the link.*30 minutes/).waitFor()
+  await page.getByText(/0 B of 12 GiB stored/).waitFor()
   for (const width of [1200,768,390,320]) {
     await page.setViewportSize({ width,height:800 })
     assert(await page.locator('#creator').evaluate(el => el.clientWidth >= el.scrollWidth), 'horizontal overflow at ' + width)
@@ -69,7 +88,9 @@ try {
     }
   }
   await click('Build')
-  assert.match(await prompt(), /ask for my game idea/)
+  const buildGame = await prompt()
+  assert.match(buildGame, /ask for my game idea/)
+  handoff(buildGame)
   const project = await a.create()
   const deployed = await uploadGame({project,zip:new Blob([game()]),fetch:(url,init)=>projects(new Request(origin+url,{
     ...init,headers:{...init.headers,origin,cookie:a.cookie},
@@ -79,8 +100,11 @@ try {
   assert.equal(await tracked.getAttribute('href'),'#deployment/'+deployed.deployment.id)
   await click('Upload')
   await click('Drop')
+  await page.getByText(/4 GiB zipped.*5 GiB unpacked.*25,000 files.*1 GiB per file.*12 releases and 12 GiB/).waitFor()
+  await page.getByText(/12 GiB total across all games.*original ZIPs.*uploader.*16 GiB per day/).waitFor()
+  await page.getByText(/retry an interrupted upload, choose the same build/).waitFor()
   await page.getByText('Ask an agent to prepare your files').click()
-  assert.match(await prompt(), /do not deploy/)
+  assert.match(await prompt(), /do not deploy, sign in, send an MCP draft or publish/)
   const chooser = page.getByLabel('Choose a .zip')
   await chooser.setInputFiles({name:'bad.zip',mimeType:'application/zip',buffer:Buffer.from('invalid')})
   await page.getByRole('checkbox').check()
@@ -100,6 +124,15 @@ try {
   assert.equal(p.deployments[0].stage,'ready')
   assert.equal(p.versions[0].archiveBytes,selectedZIP.length)
   assert.equal(p.active,null)
+  await page.goto(origin + '?game=' + p.id, {waitUntil:'commit'})
+  const update = await prompt()
+  handoff(update)
+  const link = 'openvr link ' + p.id + ' --account dev'
+  assert(update.includes(link))
+  assert.doesNotMatch(update, /--new/)
+  await command(link)
+  await command('openvr deploy . --no-build --account dev --game ' + p.id)
+  assert(await page.locator('#creator').evaluate(el => el.clientWidth >= el.scrollWidth), 'update commands overflow on mobile')
   const dir = await mkdtemp(join(tmpdir(), 'openvr-export-'))
   try {
     await writeFile(join(dir,'index.html'),'<title>Folder</title><script src="./main.js"></script>')

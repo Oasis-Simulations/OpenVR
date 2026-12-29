@@ -238,11 +238,13 @@ test('accepts only same-origin production requests and obeys the off switch', as
 
 test('limits each address and the whole site per day', async () => {
   const facts = describe(game)
-  const { request, sent } = fixture()
+  const { request, sent, data } = fixture()
   const from = async (address, options) => (await request(facts, { headers: { 'x-real-ip': address }, ...options })).status
   for (let i = 0; i < quota.perAddress; i++) assert.equal(await from('2001:db8:0:1::' + (i + 1)), 200)
   assert.equal(await from('2001:0DB8::1:0:0:0:9'), 429, 'one IPv6 network is one visitor')
   assert.equal(await from('2001:db8:0:2::1'), 200)
+  const keys = [...data.keys()].filter(key => key.startsWith('address/'))
+  assert(keys.length && keys.every(key => /^address\/[0-9-]+\/[a-f0-9]{64}\/\d+$/.test(key)))
   for (let i = quota.perAddress + 1; i < quota.total; i++) assert.equal(await from('198.51.100.' + i), 200)
   assert.equal(await from('198.51.100.200'), 429)
   assert.equal(sent.length, quota.total)

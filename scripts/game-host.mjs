@@ -203,7 +203,7 @@ function trackGame(game, sender, controls, close) {
   }
 }
 
-export async function openGame(url, offer, onClose, prepareGame) {
+export async function launchGame(url, offer, onClose, prepareGame) {
   // A fresh sandboxed process contains only our two tabs. Capture the unique
   // placeholder BEFORE navigating, so no third-party tab or desktop can match.
   const title = 'OpenVR-' + randomUUID()

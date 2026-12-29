@@ -1,5 +1,6 @@
 // A stateless MCP server that lets any agent start a game and hand it to a person
 // for review. It never runs a game, fetches a URL, calls a model or publishes.
+import { Limited } from './limits.mjs'
 import { createHmac } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
@@ -50,6 +51,7 @@ export function createMcp(guide, setup, { now = Date.now, log = console.error, w
       const services = await setup()
       if (!services) return problem('Preparing games is not set up on this server yet.')
       const { cache, adapter, three, pack, convert, secret } = services
+      await services.budget?.([['draft', network(address), quota.perNetwork], ['draft-site', '*', quota.total]])
       const who = createHmac('sha256', secret).update(network(address)).digest('hex').slice(0, 24)
       if (!await allow(cache, [['prepare/' + who, quota.perNetwork], ['prepare', quota.total]])) {
         return problem('Too many games were prepared recently. Wait ten minutes and try again.')
@@ -74,6 +76,7 @@ export function createMcp(guide, setup, { now = Date.now, log = console.error, w
     } catch (error) {
       // Only these messages are written for creators. Never log the others'
       // text either, because it can quote the draft.
+      if (error instanceof Limited) return problem(error.message)
       if (error?.name === 'PortError' || error instanceof ReleaseError) return problem(plain(error.message))
       log('Preparing a game failed:', error?.name)
       return problem('The game could not be prepared. Try again later.')
@@ -133,7 +136,7 @@ export function createMcp(guide, setup, { now = Date.now, log = console.error, w
     if (Array.isArray(message)) return rpcError(400, -32600, 'Send one message per request.')
 
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
-    const server = createServer(request.headers.get('x-real-ip'))
+    const server = createServer(request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-real-ip'))
     try {
       await server.connect(transport)
       return await transport.handleRequest(new Request(request.url, { method: 'POST', headers: request.headers }), { parsedBody: message })

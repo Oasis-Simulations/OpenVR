@@ -35,7 +35,7 @@ The browser reads the scripts locally and builds a description of at most 32 KB:
 
 Source text, strings, comments, asset contents, other class names and the game's title are never included. Variable names and paths do come from the game, so someone with confidential names should skip AI repair.
 
-`/api/assist` rebuilds this description field by field and rejects anything extra. It then sends it to Claude Opus 5.6 through Vercel AI Gateway. OpenVR doesn't store it. Anthropic requires 30-day retention for this model unless an organization qualifies for zero retention, and the Gateway lists no zero-retention provider for it. Vercel's cache holds the visitor's IP address, as part of a hashed key, for up to 25 hours to enforce the daily limit.
+`/api/assist` validates the description field by field and rejects extra fields. With your approval, AI Gateway sends it to Claude Opus 5.6. The OpenVR handler does not persist the description. Check your model provider and Gateway retention settings before enabling repair. A regional cache slot can contain a daily keyed digest of the network for up to 25 hours.
 
 ## What comes back
 
@@ -55,7 +55,7 @@ In the Vercel project:
 2. Add AI Gateway credits and **set a project budget**. See below.
 3. Bundle `library/api/assist.mjs` with esbuild for Node as ESM, keeping `@vercel/functions` external. It shares `porter/ai-schema.mjs` with the browser.
 4. Give `api/assist.mjs` a `maxDuration` of at least 100 seconds. A repair can take up to 90.
-5. Keep functions in one region. Limits are stored in that region's Runtime Cache.
+5. Keep functions in one region. Configure [Postgres request counters](releasing.md#activate-creator-storage) and the [firewall](limits.md) as well as regional Runtime Cache.
 
 | Variable | Use |
 | --- | --- |
@@ -70,11 +70,11 @@ The endpoint works only on `https://openvr.dev`. Previews and local servers get 
 - The whole site gets 25 attempts per UTC day. Change `quota` in `library/api/assist.mjs`.
 - Failed attempts count, because a failed call can still cost money. Requests rejected as invalid don't.
 - One attempt makes one request with at most 8,000 output tokens, thinking included. There are no retries, other models or other providers.
-- At December 2026 list prices ($4 in and $20 out per million tokens), an attempt costs at most about $0.25. A full day costs at most about $6.
+- Check current token pricing and actual billed use in your account. Attempt counts alone do not bound spending.
 
-Runtime Cache can't count atomically and hides its own errors, so each attempt claims a numbered slot and reads it back before calling the model. If the cache is missing or the claim can't be confirmed, no call is made. This is still a best-effort limit. Vercel can evict cache entries early, and a slow race can let an extra request through.
+Production atomically reserves the network and site allowances in Postgres. The handler also claims and reads back a regional cache slot before contacting the model. A failed reservation can consume a Postgres attempt without a model call. Missing capacity or unavailable counters block the call.
 
-A Gateway budget is the enforced limit:
+Set a separate provider budget for the project.
 
 ```sh
 vercel ai-gateway budgets set project <project> --amount 50 --refresh-period monthly
@@ -82,7 +82,7 @@ vercel ai-gateway budgets set project <project> --amount 50 --refresh-period mon
 
 A project budget covers OIDC requests. It doesn't cover an API key unless that key is scoped to the project, so give a separate key its own budget. The request that crosses a budget can still finish.
 
-There is no sign-in, and a script can fake the headers a browser sends. Someone determined could use up the day's attempts, but the damage stops there: they'd get only variable names they supplied.
+Repair is anonymous. A caller can exhaust the shared allowance. Origin checks alone cannot authenticate a caller.
 
 ## Limits
 
@@ -100,4 +100,4 @@ node --test test/assist.test.mjs
 
 The tests use a fake cache and model. They cover a full repair, refusals, malicious and oversized input, limits, hidden cache failures and provider errors. They never contact a paid service.
 
-A live check still needs a deployment. Run one repair on openvr.dev, then confirm in AI Gateway that a single Claude Opus 5.6 request was made. If every attempt says AI repair is busy, the cache isn't returning claims quickly enough.
+With a budget and approval for a paid call, test one repair and confirm the Gateway recorded one request. If the service is unavailable, check the feature flag, database connection, cache and provider configuration.

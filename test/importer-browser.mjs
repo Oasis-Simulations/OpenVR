@@ -1,8 +1,8 @@
 // Play converted games in Chromium with the real adapter and an emulated Quest 3.
-// OPENGAME_STARTER=/path/to/opengame/templates/game-kits also ports its 3D starter.
+// Optionally exercise a trusted local build with OPENVR_TEST_ZIP=/path/to/game.zip.
 import assert from 'node:assert/strict'
-import { readFile, readdir } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { build } from 'esbuild'
 import { unzipSync, zipSync } from 'fflate'
 import mime from 'mime'
@@ -75,25 +75,17 @@ const games = {
   },
 }
 
-const starter = process.env.OPENGAME_STARTER
-if (starter) {
-  const files = {}
-  for (const [folder, prefix] of [['coop-3d', ''], ['vendor', 'vendor/'], ['characters', 'characters/']]) {
-    const base = join(starter, folder)
-    for (const entry of await readdir(base, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile()) continue
-      const path = join(entry.parentPath, entry.name)
-      files[prefix + relative(base, path).split(sep).join('/')] = await readFile(path)
-    }
-  }
-  games['the OpenGame 3D starter'] = files
-}
+const custom = process.env.OPENVR_TEST_ZIP
+if (custom) games['local game ZIP'] = await readFile(custom)
 
 const browser = await chromium.launch()
 let failed = 0
 
 async function play(name, source) {
-  const zip = zipSync(Object.fromEntries(Object.entries(source).map(([path, data]) => [path, typeof data === 'string' ? new TextEncoder().encode(data) : data])))
+  const fixture = !Buffer.isBuffer(source)
+  const zip = fixture ? zipSync(Object.fromEntries(Object.entries(source).map(([path, data]) => [
+    path, typeof data === 'string' ? new TextEncoder().encode(data) : data,
+  ]))) : source
   const { bytes, report } = await convertGame(zip, { adapter })
   // Serve the download itself, from a folder, as a player would host it.
   const files = unzipSync(bytes), folder = '/games/port/'
@@ -129,7 +121,7 @@ async function play(name, source) {
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
         const i = (y * width + x) * 4, eye = x < width / 2 ? 0 : 1
         if (data[i] > 240 && data[i + 1] < 20 && data[i + 2] > 240) eyes[eye]++
-        if (data[i] + data[i + 1] + data[i + 2] > 300) drawn[eye]++ // brighter than the starter's background
+        if (data[i] + data[i + 1] + data[i + 2] > 30) drawn[eye]++
       }
       resolve({ eyes, drawn })
     })))
@@ -139,13 +131,12 @@ async function play(name, source) {
     const enter = tab.getByRole('button', { name: 'Enter VR' })
     await enter.waitFor()
     assert.equal(await enter.count(), 1, 'one Enter VR button')
-    const isStarter = name.includes('starter')
-    if (!isStarter) await tab.waitForFunction(() => stats.updates > 5)
+    if (fixture) await tab.waitForFunction(() => stats.updates > 5)
     await enter.click()
     await tab.getByRole('button', { name: 'Exit VR' }).waitFor()
     await tab.evaluate(() => xrFrames(10))
     const { eyes, drawn } = await tab.evaluate(() => pixels())
-    if (isStarter) assert.ok(drawn.every(n => n > 1000), 'both eyes show the arena ' + drawn)
+    if (!fixture) assert.ok(drawn.every(n => n > 1000), 'expected a visible startup scene in both eyes ' + drawn)
     else {
       assert.ok(eyes.every(n => n > 200), 'both eyes show the box ' + eyes)
       const before = await tab.evaluate(() => stats.updates)
@@ -157,8 +148,7 @@ async function play(name, source) {
       const after = await tab.evaluate(() => stats.updates)
       await tab.waitForFunction(count => stats.updates > count + 5, after)
     }
-    // The starter expects OpenGame's own room server, which is not part of the game.
-    assert.deepEqual(missing.filter(url => !/favicon|\/rooms\//.test(url)), [])
+    assert.deepEqual(missing.filter(url => !/favicon/.test(url)), [])
     assert.deepEqual(errors, [])
     console.log('✓ ' + name + ' (' + report.attach + ', ' + report.loop + ')')
   } catch (error) {

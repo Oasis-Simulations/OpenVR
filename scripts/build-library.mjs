@@ -64,7 +64,7 @@ console.log('Built ' + site + (local ? ' for local use' : ' with services for ' 
 // A static build has no deployment manifest, API handlers or computer helper.
 async function stageServices() {
   await rm(out + '/api', { recursive: true, force: true })
-  for (const name of ['package.json', 'package-lock.json', 'api/pair.mjs']) {
+  for (const name of ['package.json', 'package-lock.json']) {
     await cp('library/' + name, out + '/' + name)
   }
   const routes = config.vercel(JSON.parse(await readFile('library/vercel.json', 'utf8')))

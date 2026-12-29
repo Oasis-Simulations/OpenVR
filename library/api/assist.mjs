@@ -1,5 +1,5 @@
-import { randomInt, randomUUID } from 'node:crypto'
-import { isIP } from 'node:net'
+import { consume, clientNetwork, Limited } from '../server/limits.mjs'
+import { createHmac, randomInt, randomUUID } from 'node:crypto'
 import { libraryHost as site } from '../hosts.js'
 import { hasChoice, limits, toBinding, validateFacts } from '../../porter/ai-schema.mjs'
 
@@ -44,19 +44,6 @@ async function readText(message, max) {
     chunks.push(chunk)
   }
   return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
-}
-
-// One IPv6 customer usually controls a whole /64.
-function network(address) {
-  const kind = isIP(address ?? '')
-  if (kind !== 6) return kind ? address : ''
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)
-  if (mapped) return mapped[1]
-  const [head, tail] = address.split('%')[0].split('::')
-  const start = head ? head.split(':') : []
-  const end = tail ? tail.split(':') : []
-  const zeros = tail === undefined ? 0 : Math.max(0, 8 - start.length - end.length)
-  return [...start, ...Array(zeros).fill('0'), ...end].slice(0, 4).map(part => parseInt(part, 16).toString(16)).join(':')
 }
 
 // Runtime Cache has no atomic increment, and it hides its own errors: a failed
@@ -108,7 +95,7 @@ async function choose(facts, { credential, fetch, signal }) {
 }
 
 export async function handleAssist(request, {
-  cache, env = process.env, fetch = globalThis.fetch, now = Date.now, timeout = providerTimeout,
+  cache, budget, env = process.env, fetch = globalThis.fetch, now = Date.now, timeout = providerTimeout,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
 }) {
   if (env.OPENVR_AI_DISABLED === '1') return fail(503, 'AI repair is turned off.')
@@ -129,17 +116,19 @@ export async function handleAssist(request, {
   if (!hasChoice(facts)) return fail(422, 'No file in this game can use a renderer, scene and camera together.')
 
   const credential = env.AI_GATEWAY_API_KEY || headers.get('x-vercel-oidc-token')
-  const address = network(headers.get('x-real-ip'))
-  if (!credential || !address || !cache) return unavailable()
+  const address = clientNetwork(request)
+  if (!credential || address === 'unknown' || !cache) return unavailable()
   try {
+    await budget?.([['ai', address, quota.perAddress, 86400], ['ai-site', '*', quota.total, 86400]])
     // Attempts count even when they fail, because a failed call can still cost money.
     const day = new Date(now()).toISOString().slice(0, 10)
-    const own = await reserve(cache, `address/${day}/${address}/`, quota.perAddress, wait)
+    const key = createHmac('sha256', env.OPENVR_SESSION_KEY || credential).update('assist/' + day + '/' + address).digest('hex')
+    const own = await reserve(cache, `address/${day}/${key}/`, quota.perAddress, wait)
     if (own === 'full') return fail(429, 'You’ve used today’s AI repairs. Try again tomorrow.')
     const shared = own === 'reserved' ? await reserve(cache, `total/${day}/`, quota.total, wait) : own
     if (shared === 'full') return fail(429, 'Today’s AI repairs are used up. Try again tomorrow.')
     if (shared !== 'reserved') return fail(503, 'AI repair is busy. Try again in a moment.')
-  } catch { return unavailable() }
+  } catch (error) { return error instanceof Limited ? error.response() : unavailable() }
   try {
     const signal = AbortSignal.any([AbortSignal.timeout(timeout), request.signal])
     const binding = await choose(facts, { credential, fetch, signal })
@@ -161,6 +150,6 @@ function sharedCache() {
 export default {
   async fetch(request) {
     const { getCache } = await import('@vercel/functions')
-    return handleAssist(request, { cache: sharedCache() ? getCache({ namespace: 'openvr-assist-v1' }) : null })
+    return handleAssist(request, { budget: consume, cache: sharedCache() ? getCache({ namespace: 'openvr-assist-v1' }) : null })
   },
 }

@@ -156,6 +156,7 @@ export async function show(root, file) {
       placeholder: 'you@example.com', required: true, maxLength: 254 })
     const password = field(login, 'Password', { type: 'password', name: 'password', autocomplete: 'current-password',
       placeholder: 'At least 10 characters', minLength: 10, required: true })
+    login.append(el('p', 'New email? We’ll create your account. Save your password because email resets are unavailable.', { className: 'fine' }))
     login.append(button('Continue with email', async () => {
       if (!login.reportValidity()) return
       const result = await accounts('password', { email: email.value, password: password.value })
@@ -163,7 +164,7 @@ export async function show(root, file) {
       await signedIn(result.user)
     }, 'primary wide'))
     const terms = el('p', '', { className: 'fine' })
-    terms.append('Use the same method each time. Google and password accounts are separate. By continuing you agree to the ',
+    terms.append('Google and password accounts are separate. By continuing you agree to the ',
       link('Terms', '/terms', '', true), ' and ', link('Privacy Policy', '/privacy', '', true), '.')
     body.append(google, box('or', 'or'), login, terms)
     if (page === 'signin-error') notice.textContent = 'Google sign-in was cancelled or expired. Please try again.'

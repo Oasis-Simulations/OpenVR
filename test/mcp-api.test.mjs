@@ -33,7 +33,9 @@ test('the bundled functions turn the starter into a draft the library can open',
   // A placeholder key. Nothing here contacts storage, and the cache stays in memory.
   process.env.BLOB_READ_WRITE_TOKEN = 'test'
   const load = async name => (await import(pathToFileURL(join(directory, 'api', name + '.mjs')).href)).default
-  const mcp = await load('mcp'), draft = await load('draft')
+  const { createHandler } = await import(pathToFileURL(join(directory, 'api', 'mcp.mjs')).href)
+  let reservations = 0
+  const mcp = { fetch: createHandler(async () => { reservations++ }) }, draft = await load('draft')
   const call = async (name, args) => {
     const response = await mcp.fetch(new Request('https://openvr.dev/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
@@ -47,6 +49,7 @@ test('the bundled functions turn the starter into a draft the library can open',
 
   const result = await call('openvr_prepare_game', { html: starter, mode: 'first-person' })
   assert.ok(!result.isError, result.content[0].text)
+  assert.equal(reservations, 1)
   const token = result.structuredContent.url.split('#draft=')[1]
   const response = await draft.fetch(new Request('https://openvr.dev/api/draft', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://openvr.dev' }, body: JSON.stringify({ token }),

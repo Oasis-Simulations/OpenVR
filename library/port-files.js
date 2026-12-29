@@ -1,4 +1,4 @@
-// Bring a ZIP, page or agent draft into the browser. Nothing here sends a game anywhere or runs its code.
+// Download game files or a draft as data. Never execute imported code in the launcher.
 export const MB = 1024 * 1024
 export const maxImport = 100 * MB // Matches the converter's own limit.
 export const maxPage = 4 * MB
@@ -25,6 +25,7 @@ export function publicLink(value) {
   return url
 }
 export const isArchive = url => /\.zip$/i.test(url.pathname)
+export const isHTML = url => /\.html?$/i.test(url.pathname)
 
 function checkZip(bytes) {
   if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 3 || bytes[3] !== 4) {
@@ -85,12 +86,20 @@ export async function fetchDraft(token, signal) {
   }
 }
 
-export async function download(url, { signal, progress }) {
-  const blocked = 'Could not download that ZIP. Its website may block direct downloads. Download it yourself, then choose the file.'
+// Extension selects the limit before any bytes arrive. HTML takes the same
+// packing path as a local file. Never follow a link to discover missing assets.
+export async function download(link, { signal, progress }) {
+  const url = publicLink(link)
+  const page = isHTML(url)
+  if (!page && !isArchive(url)) throw Error('Choose a direct ZIP or HTML file link.')
+  const kind = page ? 'HTML game' : 'ZIP'
+  const limit = page ? maxPage : maxImport
+  const over = page ? pageTooLarge : tooLarge
+  const blocked = 'Could not download that ' + kind + '. Its website may block direct downloads. Download it yourself, then choose the file.'
   let response
   try {
-    response = await fetch(url, {
-      signal, mode: 'cors', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+    response = await fetch(url.href, {
+      signal, mode: 'cors', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
     })
   } catch (error) {
     if (signal.aborted) throw error
@@ -98,11 +107,11 @@ export async function download(url, { signal, progress }) {
   }
   if (!response.ok || !response.body) {
     await response.body?.cancel()
-    throw Error(response.status === 404 ? 'There’s no ZIP at that link. Check the address.' : blocked)
+    throw Error(response.status === 404 ? 'There’s no ' + kind + ' at that link. Check the address.' : blocked)
   }
-  if (Number(response.headers.get('content-length')) > maxImport) {
+  if (Number(response.headers.get('content-length')) > limit) {
     await response.body.cancel()
-    throw tooLarge()
+    throw over()
   }
   // The declared length may be missing or wrong. Count what actually arrives.
   const reader = response.body.getReader(), parts = []
@@ -115,9 +124,9 @@ export async function download(url, { signal, progress }) {
     }
     if (part.done) break
     size += part.value.length
-    if (size > maxImport) {
+    if (size > limit) {
       await reader.cancel()
-      throw tooLarge()
+      throw over()
     }
     parts.push(part.value)
     progress(size)
@@ -125,5 +134,5 @@ export async function download(url, { signal, progress }) {
   const bytes = new Uint8Array(size)
   let offset = 0
   for (const part of parts) { bytes.set(part, offset); offset += part.length }
-  return checkZip(bytes)
+  return page ? checkPage(new TextDecoder().decode(bytes)) : checkZip(bytes)
 }

@@ -18,7 +18,7 @@ Use a game you made or have permission to change. Drop a single Three.js HTML ga
 If you want an agent to help, [copy a prompt](https://openvr.dev/#agent) and give it your idea or game files. You can bring the resulting file back here, or use [the MCP server](mcp.md) to get a temporary review link. Only open drafts from people you trust.
 
 1. On a computer or in Quest Browser, open [openvr.dev](https://openvr.dev) and choose **Port game**.
-2. Choose an HTML file or ZIP, or paste an HTTPS link to a ZIP that permits cross-origin downloads.
+2. Choose an HTML file or ZIP, or paste a direct HTTPS link ending in `.html`, `.htm` or `.zip`. The host must allow cross-origin downloads (CORS) without credentials or redirects. Use a self-contained HTML page up to 4 MiB or a ZIP up to 100 MiB with its assets. If the host blocks downloads, choose the local file instead.
 3. Choose **First person** if the camera is the player's eyes or **Third person** if it follows a character. If one unit in your game isn't a metre, set the scale under **Advanced**. Select **Convert to VR**.
 4. Read any warnings. Then download the converted ZIP for your own HTTPS host, or publish to an unlisted link if the original ZIP is 4 MB or smaller.
 5. Open the game in Quest Browser and choose **Enter VR**.

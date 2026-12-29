@@ -375,7 +375,7 @@ try {
   await says('#port-error', 'local mode')
   assert.equal(page.url(), local + '/')
   assert.equal(await page.locator('#importer [data-hosted]').count(), 0)
-  await id('link').fill('https://opengame.io/@bloo/cats-vs-dogs')
+  await id('link').fill('https://games.example/@creator/level-one')
   await id('link').press('Enter')
   await says('#port-note', 'ZIP')
   assert(!/computer/i.test(await id('port-note').innerText()))

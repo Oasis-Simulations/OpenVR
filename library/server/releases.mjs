@@ -68,6 +68,7 @@ export function contentType(path) {
 }
 
 export class ReleaseError extends Error {}
+export class StorageFull extends Error {}
 
 // One pack plus one manifest per game keeps publication to two writes. The
 // manifest goes last: a game exists only once its manifest does.
@@ -116,13 +117,18 @@ export function packFiles(files) {
   return { entries, size, pack: Buffer.concat(parts, size) }
 }
 
-async function savePack(store, files, authority) {
+async function savePack(store, files, authority, ledger) {
   const { entries, size, pack } = packFiles(files)
   const id = newId()
-  const manifest = { ...authority, size, files: entries }
+  const manifest = Buffer.from(JSON.stringify({ ...authority, size, files: entries }))
+  // Reserve the exact serialized content before either write. A timed-out
+  // write could still complete after cleanup, so never refund on write error.
+  if (ledger && !await ledger.reserve(digest(id).toString('hex'), pack.length + manifest.length)) {
+    throw new StorageFull()
+  }
   try {
     await store.put(packPath(id), pack, 'application/octet-stream')
-    await store.put(manifestPath(id), Buffer.from(JSON.stringify(manifest)), 'application/json')
+    await store.put(manifestPath(id), manifest, 'application/json')
   } catch (error) {
     // A timed-out write may still have landed. Withdraw the manifest first.
     await store.remove(manifestPath(id)).catch(() => {})
@@ -132,10 +138,10 @@ async function savePack(store, files, authority) {
   return { id, size }
 }
 
-export async function publish(store, files) {
+export async function publish(store, files, ledger) {
   const deleteToken = randomBytes(32).toString('base64url')
   // Store nothing about the publisher, and only a hash of the deletion token.
-  const { id } = await savePack(store, files, { version: 1, deleteHash: digest(deleteToken).toString('hex') })
+  const { id } = await savePack(store, files, { version: 1, deleteHash: digest(deleteToken).toString('hex') }, ledger)
   return { id, deleteToken, url: `https://${id}.${playHost}/` }
 }
 
@@ -232,12 +238,15 @@ export async function openRange(store, id, manifest, start, length) {
   })
 }
 
-export async function unpublish(store, id, token) {
+export async function unpublish(store, id, token, ledger, log = console.error) {
   const manifest = await readManifest(store, id)
   if (!manifest?.deleteHash || !timingSafeEqual(digest(token), Buffer.from(manifest.deleteHash, 'hex'))) return false
   // Remove the content first. If the second call fails, the manifest still
   // holds the hash and the publisher can retry with the same token.
   await removeBuild(store, id)
+  // A failed credit leaves a conservative reservation for operator review.
+  try { await ledger?.release(digest(id).toString('hex')) }
+  catch { log('Anonymous storage credit failed after removal. Reconcile reservations.') }
   return true
 }
 

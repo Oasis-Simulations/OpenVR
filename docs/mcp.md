@@ -2,6 +2,8 @@
 
 `https://openvr.dev/mcp` lets a coding agent start a game, check that it converts to VR and hand its user a link for review. It needs no account or key. It speaks [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http) through the official TypeScript SDK.
 
+Draft preparation is anonymous and [rate limited](limits.md). Publishing to a creator project requires separate [CLI authorization](../cli/README.md) or a browser sign-in. Never give an agent your password, account cookie or deletion key.
+
 ## Connect
 
 In Claude Code, add the remote server.

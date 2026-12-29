@@ -52,7 +52,7 @@ export async function saveMedia(store, project, { kind, image }) {
   const path = 'projects/v1/images/' + project.id + '/' + id
   await store.put(path, bytes, type)
   project.images ??= {}
-  project.images[kind] = { id, path, type }
+  project.images[kind] = { id, path, type, size: bytes.length }
   return path
 }
 

@@ -259,6 +259,9 @@ export function loadPage(files, page) {
       add(unit)
     }
   }
+  // A missing classic script may be optional when the other scripts contain a
+  // game. When there is no code to inspect, tell the creator which file to add.
+  if (!units.length && warnings.length) throw new PortError('missing-file', warnings[0], { file: page })
   while (pending.length) follow(pending.shift())
   return { page, html, tags, directory, baseTag, units, libraries: [...libraries], remotes: [...remotes], warnings }
 }

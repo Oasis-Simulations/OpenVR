@@ -1,7 +1,9 @@
+import { anonymousStorage } from '../server/anonymous-storage.mjs'
+import { consume, clientNetwork, Limited, network } from '../server/limits.mjs'
 import { createHmac } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { inspectZip, safePath, ZipError, zipLimits } from '../server/zip.mjs'
-import { libraryHost, openObjects, publish, ReleaseError, requestHost, unpublish, validId } from '../server/releases.mjs'
+import { libraryHost, openObjects, publish, ReleaseError, requestHost, StorageFull, unpublish, validId } from '../server/releases.mjs'
 
 const unavailable = 'Publishing is temporarily unavailable. Please try again later.'
 const window = 600_000
@@ -43,26 +45,13 @@ async function readBody(request, limit) {
   return new Uint8Array(Buffer.concat(chunks, size))
 }
 
-// Group IPv6 by /64, the smallest block normally given to one customer.
-export function network(ip) {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip)
-  if (mapped) return mapped[1]
-  if (!ip?.includes(':')) return ip || 'unknown'
-  const [head, tail] = ip.toLowerCase().split('%')[0].split('::')
-  const groups = head ? head.split(':') : []
-  if (tail !== undefined) {
-    const end = tail ? tail.split(':') : []
-    while (groups.length + end.length < 8) groups.push('0')
-    groups.push(...end)
-  }
-  return groups.slice(0, 4).map(group => parseInt(group, 16).toString(16)).join(':')
-}
+export { network }
 
 /**
  * setup() resolves to { store, cache, adapter, convert, secret }, or to nothing
  * when the deployment is not configured. Tests inject all of them.
  */
-export function createRelease(setup, { now = Date.now, log = console.error, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+export function createRelease(setup, { budget, ledger, now = Date.now, log = console.error, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   let active = 0
   let local = { counts: new Map() }
   let turn = Promise.resolve()
@@ -117,7 +106,12 @@ export function createRelease(setup, { now = Date.now, log = console.error, wait
       const services = await setup()
       if (!services) return fail(503, 'Publishing is not set up yet.')
       const { store, cache, adapter, convert, secret } = services
-      const who = createHmac('sha256', secret).update(network(request.headers.get('x-real-ip'))).digest('hex').slice(0, 24)
+      const ip = clientNetwork(request)
+      if (publishing) await budget?.([
+        ['publish', ip, 10], ['publish-site', '*', 60], ['anonymous-day', ip, 20, 86400],
+        ['anonymous-site-day', '*', 200, 86400],
+      ])
+      const who = createHmac('sha256', secret).update(ip).digest('hex').slice(0, 24)
       const limits = publishing ? [['publish/' + who, 10], ['publish', 60]] : [['delete/' + who, 30]]
       if (!await allow(cache, limits, publishing)) {
         return fail(429, 'Too many attempts. Wait ten minutes and try again.', { 'Retry-After': String(window / 1000) })
@@ -132,7 +126,7 @@ export function createRelease(setup, { now = Date.now, log = console.error, wait
           return fail(400, 'Invalid game or deletion token.')
         }
         // Do not reveal whether a game exists to someone without its token.
-        return await unpublish(store, data.id, data.deleteToken) ? reply({ ok: true }) : fail(404, 'No game matches that deletion token.')
+        return await unpublish(store, data.id, data.deleteToken, ledger, log) ? reply({ ok: true }) : fail(404, 'No game matches that deletion token.')
       }
 
       // Conversion holds the whole unpacked game in memory.
@@ -152,9 +146,11 @@ export function createRelease(setup, { now = Date.now, log = console.error, wait
       if (converted.report?.requiresRemoteScripts) {
         return fail(422, 'This game imports scripts from another site. Bundle them in the ZIP to publish it, or download the converted game for your own host.')
       }
-      const { url, id, deleteToken } = await publish(store, converted.files)
+      const { url, id, deleteToken } = await publish(store, converted.files, ledger)
       return reply({ url, id, deleteToken }, 201)
     } catch (error) {
+      if (error instanceof Limited) return error.response()
+      if (error instanceof StorageFull) return fail(503, 'Unlisted game storage is full. Download your ZIP to keep the converted game.')
       if (error instanceof ZipError || error instanceof ReleaseError) return fail(422, error.message)
       log('Publishing failed:', error?.name, error?.message)
       return fail(503, unavailable)
@@ -172,6 +168,6 @@ const handle = createRelease(async () => {
     import('../../porter/convert.mjs'),
   ])
   return { store, adapter: new Uint8Array(adapter), cache: getCache({ namespace: 'openvr-release-v1' }), convert: convertGame, secret }
-})
+}, { budget: consume, ledger: anonymousStorage() })
 
 export default { fetch: request => handle(request) }

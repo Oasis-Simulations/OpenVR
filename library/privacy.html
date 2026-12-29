@@ -14,11 +14,11 @@ nav{display:flex;justify-content:space-between;align-items:center}a{color:inheri
 <p>You can browse OpenVR, play public games and convert a game locally without an account. When a game or its live background loads, your browser connects to its host. Independently hosted games and tools have their own privacy practices.</p>
 
 <h2>Accounts and sign-in</h2>
-<p>Supabase Auth verifies your identity through Google or email and password. OpenVR uses your account ID, sign-in method and email to manage your session. Sign in the same way each time. Google and password sign-in can lead to separate accounts even if the email address matches.</p>
+<p>Supabase Auth verifies your identity through Google or email and password. OpenVR uses your account ID, sign-in method and email to manage your session. Sign in the same way each time. Google and password sign-in use separate workspaces even if the email matches. Password signup requires at least 10 characters. Supabase checks for known leaked passwords. We do not verify the mailbox or send password reset emails.</p>
 <p>Your public profile shows your handle and listed games. Your email stays off that profile. Teams use account IDs to grant access. You can change your handle and revoke terminal access in <a href="/#settings">Account settings</a>.</p>
 
 <h2>Your files</h2>
-<p>Local conversion happens in your browser. When you open a remote ZIP, your browser contacts its host. Choosing a local file for conversion does not upload it to OpenVR.</p>
+<p>Local conversion happens in your browser. When you import an HTML or ZIP link, your browser contacts the file host directly. Choosing a local file for conversion does not upload it to OpenVR.</p>
 <p>When you upload a ZIP through Creator Drop, OpenVR keeps <strong>the exact original ZIP privately</strong> alongside the playable export. Both count toward your storage limit. The original ZIP stays private even after publication. To upload just the playable files, choose a built folder or deploy through the OpenVR CLI.</p>
 <p>Private Supabase Postgres stores profiles, sessions, project details, team access, upload progress, review results, release history and visibility. Private Vercel Blob stores game files, manifests, original ZIPs and images. Keep credentials, private rules and source files out of web exports. Anyone who can play can inspect the files their browser receives.</p>
 
@@ -39,5 +39,5 @@ nav{display:flex;justify-content:space-between;align-items:center}a{color:inheri
 <p>Computer pairing temporarily stores the game address and WebRTC connection details, which may include network addresses. A pairing code lasts up to 5 minutes. The connection exchange lasts up to 3 minutes after an offer.</p>
 
 <h2>Traffic and play counts</h2>
-<p>Vercel hosts OpenVR. We use request information, including network addresses, to limit abuse and diagnose errors. Traffic counters expire within about 10 minutes for most features and up to 25 hours for AI repair. Infrastructure logs and backups have separate retention periods. OpenVR records aggregate page loads and the last load time for public and unlisted creator games. The game counter does not identify individual players.</p>
+<p>Vercel hosts OpenVR. We use request information, including network addresses, to limit abuse and diagnose errors. Our firewall limits requests by IP address. For sign-in and hosting limits, we derive keyed identifiers from your network, account or email address as applicable. The counter database stores these identifiers, counts and expiry times. Limits reset after one minute to one day. A job runs every ten minutes to remove expired counters and may be delayed during interruptions. Additional regional cache checks last about ten minutes for drafts and anonymous publication. AI repair can use a daily keyed digest of your network in a cache key for up to 25 hours. Infrastructure logs and backups have separate retention periods. OpenVR records aggregate page loads and the last load time for public and unlisted creator games. The game counter does not identify individual players.</p>
 </main></body></html>

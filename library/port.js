@@ -3,7 +3,7 @@ import { localPrompts, portHint, prompts } from './agent-guide.js'
 import { libraryHost, playHost } from './hosts.js'
 import { hosted, localMode } from './services.js'
 import { convertInWorker, packInWorker } from './port-client.js'
-import { download, formatSize, isArchive, maxImport, maxPage, publicLink, readFile } from './port-files.js'
+import { download, formatSize, isArchive, isHTML, maxImport, maxPage, publicLink, readFile } from './port-files.js'
 
 // Static markup only. Anything from a game, link or server is set as text.
 const markup = `
@@ -20,7 +20,7 @@ const markup = `
     <small id="port-limit"></small>
   </label>
   <form id="port-link" novalidate>
-    <label for="link">Or paste a link</label>
+    <label for="link">Or paste a ZIP or HTML link</label>
     <div class="port-field">
       <input id="link" type="url" maxlength="4096" autocomplete="off" placeholder="https://…/game.zip" autocapitalize="off" spellcheck="false">
       <button class="pill solid">Continue</button>
@@ -39,7 +39,7 @@ const markup = `
   </div>
   <details class="port-more">
     <summary>What can I import?</summary>
-    <p>A ZIP of a finished Three.js web build, with <code>index.html</code> and the files it needs, or a single HTML page. OpenVR adds Three.js to a single page if it needs it. Use a game you made or have permission to change. Links must point to a ZIP that its website lets other sites download.</p>
+    <p>A ZIP of a finished Three.js web build, with <code>index.html</code> and the files it needs, or a single HTML page. OpenVR adds Three.js to a single page if it needs it. Use a game you made or have permission to change. Use a direct ZIP or single-file HTML link that allows downloads from other sites.</p>
     <p data-hosted>Files you drop stay in this browser until you choose to publish.</p>
   </details>
   <div class="port-links">
@@ -299,22 +299,6 @@ export function createPorter(root, { find, computer, dashboard }) {
       return { name: 'Agent draft', draft: true, mode: draft.mode, units: draft.units, bytes: await pack(draft.html, signal) }
     })
   }
-  async function fetchGame(url, name, returnTo) {
-    const signal = begin('Starting the download…', 'Downloading')
-    try {
-      const bytes = await download(url, {
-        signal, progress: size => { if (!signal.aborted) $('#port-progress').textContent = formatSize(size) + ' downloaded' },
-      })
-      if (signal.aborted) return
-      setSource({ name, bytes })
-      return true
-    } catch (failure) {
-      if (signal.aborted) return
-      show(returnTo)
-      error.textContent = failure.message
-    }
-  }
-
   function explain(heading, text, play, page) {
     note.querySelector('strong').textContent = heading
     note.querySelector('p').textContent = text
@@ -333,18 +317,26 @@ export function createPorter(root, { find, computer, dashboard }) {
       return
     }
     const known = find(url)
+    if (known?.webxr === false) return explain(known.title + ' is a browser game',
+      'Play in your browser. To make a VR version, import the original game files.', known.url)
     if (known) return explain(known.title + ' already works in VR', 'Open it in Quest Browser to play.', known.url)
-    if (url.hostname.endsWith('.' + playHost)) {
-      return explain('This game is already ported', 'Open it in Quest Browser to play.', url.href)
+    if (url.hostname.endsWith('.' + playHost) && /^[a-z2-7]{26}$/.test(url.hostname.slice(0, -playHost.length - 1))) {
+      return explain('OpenVR play link', 'Open the game to check its available play modes. To convert it, import the original files.', url.href)
     }
-    if (!isArchive(url)) {
+    if (!isArchive(url) && !isHTML(url)) {
       return explain('This link is a web page, not a game file',
         'A play page can’t be converted from its link. If you made the game or have permission, export its web build as a ZIP and choose it above.' +
         (localMode ? '' : ' You can also try the original page through a computer.'), '', true)
     }
     let name = url.pathname.split('/').pop()
     try { name = decodeURIComponent(name) } catch { /* Keep the encoded name. */ }
-    if (await fetchGame(url.href, name, 'start')) show('ready')
+    await importGame('Starting the download…', async signal => {
+      const data = await download(url.href, {
+        signal, progress: size => { if (!signal.aborted) $('#port-progress').textContent = formatSize(size) + ' downloaded' },
+      })
+      signal.throwIfAborted()
+      return { name, bytes: typeof data === 'string' ? await pack(data, signal) : data }
+    })
   }
 
   async function convertSource(useAI = false) {

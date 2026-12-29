@@ -150,6 +150,23 @@ async function verify({ email, password, handle }, pause) {
     check(account.handle === handle && /^[0-9a-f]{32}$/.test(account.id) && !(await api('projects')).projects.length)
     owner = account.id
     emit('fresh-account-verified')
+    step = 'returning-account'
+    await click('Sign out')
+    await heading('Sign in or create an account.')
+    check(!(await api('accounts')).user)
+    signedIn = false
+    // Verify session revocation before signing back in with this same new account.
+    check((await context.request.get(site + '/api/projects')).status() === 401)
+    await field('Email address').fill(email)
+    await field('Password').fill(password)
+    await field('Password').press('Enter')
+    await heading('Your games')
+    signedIn = true
+    check((await api('accounts')).user.id === owner)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await heading('Your games')
+    check((await api('accounts')).user.handle === handle)
+    emit('password-login-and-reload-verified')
 
     const files = label => ({
       'index.html': strToU8('<!doctype html><title>' + title + '</title><body><script src="./app.js"></script>'),
@@ -190,7 +207,7 @@ async function verify({ email, password, handle }, pause) {
     projectId = fresh.id
     emit('created', { projectId })
     step = 'resume-zip'
-    await text('Upload paused')
+    await text('Upload paused. Retry with the same build to resume.')
     const [paused] = (await current()).deployments
     check(interrupted && accepted === 3 && paused.stage === 'uploading' && paused.total > paused.loaded)
     await anonymous(paused.releaseId)
@@ -226,7 +243,7 @@ async function verify({ email, password, handle }, pause) {
     await publish(first, firstLabel)
 
     step = 'authorize-deploy-only'
-    const device = await cli('login', '--scope', 'deploy')
+    const device = await cli('login')
     check(device.status === 'pending' && device.scope === 'deploy' && device.verificationUrl === site + '/#device/' + device.userCode)
     await page.goto(device.verificationUrl)
     await text('@' + handle)

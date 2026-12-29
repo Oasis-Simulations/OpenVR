@@ -196,7 +196,7 @@ export async function auth(ctx) {
     device = await readJSON(deviceFile, null)
     if (!device) fail('missing_login', 'This terminal has no pending authorization.', 'Run openvr login to receive a code.')
   } else {
-    const scope = choice(o.scope || 'full', ['deploy', 'full'], '--scope')
+    const scope = choice(o.scope || 'deploy', ['deploy', 'full'], '--scope')
     device = await api('device-start', { scope }, true)
     if (!device.deviceCode || !device.userCode || !device.verificationUrl) fail('invalid_device', 'The server returned an incomplete authorization.')
     const url = new URL(device.verificationUrl, origin)

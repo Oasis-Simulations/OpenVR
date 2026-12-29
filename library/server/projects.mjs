@@ -369,7 +369,18 @@ export async function changeProject(store, user, record, input, bytes, now = Dat
   if (!['part', 'advance'].includes(action)) project.revision++
   const removing = action === 'delete'
   const next = removing ? { id, removed: true, revision: project.revision } : project
-  if (!await store.save(path(id), next, record.etag)) {
+  let committed
+  try { committed = await store.save(path(id), next, record.etag) }
+  catch (error) {
+    // The database aborts these writes before linking a new manifest. Other
+    // errors may indicate a lost reply after commit and must not delete it.
+    if (!['OV001','OV002'].includes(error.code)) throw error
+    if (created) await cleanup(store, [created.id])
+    if (error.code === 'OV001')
+      reject(413, 'The owner’s 12 GiB storage allowance is full.', 'owner_storage', 'Remove an older release or reduce the export, then retry.')
+    reject(503, 'OpenVR is at its storage limit.', 'storage_full', 'Keep the local build and try again later.')
+  }
+  if (!committed) {
     if (created) await cleanup(store, [created.id])
     if (action === 'part' && input.archive) {
       // A discard can remove the manifest before a concurrent part finishes

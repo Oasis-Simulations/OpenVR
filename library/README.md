@@ -24,4 +24,4 @@ For the hosted build, install dependencies with `npm --prefix library ci`. Follo
 
 Use `npm run test:local` for the static launcher, `npm run test:library` for the hosted interface and immersive picker, and `npm run test:porter` for conversions, drafts and isolation checks. [Headset verification](../docs/architecture.md#verification) covers the real device.
 
-Inter is distributed with its license in [assets](assets/).
+The launcher includes [Space Grotesk](assets/SpaceGrotesk-LICENSE.txt) and [Inter](assets/Inter-LICENSE.txt) under the SIL Open Font License.

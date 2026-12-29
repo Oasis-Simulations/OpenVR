@@ -1,4 +1,6 @@
-import { randomBytes, randomInt } from 'node:crypto'
+import { clientNetwork, consume, Limited } from '../server/limits.mjs'
+import { createHash, randomBytes, randomInt } from 'node:crypto'
+import { libraryHost } from '../hosts.js'
 
 // Pin the function to a single region. The cache is ephemeral and regional.
 // The code can submit an offer, but cannot read either side of the exchange.
@@ -25,7 +27,8 @@ function reply(body, status = 200) {
 }
 const fail = (status, error) => reply({ error }, status)
 
-export async function handlePair(request, cache, nextCode = code) {
+export async function handlePair(request, cache, nextCode = code, budget) {
+  if (new URL(request.url).host !== libraryHost) return fail(403, 'Open the game library to pair.')
   if (request.method !== 'POST') return fail(405, 'Use POST.')
   const origin = request.headers.get('origin')
   if (origin && origin !== new URL(request.url).origin) return fail(403, 'Open the game library to pair.')
@@ -45,14 +48,18 @@ export async function handlePair(request, cache, nextCode = code) {
     await cache.set(key, row, { ttl: Math.max(1, Math.ceil((row.expiresAt - now) / 1000)) })
   }
   try {
-    // Best-effort per-minute quota across instances. Polls require a full
+    // Hosted requests use Postgres. The in-memory adapter is for local tests.
+    // Polls require a full
     // secret and do not consume the limited attempts for an eight-digit code.
     if (action === 'offer' || action === 'create') {
-      const ip = request.headers.get('x-real-ip') || 'local'
-      const key = 'rate/' + ip + '/' + Math.floor(now / 60_000)
-      const count = (await cache.get(key)) ?? 0
-      if (count >= 20) return fail(429, 'Too many pairing attempts. Wait a minute and try again.')
-      await cache.set(key, count + 1, { ttl: 65 })
+      const ip = clientNetwork(request)
+      if (budget) await budget([['pair', ip, 20, 60]])
+      else {
+        const key = 'rate/' + createHash('sha256').update(ip).digest('hex') + '/' + Math.floor(now / 60_000)
+        const count = (await cache.get(key)) ?? 0
+        if (count >= 20) return fail(429, 'Too many pairing attempts. Wait a minute and try again.')
+        await cache.set(key, count + 1, { ttl: 65 })
+      }
     }
     if (action === 'create') {
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -106,12 +113,15 @@ export async function handlePair(request, cache, nextCode = code) {
     await store('reply/' + host.token, { expiresAt, ...(failed ? { failed } : { answer }) })
     await store(key, { expiresAt, secret: host.secret, requestId: host.requestId, done: true })
     return reply({ ok: true })
-  } catch { return fail(503, 'Pairing is temporarily unavailable. Please try again.') }
+  } catch (error) {
+    if (error instanceof Limited) return error.response()
+    return fail(503, 'Pairing is temporarily unavailable. Please try again.')
+  }
 }
 
 export default {
   async fetch(request) {
     const { getCache } = await import('@vercel/functions')
-    return handlePair(request, getCache({ namespace: 'openvr-pair-v1' }))
+    return handlePair(request, getCache({ namespace: 'openvr-pair-v1' }), code, consume)
   },
 }

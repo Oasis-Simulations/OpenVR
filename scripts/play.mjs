@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
-import { openGame } from './game-host.mjs'
+import { launchGame } from './game-host.mjs'
 import { publicGameURL } from './game-url.mjs'
 
 const files = new Map([
@@ -11,7 +11,7 @@ const files = new Map([
   ['/player.js', ['../dist/player.js', 'text/javascript']],
 ])
 
-export async function play({ port = 5174, start = openGame, validate = publicGameURL } = {}) {
+export async function play({ port = 5174, start = launchGame, validate = publicGameURL } = {}) {
   let current
   const server = createServer(async (req, res) => {
     function send(status, message, mime = 'text/plain') {

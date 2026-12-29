@@ -26,7 +26,7 @@ test('links must be public HTTPS host names before any request', () => {
   }
   assert.equal(publicLink(' https://games.example/a.zip?v=2#top ').href, 'https://games.example/a.zip?v=2')
   assert(isArchive(publicLink('https://games.example/A.ZIP?v=2')))
-  assert(!isArchive(publicLink('https://opengame.io/@bloo/cats-vs-dogs')))
+  assert(!isArchive(publicLink('https://games.example/@creator/level-one')))
   assert(!isArchive(publicLink('https://games.example/play?file=a.zip')))
 })
 

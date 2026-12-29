@@ -34,9 +34,9 @@ Place `index.html` at the root. Use relative paths and include all runtime depen
 | Combined HTML, CSS and JavaScript | 64 MiB |
 | File list | 3,500 KiB, up to 512 characters per path |
 | Releases per game | 12 releases, 12 GiB combined |
-| Account | 12 owned projects, up to 20 editors per project |
+| Account | 12 owned projects, 12 GiB across all owned games, up to 20 editors per project |
 
-**Uploading a ZIP through Drop stores the exact ZIP privately for the life of that release.** Both the archive and the playable files count toward the 12 GiB game limit. The game host, public catalog and CLI pull command never serve or list the original archive. Unpublishing keeps it. Discarding the upload or removing its release or project withdraws access and starts file deletion. Incomplete uploads and failed releases have no automatic expiry. To store only the playable export, choose a folder or deploy through the CLI.
+**Uploading a ZIP through Drop stores the exact ZIP privately for the life of that release.** The archive and playable files both count toward the game and owner limits. Uploads by editors use the project owner’s space. Check the [daily transfer limits](limits.md#server-limits) before sending large builds. The game host, public catalog and CLI pull command never serve or list the original archive. Unpublishing keeps it. Discarding the upload or removing its release or project withdraws access and starts file deletion. Incomplete uploads and failed releases have no automatic expiry. To store only the playable export, choose a folder or deploy through the CLI.
 
 The CLI and browser share the same checks and packer. ZIP extraction runs locally. The packer streams the selected files twice, first to fingerprint them and then to send 3 MiB parts. The server verifies each part before advancing the saved offset. Leave the uploader open through automatic review. If interrupted, choose the same project and unchanged export or repeat the CLI deployment. A ZIP retry must use the exact original ZIP, even if another archive contains the same playable files. Already verified parts are skipped. If the export changed, use **Discard incomplete upload** or `openvr discard DEPLOYMENT_ID` before uploading the replacement. Only one upload can be in progress per game.
 
@@ -58,7 +58,7 @@ The dashboard uses same-origin authenticated requests to `/api/projects`. The CL
 
 ## Operator setup
 
-Use a **private** Vercel Blob store with a server-only `BLOB_READ_WRITE_TOKEN`. Set `OPENVR_SESSION_KEY` to an independent, randomly generated secret of at least 32 bytes for the account and preview functions. Keep both values out of source control, static files, client bundles and preview deployments. See [the wildcard game host setup](publishing.md#deployment). Set firewall limits on account, project, catalog and game endpoints and monitor storage use and spend. Client-side limits alone cannot protect a public service.
+Use a **private** Vercel Blob store with a server-only `BLOB_READ_WRITE_TOKEN`. Set `OPENVR_SESSION_KEY` to an independent, randomly generated secret of at least 32 bytes for the account and preview functions. Keep both values out of source control, static files, client bundles and preview deployments. Configure [server quotas and the firewall](limits.md). See [the wildcard game host setup](publishing.md#deployment). Set firewall limits on account, project, catalog and game endpoints and monitor storage use and spend. Client-side limits alone cannot protect a public service.
 
 Optionally set `OPENVR_JAMS` to a JSON array of events with `id`, `title`, `endsAt` and optional `startsAt` using ISO dates. No events appear when this configuration is absent. Cover, banner and sharing images accept PNG, JPEG and WebP up to 2 MiB each. Only public listings expose those images through the catalog.
 

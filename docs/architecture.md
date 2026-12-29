@@ -20,7 +20,7 @@ Orthographic cameras, WebGPU, React Three Fiber, worker rendering, unbuilt sourc
 
 ## The path a game takes
 
-1. The browser reads a local file or fetches an HTTPS ZIP without credentials or redirects. The source host must permit cross-origin downloads. [Single-file packaging](agents.md#what-happens-to-a-single-file) adds the local Three.js package and its license.
+1. The browser reads a local file or fetches a direct HTTPS ZIP or HTML file without credentials or redirects. The source host must permit cross-origin downloads. [Single-file packaging](agents.md#what-happens-to-a-single-file) adds the local Three.js package and its license.
 2. [The importer](../porter/convert.mjs) checks archive paths, sizes and file counts before parsing HTML and JavaScript. It follows the render call to the scene, renderer and camera. It never installs packages or runs game code.
 3. The browser runs conversion in a [worker](../library/port-worker.js). Canceling terminates it. The local conversion command, MCP draft check and anonymous publishing API use the same converter. The separate deployment CLI accepts a finished static web export.
 4. The resulting ZIP includes `openvr-adapter.js`. Serve the extracted folder on its own HTTPS origin or send the build to the [creator dashboard](https://openvr.dev/#creator).
@@ -60,7 +60,7 @@ The optional dashboard uses Supabase Auth to verify identity and a host-only Ope
 
 ### One upload pipeline
 
-The browser and CLI use the same [packer](../cli/upload.mjs) and [static checks](../cli/review.mjs). Files are grouped into fingerprinted 3 MiB parts. Creator Drop sends ZIP bytes separately from the playable export. The server reserves quota, verifies each part and records progress with the owning project. Only a matching upload can resume. File and archive storage keys are selected by the server.
+The browser and CLI use the same [packer](../cli/upload.mjs) and [static checks](../cli/review.mjs). Files are grouped into fingerprinted 3 MiB parts. Creator Drop sends ZIP bytes separately from the playable export. The server [reserves storage and checks transfer limits](limits.md), verifies each part and records progress with the owning project. Only a matching upload can resume. File and archive storage keys are selected by the server.
 
 A completed transfer proceeds through server checks, private preview, automatic review and confirmation. The uploader requests each transition. Closing the uploader can interrupt the sequence. Resume with the same export. Review checks stored files and static references without executing game code. A failed release stays private. Publication always requires an explicit creator action. A live game remains playable during review.
 

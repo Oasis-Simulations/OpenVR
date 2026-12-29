@@ -85,4 +85,4 @@ node --test test/importer.test.mjs
 node test/importer-browser.mjs
 ```
 
-The second plays converted games in Chromium with the real adapter and an emulated Quest 3. Set `OPENGAME_STARTER` to the `templates/game-kits` folder of an [OpenGame](https://github.com/nexu-io/opengame) checkout to include its 3D starter. That code is not part of this repository.
+The second runs four self-contained Three.js fixtures in Chromium with the real adapter and an emulated Quest 3. Set `OPENVR_TEST_ZIP` to a trusted local game ZIP to also check that its converted build enters VR and draws in both eyes. This optional check executes the game and assumes a visible scene at startup. Keep the ZIP outside the repository.

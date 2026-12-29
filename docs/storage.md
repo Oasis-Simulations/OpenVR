@@ -7,7 +7,7 @@ This guide describes the hosted configuration. Running the [static launcher](rel
 | System | Data | Access |
 | --- | --- | --- |
 | Supabase Auth | Provider identities, email and authentication data | The account service verifies identity. Signing in creates a separate OpenVR session. |
-| Private Supabase Postgres | Profiles and handles, OpenVR credentials, project ownership, teams, permissions, deployment progress, review results, release versions, active visibility, quotas and aggregate play counts | OpenVR server functions use the restricted database role. Neither a browser nor a game receives this credential. |
+| Private Supabase Postgres | Profiles and handles, OpenVR credentials, project ownership, teams, permissions, deployment progress, review results, release versions, active visibility, storage reservations, request counters and aggregate play counts | OpenVR server functions use the restricted database role. Neither a browser nor a game receives this credential. |
 | Private Vercel Blob | Playable files, immutable manifests, original Creator Drop ZIPs, presentation images and anonymous converted releases | Functions serve only authorized content. A private backing store can still serve a publicly listed game. |
 | Vercel Runtime Cache | Temporary MCP drafts, pairing data and traffic counters | Each service has its own namespace and expiration. Drafts and pairing state can disappear before expiry. |
 | Creator device | Local source, exported downloads, CLI project link and terminal credentials, browser cookies, sign-in indicator and any anonymous publication keys | A browser session and a CLI authorization are separate. Clearing local data can lose a deletion key without taking its game offline. |
@@ -42,7 +42,9 @@ Public releases are listed and playable anonymously. Unlisted releases are playa
 
 Expiration is enforced when credentials are used. The [hourly cleanup migration](../supabase/migrations/202612290002_expire_credentials.sql) schedules `openvr-expire-credentials` at minute 17 of each hour using `pg_cron`. It removes expired OpenVR credential rows, including device records. A delayed job may leave expired records in the database longer. The job does not make expired credentials valid, delete Supabase Auth identities, remove games or clean up unfinished uploads.
 
-MCP drafts contain the full HTML, camera mode and scale. Pairing can include the game address and WebRTC connection details, including network addresses. These records are independent of a creator account. Traffic controls use network-derived keys. Account, draft and anonymous publication counters have cache lifetimes of about 10 minutes. Pairing counters last about a minute. Optional AI repair uses daily limits with cache entries lasting up to 25 hours. [AI repair](assist.md) sends a structural description through Vercel AI Gateway to Anthropic only with permission. Provider logs, backups, independent game hosts and third-party agent histories have their own retention policies.
+MCP drafts contain the full HTML, camera mode and scale. Pairing can include the game address and WebRTC connection details, including network addresses. These records are independent of a creator account.
+
+The [traffic policy](limits.md) uses Postgres `request_limits` buckets derived with a server key from the resource and its scope, including network, account or normalized email when applicable. Each row stores a digest, units spent and window expiry. Windows last from one minute to one day. Expired counters stop applying immediately. The `openvr-expire-request-limits` job runs every ten minutes to delete expired rows. A delayed job can leave inactive rows longer. Additional regional cache checks for drafts and anonymous releases last about ten minutes. AI repair cache slots can include a daily keyed digest of the network for up to 25 hours. [AI repair](assist.md) sends a structural description through Vercel AI Gateway to Anthropic only with permission. Provider logs, backups, independent game hosts and third-party agent histories have their own retention policies.
 
 ## Files and deletion
 
@@ -57,7 +59,11 @@ MCP drafts contain the full HTML, camera mode and scale. Pairing can include the
 
 All release content lives under `releases/<releaseId>/`. The immutable `manifest.json` lists the playable filenames, offsets and lengths. Anonymous and older managed builds use `pack`. Current uploads store `parts/<index>` and, for ZIP submissions, separate `archive/<index>` objects. The original ZIP is never a playable file, a public download or part of a CLI pull. Presentation images live under `projects/v1/images/`.
 
-The browser and CLI use 3 MiB parts. The server checks each length and SHA-256 fingerprint before committing progress. A retry must present the same file list and part fingerprints, including the exact ZIP bytes when supplied. The upload reserves space before it completes. A 4 GiB ZIP with 5 GiB of playable data consumes 9 GiB of the game's 12 GiB quota. See [all export limits](publishers.md#prepare-a-static-build). Abandoned uploads and failed reviews do not expire automatically.
+The browser and CLI use 3 MiB parts. The server checks each length and SHA-256 fingerprint before committing progress. A retry must present the same file list and part fingerprints, including the exact ZIP bytes when supplied. The upload reserves space before it completes. A 4 GiB ZIP with 5 GiB of playable data uses 9 GiB of the owner's shared 12 GiB. The [storage ledger](../supabase/migrations/202612290004_storage_budget.sql) charges the owner across all projects and enforces 256 GiB sitewide for managed release data. It counts the full planned transfer during upload and checks, then counts that release once when the private preview exists. Changing visibility or rolling back leaves retained releases charged. The ledger excludes the three separate image slots per game, independent external titles, anonymous releases and storage overhead. It tracks reservations and retained records, so it cannot measure actual provider storage or orphaned files. See [all export limits](publishers.md#prepare-a-static-build). Abandoned uploads and failed reviews do not expire automatically.
+
+The [anonymous ledger](../supabase/migrations/202612290005_anonymous_storage.sql) reserves the exact byte length of the converted pack plus its serialized manifest before writing either object. New version 1 releases share 16 GiB. The ledger stores only a SHA-256 digest of each release ID, the reserved byte count and a shared total. Earlier anonymous releases remain accessible without a reservation. Reapplying the migration preserves the ledger.
+
+New anonymous publication requires a successful reservation. An authenticated deletion by token removes both objects before returning capacity. If Postgres is unavailable, deletion can still succeed. Uncertain writes, manual takedowns and failed credits can leave reservations indefinitely. For reconciliation, pause new anonymous publications, drain pending writes and compare the ledger with a complete private Blob inventory using the same ID digest. Verify both objects are gone and no writes are in flight before crediting a stale reservation through `openvr.release_anonymous`. Never reset the counter manually.
 
 Unpublishing and rollback retain stored versions. Removing a release first withdraws it from the authoritative project record. Deleting a project replaces its record with the project ID, a removal flag and the incremented revision. The service then requests deletion of the associated Blob content and statistics. Cleanup failures can leave inaccessible objects. Check the owning project, every referenced release and any in-progress upload before cleaning up an orphan. A server cannot recall files that were already downloaded.
 
@@ -65,9 +71,9 @@ Unpublishing and rollback retain stored versions. Removing a release first withd
 
 Follow the [hosted deployment instructions](releasing.md#host-the-services). Keep production secrets in server-only environment settings.
 
-1. Apply the schema and cleanup migrations as the authorized database owner. Configure the restricted `openvr_runtime` login separately. Keep administrative credentials out of the application. The [database adapter](../library/server/metadata.mjs) requires a Postgres URL for that role in `OPENVR_DATABASE_URL` with no query string or fragment. It verifies TLS and accepts a base64-encoded CA certificate in `OPENVR_DATABASE_CA` when required.
+1. Apply [all hosting migrations](releasing.md#activate-creator-storage) as the authorized database owner. Configure the restricted `openvr_runtime` login separately. Keep administrative credentials out of the application. The [database adapter](../library/server/metadata.mjs) requires a Postgres URL for that role in `OPENVR_DATABASE_URL` with no query string or fragment. It verifies TLS and accepts a base64-encoded CA certificate in `OPENVR_DATABASE_CA` when required.
 2. Configure the private Blob token, Supabase Auth settings and independent session signing key. Keep the database, uploads and cookies separate from client bundles. Verify that game hostnames route to the game function before static files.
-3. Use the [migration tool](../scripts/migrate-hosting.mjs) and operator procedure before activating a new database. In an existing installation, only an explicit 30-minute maintenance window permits the migration deployment to read legacy Blob metadata. It blocks writes to those records during this time. Drain old writers. Without an activation row or a valid window, managed access fails closed. Anonymous publication and anonymous play use Blob directly.
+3. Use the [migration tool](../scripts/migrate-hosting.mjs) and operator procedure before activating a new database. In an existing installation, only an explicit 30-minute maintenance window permits the migration deployment to read legacy Blob metadata. It blocks writes to those records during this time. Drain old writers. Without an activation row or a valid window, managed access fails closed. Anonymous releases use Blob for content and Postgres for publication and delivery quotas.
 4. Verify the activation row, unique handle claims, account and public directory queries, and an actual credential cleanup run. Inspect job status with an authorized database administrator account. Do not expose credential payloads or production tokens in logs.
 5. In an isolated environment exercise the [publisher tests](publishers.md#verify-locally). Check a private preview, a public and unlisted release, a revoked editor, interrupted ZIP resumption and deletion. Compare stored byte counts to the uploaded archive and playable export. Check that no archive part is available through either the game origin or the creator file API.
 
@@ -78,9 +84,9 @@ The following read-only checks report activation and scheduling without returnin
 ~~~sql
 select activated_at, imported from openvr.activation where id = 1;
 select jobname, schedule, active from cron.job
-where jobname = 'openvr-expire-credentials';
-select r.status, r.start_time, r.end_time
+where jobname in ('openvr-expire-credentials', 'openvr-expire-request-limits');
+select j.jobname, r.status, r.start_time, r.end_time
 from cron.job_run_details r join cron.job j on j.jobid = r.jobid
-where j.jobname = 'openvr-expire-credentials'
-order by r.start_time desc limit 3;
+where j.jobname in ('openvr-expire-credentials', 'openvr-expire-request-limits')
+order by r.start_time desc limit 15;
 ~~~

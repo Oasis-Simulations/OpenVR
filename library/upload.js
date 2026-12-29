@@ -1,11 +1,23 @@
 import { limits, uploadGame } from '../cli/upload.mjs'
 
-const prompts = {
-  deploy: 'Deploy the game in this project folder to OpenVR. Install or update the OpenVR CLI if needed, then run setup. Read our agent guide and the CLI package’s AGENTS.md. Sign in only with my approval. Ask before every deploy or publish. Review does not publish an update automatically.',
-  prepare: 'Prepare this game for browser upload, but do not deploy it. Export static files with index.html at the top and relative paths. Stay within the OpenVR upload limits and ask before removing anything to fit. Write openvr.json beside index.html without a build section, leaving unspecified metadata on Auto. Test it from a local server, then provide the folder path and a ZIP of its contents.',
-  build: 'Build a browser game with me and prepare it for OpenVR. Before building, ask for my game idea. If I do not have one, suggest three concepts, each with a genre, core loop, hook, and visual direction, and wait for my choice. Prioritize stable performance on average laptops. Follow OpenVR limits and agent documentation. Install or update the OpenVR CLI if needed and run setup. Ask before authorization, deployment, or publication.',
-}
 const install = 'npm i -g https://openvr.dev/cli.tgz'
+const login = 'openvr login --scope deploy'
+const prepare = 'Prepare this game for browser upload. Work locally and do not deploy, sign in, send an MCP draft or publish. Read https://openvr.dev/agents.md. Export static files with index.html at the root and relative paths. Check the limits and ask before removing anything. Write openvr.json beside index.html without a build section, leaving unspecified metadata on Auto. Test the game locally, then give me the folder path and a ZIP of its contents.'
+
+function agentPrompt(build, handle, project) {
+  const task = build
+    ? 'Build a browser game for OpenVR. First ask for my game idea. If I have none, propose three genres with a core loop, hook and visual direction for each. Wait for my choice. Aim for smooth play on average laptops.'
+    : 'Deploy the game in this folder to a private OpenVR preview.'
+  const target = project
+    ? 'Confirm the target and run openvr link ' + project.id + ' --account ' + handle + '.'
+    : 'Confirm the target. Link an existing game by ID or use --new only if I approve a new game.'
+  return [
+    task + ' Read https://openvr.dev/agents.md.',
+    'Ask before installing or updating with ' + install + '. Read the packaged guide with openvr skills show. Run openvr setup --dry-run, then use openvr setup --yes only with my approval or skip with openvr setup --no-skills.',
+    'Inspect the build, validate it and test locally. Ask separately before sign-in, every deployment and publication. Check openvr whoami. If needed, run ' + login + ' --json and let me approve the code for @' + handle + '.',
+    'Check openvr games and openvr limits. ' + target + ' Watch the review and return the tracking and private preview links. Stop before publishing.',
+  ].join('\n\n')
+}
 const stages = {
   validating: 'Validating files', packaging: 'Packaging game', uploading: 'Uploading privately', checking: 'Server checks',
   preview: 'Private preview ready', reviewing: 'Automatic review', ready: 'Ready to publish', failed: 'Review needs attention',
@@ -42,12 +54,12 @@ function field(label, input) {
 const muted = text => element('p', text, 'muted')
 const size = bytes => {
   const unit = bytes >= 2 ** 30 ? 3 : bytes >= 2 ** 20 ? 2 : bytes >= 1024 ? 1 : 0
-  return (bytes / 1024 ** unit).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' ' + ['B','KB','MB','GB'][unit]
+  return (bytes / 1024 ** unit).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' ' + ['B','KiB','MiB','GiB'][unit]
 }
 
-function copyable(text, description) {
+function copyable(text, description, heading) {
   const command = Boolean(description)
-  const content = element(command ? 'code' : 'p', text)
+  const content = command ? element('code', text) : block('up-prompt', ...text.split('\n\n').map(line => element('p', line)))
   const label = command ? 'Copy' : 'Copy prompt'
   const copy = button(label, async () => {
     let result = 'Copied'
@@ -66,7 +78,8 @@ function copyable(text, description) {
     copy.setAttribute('aria-label', 'Copy ' + text)
     return block('up-command', block('up-code', content, muted(description)), copy)
   }
-  return block('up-prompt', content, copy)
+  if (heading) return block('up-handoff', block('actions spread', element('h3', heading), copy), content)
+  return block('up-handoff', content, copy)
 }
 
 // Chromium folder drags expose entries in batches. Drain every batch before
@@ -100,7 +113,7 @@ async function droppedSource(transfer, signal) {
 }
 function fromZip(file) {
   if (!file || !/\.zip$/i.test(file.name)) throw Error('Choose a built game ZIP or use Choose folder.')
-  if (file.size > limits.zip) throw Error('The ZIP exceeds 4 GB. Reduce the export or choose the built folder.')
+  if (file.size > limits.zip) throw Error('The ZIP exceeds ' + size(limits.zip) + '. Reduce the export or choose the built folder.')
   return { zip:file, name:file.name, bytes:file.size }
 }
 function fromFolder(files, name) {
@@ -113,10 +126,10 @@ export function uploadScreen({ root, request, account, data, project, file, navi
   const tabs = block('up-tabs'), choices = block('up-choices'), body = block('up-body')
   const mode = block('up-mode', tabs, choices)
   const info = element('div', '', 'up-summary')
-  const quota = data.limits || limits
+  const quota = { ...limits, ...data.limits }
   const intro = project ? 'Updating ' + project.title : 'New game'
   info.append(element('strong', intro), muted('@' + account.handle + ' · ' + (quota.usedProjects || 0) + ' of ' + quota.projects +
-    ' games · ' + size(quota.usedBytes || 0) + ' stored'))
+    ' games · ' + size(quota.usedBytes || 0) + ' of ' + size(quota.ownerBytes) + ' stored'))
   main.append(mode, info, body)
   root.replaceChildren(main)
 
@@ -131,7 +144,7 @@ export function uploadScreen({ root, request, account, data, project, file, navi
   const progress = document.createElement('progress')
   progress.max = 1
   progress.setAttribute('aria-label','Upload progress')
-  const waiting = block('up-wait', element('h3', 'Your first upload starts here'))
+  const waiting = block('up-wait', element('h3', project ? 'Your next release' : 'Your first upload'))
   const waitingStatus = element('p', 'Waiting for your agent', 'up-listening')
   waitingStatus.setAttribute('role', 'status')
   const waitingCopy = muted('Keep this page open. Your deployment will appear here as soon as the upload begins.')
@@ -186,31 +199,34 @@ export function uploadScreen({ root, request, account, data, project, file, navi
       body.classList.add('up-one')
     } else {
       body.classList.remove('up-one')
-      const note = project ? ' Before deployment, confirm the target game and run openvr link ' + project.id + '.' :
-        ' For an existing game, link its ID before deploying.'
-      const prompt = (page === 'build' ? prompts.build : prompts.deploy) +
-        ' Read https://openvr.dev/agents.md. Install with ' + install + '. Confirm the account @' + account.handle + '.' +
-        note
-      column.append(element('h3', page === 'build' ? 'Build with your agent' : 'Hand it to your agent'), copyable(prompt))
+      const prompt = agentPrompt(page === 'build', account.handle, project)
+      column.append(copyable(prompt, null, page === 'build' ? 'Build with your agent' : 'Hand it to your agent'))
       const guide = muted('Use Claude Code, Codex, Cursor or OpenCode. ')
       guide.append(link('Read the agent guide', '/agents.md'))
       column.append(guide)
       if (page === 'cli') {
         const steps = [
-          [install, 'Install or update the OpenVR CLI.'],
-          ['openvr setup', 'Configure supported agent skills or skip them with --no-skills.'],
-          ['openvr login', 'Authorize this terminal from your browser.'],
-          ['openvr init .', 'Create openvr.json and detect build settings.'],
-          ...(project ? [['openvr link ' + project.id, 'Link this folder to ' + project.title + '.']] : []),
-          ['openvr check . --build', 'Build and validate the export locally.'],
-          ['openvr deploy .', 'Build, package and upload a private release.'],
+          [install, 'Install or update the CLI with Node.js 22.13 or newer.'],
+          ['openvr setup --dry-run', 'Preview the optional agent files.'],
+          ['openvr setup', 'Approve the files you want or skip with openvr setup --no-skills.'],
+          ['openvr init .', 'Create openvr.json if missing. Check the build settings.'],
+          ['openvr check . --build --no-install', 'Build and validate the export locally.'],
+          ['openvr dev .', 'Test the game locally. Press Control+C when done.'],
+          [login, 'Check @' + account.handle + ' and the code in your browser. Approve only the terminal you started.'],
+          ['openvr games', 'Check the signed-in account and game IDs.'],
+          ['openvr limits', 'Check available storage before uploading.'],
+          ...(project ? [['openvr link ' + project.id + ' --account ' + account.handle, 'Link this folder to ' + project.title + '.']] : []),
+          ['openvr deploy . --no-build --account ' + account.handle + (project ? ' --game ' + project.id : ' --new'),
+            project ? 'Upload the tested build privately to this game.' : 'Create a new private game with the tested build. For updates, start from the existing game in Your games.'],
           ['openvr status --watch', 'Follow server checks and automatic review.'],
+          ['openvr open --preview', 'Play the private preview in your signed-in browser.'],
         ]
         column.append(element('h3','Run it yourself','up-manual'), muted('Builds may run project scripts or install dependencies. Use --no-install to skip CLI dependency installation.'))
-        if (!project) column.append(muted('On a fresh checkout, run openvr link GAME_ID before deploying an existing game.'))
         column.append(block('up-commands', ...steps.map(([text,description]) => copyable(text, description))))
       }
-      const side = block('up-side', waiting, muted('Uploads stay private until you publish. A live release keeps running while you test an update.'))
+      const side = block('up-side', waiting,
+        muted('Use your OpenVR account for private previews. Deploy-only access lets a terminal upload games. You decide when to publish.'),
+        muted('Anonymous MCP drafts are separate. Anyone with the link can read the code for 30 minutes. Drafts won’t appear here.'))
       body.replaceChildren(column, side)
     }
     listen()
@@ -278,7 +294,10 @@ export function uploadScreen({ root, request, account, data, project, file, navi
   const zoneTitle = element('h3','Drop your game folder here')
   const zoneCopy = muted('Choose the built web export with index.html at the top and relative asset paths.')
   const zone = block('up-zone', zoneTitle, zoneCopy, block('actions', ...picker('Choose folder', true), ...picker('Choose a .zip', false)))
-  const bounds = muted('Up to 4 GB zipped, 5 GB unpacked, 25,000 files and 1 GB per file. Each game can store 12 releases and 12 GB.')
+  const bounds = muted('Up to ' + size(quota.zip) + ' zipped, ' + size(quota.total) + ' unpacked, ' +
+    quota.entries.toLocaleString('en-US') + ' files and ' + size(quota.file) + ' per file. Each game can store up to ' +
+    quota.versions + ' releases and ' + size(quota.projectBytes) + '.')
+  const storage = muted('Each creator has ' + size(quota.ownerBytes) + ' total across all games they own, including playable files and original ZIPs. Each uploader can transfer up to ' + size(quota.dailyBytes) + ' per day.')
   const consent = document.createElement('input')
   consent.type = 'checkbox'
   const rights = field('', consent)
@@ -311,16 +330,13 @@ export function uploadScreen({ root, request, account, data, project, file, navi
   activity.hidden = true
   const helper = document.createElement('details')
   helper.className = 'up-helper'
-  helper.append(element('summary', 'Ask an agent to prepare your files'), copyable(prompts.prepare + ' See https://openvr.dev/agents.md for the manifest and limits.'))
-  const dropPane = block('up-column', zone, message, bounds,
-    muted('Upload a finished web build. Keep source files, credentials and private data out. Your current release stays live until you publish an update.'),
+  helper.append(element('summary', 'Ask an agent to prepare your files'), copyable(prepare))
+  const dropPane = block('up-column', zone, message, bounds, storage,
+    muted('Keep credentials and private files out. To retry an interrupted upload, choose the same build. OpenVR skips verified parts.'),
     details, activity, helper)
   if (project) {
     const used = project.versions.reduce((sum, v) => sum + v.bytes, 0)
     bounds.textContent += ' This game has ' + project.versions.length + ' releases using ' + size(used) + '.'
-  }
-  if (project?.deployments.some(d => d.review === 'pending')) {
-    dropPane.prepend(muted('Select the same export to resume. OpenVR skips parts already verified by the server.'))
   }
 
   function showProgress({ stage, loaded, total, deploymentId }) {
@@ -361,7 +377,7 @@ export function uploadScreen({ root, request, account, data, project, file, navi
     } catch (error) {
       if (signal.aborted) return
       if (job.signal.aborted) status.textContent = 'Upload cancelled. Select this same build to resume.'
-      else { status.textContent = activeId ? 'Upload paused' : 'Could not start the upload'; errorText(error) }
+      else { status.textContent = activeId ? 'Upload paused. Retry with the same build to resume.' : 'Could not start the upload'; errorText(error) }
       progress.hidden = true
       pause.hidden = true
       submit.textContent = 'Try again'

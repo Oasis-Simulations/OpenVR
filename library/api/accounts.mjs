@@ -1,3 +1,4 @@
+import { accountLimit, Limited } from '../server/limits.mjs'
 // Supabase verifies the identity. The browser receives only an opaque,
 // host-only OpenVR session.
 import { createProvider } from '../server/supabase.mjs'
@@ -95,7 +96,7 @@ export function createAccounts({ open = openStore, key = process.env.OPENVR_SESS
         if (user) await store.remove(sessionPath(user.session))
         return reply({ user: null }, 200, [cookie(cookieName, '', 0), cookie(pkce, '', 0)])
       }
-      if (limiter && !await limiter(request, key, action)) return fail('Please wait before trying again.', 429)
+      if (limiter && !await limiter(request, key, action, input)) return fail('Please wait before trying again.', 429)
       if (device) return reply(await terminalAction(store, null, input))
       if (action.startsWith('device-') || action.startsWith('token'))
         return reply(await terminalAction(store, await getUser(request, store), input))
@@ -115,26 +116,17 @@ export function createAccounts({ open = openStore, key = process.env.OPENVR_SESS
         if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('Enter a valid email address.')
         if (typeof input.password !== 'string' || input.password.length < 10 || Buffer.byteLength(input.password) > 72)
           return fail('Use at least 10 characters and at most 72 bytes for your password.')
-        return await start(await provider.password(email, input.password))
+        return await start(await provider.password(email, input.password, async () => {
+          if (limiter && !await limiter(request, key, 'register')) throw new Limited(600)
+        }))
       }
       return fail('Unknown request.')
     } catch (error) {
+      if (error instanceof Limited) return error.response()
       if (error instanceof AccountError) return reply({ error: error.message, code: error.code }, error.status)
       return unavailable()
     }
   }
 }
 
-async function limiter(request, key, action) {
-  const { getCache } = await import('@vercel/functions')
-  const cache = getCache({ namespace: 'openvr-accounts' })
-  const ip = request.headers.get('x-real-ip') || 'local'
-  const group = ['device-start', 'password', 'device-poll', 'available', 'token-create'].includes(action) ? action : 'other'
-  const max = { 'device-start': 20, password: 25, 'device-poll': 500, available: 300, 'token-create': 15 }
-  const id = mac(key, group + '/' + ip + '/' + Math.floor(Date.now() / 600000)).toString('hex')
-  const used = Number(await cache.get(id) || 0)
-  if (used >= (max[group] || 80)) return false
-  await cache.set(id, used + 1, { ttl: 605 })
-  return true
-}
-export default { fetch: createAccounts({ limiter }) }
+export default { fetch: createAccounts({ limiter: accountLimit }) }

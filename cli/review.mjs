@@ -4,6 +4,7 @@ const MiB = 1024 ** 2
 export const limits = Object.freeze({
   zip: 4096 * MiB, total: 5120 * MiB, file: 1024 * MiB, entries: 25_000, chunk: 3 * MiB,
   manifest: 3500 * 1024, projects: 12, versions: 12, projectBytes: 12 * 1024 * MiB,
+  ownerBytes: 12 * 1024 * MiB, dailyBytes: 16 * 1024 * MiB,
   text: 64 * MiB, html: 4 * MiB,
 })
 

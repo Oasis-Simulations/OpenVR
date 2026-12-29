@@ -17,6 +17,8 @@ export function createProvider({ url = process.env.OPENVR_SUPABASE_URL, key = pr
     if (res.status === 429) throw new AccountError('Too many attempts. Wait a minute and try again.', 429, 'rate_limit')
     if (!res.ok && path.endsWith('password') && data.error_code === 'invalid_credentials') return null
     if (!res.ok || !data.access_token) {
+      if (data.error_code === 'weak_password')
+        throw new AccountError('Choose a longer, unique password that has not appeared in a data breach.', 422, 'weak_password')
       if (res.status >= 500) throw new AccountError('Sign-in is temporarily unavailable.', 503)
       throw new AccountError('Check your email and password, or use your original sign-in method.', 401, 'invalid_credentials')
     }
@@ -36,10 +38,11 @@ export function createProvider({ url = process.env.OPENVR_SUPABASE_URL, key = pr
     return { id, email: data.user.email, name: 'Creator', onboard: true, provider: 'password' }
   }
   return {
-    async password(email, password) {
+    async password(email, password, beforeRegistration) {
       const body = { email, password }
       const user = await post('token?grant_type=password', body)
       if (user) return user
+      await beforeRegistration?.()
       const created = await post('signup', body)
       if (!created) throw new AccountError('Check your email and password.', 401)
       return created

@@ -12,9 +12,11 @@ Playing public games and converting files require no account. The publisher host
 
 ## Upload or build a game
 
-[Sign in](https://openvr.dev/#creator) with Google or an email and password. Claim a handle and choose **Upload your game**. Use **Drop** for a built folder or ZIP, **CLI** for a local checkout, or **Build** for an agent prompt. Every upload starts private. Test it and review the findings before publishing. OpenVR keeps the live version online during updates. Publish explicitly or roll back from the dashboard. [Storage and retention](docs/storage.md)
+**Upload** hosts a finished browser game as supplied. To add headset tracking to a compatible Three.js game, start with [Port a game](https://openvr.dev/#port), test the result and choose **Add to a project**.
 
-Install the [OpenVR CLI](cli/README.md) with `npm i -g https://openvr.dev/cli.tgz`. The [agent guide](cli/AGENTS.md) describes terminal authorization, deployment and publication. The viewer SDK and the CLI are independent packages.
+[Sign in](https://openvr.dev/#creator) with Google or an email and password. Claim a handle and choose **Upload your game**. Use **Drop** for a built folder or ZIP, **CLI** for a local checkout, or **Build** for an agent prompt. Every upload starts private. Test the preview and review the findings before publishing. OpenVR keeps the live version online during updates. Publish explicitly or roll back from the dashboard. [Storage and retention](docs/storage.md)
+
+Install the [OpenVR CLI](cli/README.md) with `npm i -g https://openvr.dev/cli.tgz`. The [agent guide](cli/AGENTS.md) describes terminal authorization, deployment and publication. The viewer SDK and the CLI are independent packages. The default CLI authorization is deploy-only. Publish a reviewed version from the dashboard or explicitly authorize a full terminal.
 
 ## Run locally
 
@@ -29,11 +31,11 @@ npm run dev
 
 Open the printed loopback address. The local catalog starts empty so you can go straight to **Choose HTML or ZIP**. You can also drop a file anywhere. Conversion runs in a worker on your device. To try the workflow from scratch, choose **Port game → Use an AI agent → Download starter template** and add your scene and controls to the empty Three.js project.
 
-Run the command again to rebuild after edits. Use `npm run dev -- --port 0` to pick a free port. The [static build](docs/releasing.md#serve-the-static-launcher) includes the converter, adapter and prompts. Remote ZIP links still need a network connection.
+Run the command again to rebuild after edits. Use `npm run dev -- --port 0` to pick a free port. The [static build](docs/releasing.md#serve-the-static-launcher) includes the converter, adapter and prompts. Direct links still need a network connection.
 
 ## Port a Three.js game
 
-1. Choose a game you own or have permission to adapt. Drop a single HTML file importing from `'three'`, or a ZIP of the finished web build with `index.html` and its assets. A direct HTTPS ZIP link works if the host permits cross-origin downloads.
+1. Choose a game you own or have permission to adapt. Drop a single HTML file importing from `'three'`, or a ZIP of the finished web build with `index.html` and its assets. Direct HTTPS links ending in `.zip`, `.html` or `.htm` work when the host permits cross-origin downloads without credentials or redirects. A linked HTML file must contain its game assets. A regular play page is not an export.
 2. Select **First person** for the player’s viewpoint or **Third person** to keep the game’s follow camera. Set game units per metre under **Advanced** if needed, then choose **Convert to VR**.
 3. Review any warnings. Choose **Download ZIP** and serve the extracted files on a separate HTTPS origin. Open it in Quest Browser and select **Enter VR**.
 
@@ -113,6 +115,7 @@ Run `npm start` alone for the demo, or append `--port 0` after the selector for 
 ```sh
 npm ci
 npm --prefix library ci
+npm --prefix cli ci
 npx playwright install chromium
 npm test
 npm run test:package
@@ -122,7 +125,9 @@ npm run test:library
 npm run test:porter
 ```
 
-The browser suites use Chromium and emulated WebXR. The [verification checklist](docs/architecture.md#verification) covers the physical headset and deployment checks that remain. See [launcher internals](library/README.md) for the shared catalog and [viewer integration](docs/porting.md) for an existing site.
+The browser suites use Chromium and emulated WebXR. To check the live converter while signed out, run `node test/port-roundtrip.mjs --production`. It loads the live launcher, worker and starter. The test provides the cross-origin ZIP and serves the converted game in memory. It creates no account and publishes nothing.
+
+Read the [security policy](SECURITY.md), [hosted limits](docs/limits.md) and [storage verification steps](docs/storage.md#configuration-and-verification) before running a public service. The [verification checklist](docs/architecture.md#verification) covers the physical headset and deployment checks that remain. See [launcher internals](library/README.md) for the shared catalog and [viewer integration](docs/porting.md) for an existing site.
 
 ## License
 

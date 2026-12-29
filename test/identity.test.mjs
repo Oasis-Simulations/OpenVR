@@ -105,6 +105,11 @@ test('rejects bad passwords, malformed requests, removed one-time-code actions, 
     await limited.action('password', data, {}, status)
     assert.equal(limited.sent.length, 1)
   }
+  const weak = await identity(({ path }) => path.endsWith('=password') ? invalid() :
+    Response.json({ error_code: 'weak_password', message: 'provider diagnostic' }, { status: 422 }))
+  const refused = await weak.accounts(post('password', data))
+  assert.equal(cookie(refused), undefined)
+  assert.equal((await expect(refused, 422)).code, 'weak_password')
   const blocked = await identity(undefined, { limiter: async () => false })
   await blocked.action('password', data, {}, 429)
   assert.equal(blocked.sent.length, 0)

@@ -9,7 +9,7 @@ import { writeFiles } from './build-ports.mjs'
 const root = fileURLToPath(new URL('..', import.meta.url))
 
 /** Self-contained functions. Only the packages in library/package.json stay external. */
-export async function buildFunctions(names = ['release', 'play', 'assist', 'mcp', 'draft', 'accounts', 'projects', 'catalog'], config = siteConfig()) {
+export async function buildFunctions(names = ['release', 'play', 'assist', 'mcp', 'draft', 'accounts', 'projects', 'catalog', 'pair'], config = siteConfig()) {
   const shared = Object.keys(JSON.parse(await readFile(join(root, 'library/package.json'), 'utf8')).dependencies)
   const files = {}
   for (const name of names) {

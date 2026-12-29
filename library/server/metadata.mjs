@@ -139,10 +139,12 @@ export function frozenStore(objects) {
 }
 
 export const migrationWindow = 'platform/migration-window.json'
+export function sharedDatabase() {
+  return connection ??= database().catch(error => { connection = undefined; throw error })
+}
 let active = false
 export async function hostingStore(objects) {
-  connection ??= database()
-  const sql = await connection
+  const sql = await sharedDatabase()
   if (!active) {
     const [entry] = await sql`select id from openvr.activation where id = 1`
     if (!entry) {

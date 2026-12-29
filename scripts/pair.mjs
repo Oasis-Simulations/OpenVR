@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises'
 import { setTimeout as sleepFor } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { openGame } from './game-host.mjs'
+import { launchGame } from './game-host.mjs'
 import { publicGameURL } from './game-url.mjs'
 
 // The downloadable helper pins this default to the site that built it.
@@ -28,7 +28,7 @@ async function prompt(url, expiresAt) {
 }
 
 export async function runPair({
-  request = post, confirm = prompt, launch = openGame, validate = publicGameURL, log = console.log, sleep = sleepFor,
+  request = post, confirm = prompt, launch = launchGame, validate = publicGameURL, log = console.log, sleep = sleepFor,
 } = {}) {
   const { code, secret, expiresAt } = await request({ action: 'create' })
   const host = { code, secret }

@@ -1,4 +1,5 @@
 import { contentType, openRange, openObjects, readManifest, releaseId, requestHost } from '../server/releases.mjs'
+import { consume, deliveryRules, Limited } from '../server/limits.mjs'
 import { hostingStore } from '../server/metadata.mjs'
 import { recordPlay } from '../server/presentation.mjs'
 import { acceptsTicket, checkAccess } from '../server/preview.mjs'
@@ -59,7 +60,7 @@ function byteRange(value, length) {
   return first < length ? { first, last } : null
 }
 
-export function createPlay(open, { now = Date.now, log = console.error, ttl = 60_000, secret = process.env.OPENVR_SESSION_KEY } = {}) {
+export function createPlay(open, { budget, now = Date.now, log = console.error, ttl = 60_000, secret = process.env.OPENVR_SESSION_KEY } = {}) {
   // Refresh on HTML navigation, including conditional requests. A stale
   // manifest could otherwise validate a deleted page or point at a missing
   // pack. Share the refreshed list across the page's asset requests.
@@ -136,8 +137,10 @@ export function createPlay(open, { now = Date.now, log = console.error, ttl = 60
       let body = null
       if (request.method === 'GET' && size) {
         try {
+          await budget?.(deliveryRules(request, size))
           body = await openRange(store, id, release, start + first, size)
         } catch (error) {
+          if (error instanceof Limited) return fail(429, error.message, { 'Retry-After': String(error.seconds) })
           // Storage can report an inconsistent byte range just after removal.
           // Suppress the error only if the publication really disappeared.
           if (page || await manifest(store, id, true)) throw error
@@ -158,8 +161,8 @@ export function createPlay(open, { now = Date.now, log = console.error, ttl = 60
   }
 }
 
-// Standalone, anonymous links only depend on the object store. Managed
-// releases always resolve authorization and play counts through the database.
+// Anonymous links need no account lookup. All deliveries share transfer
+// budgets. Managed releases additionally check the active ACL per file.
 const handle = createPlay(async () => {
   const objects = await openObjects()
   if (!objects) return null
@@ -171,5 +174,5 @@ const handle = createPlay(async () => {
     record: path => managed('record', path),
     save: (...args) => managed('save', ...args),
   }
-})
+}, { budget: consume })
 export default { fetch: request => handle(request) }

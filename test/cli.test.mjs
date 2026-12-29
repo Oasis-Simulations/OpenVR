@@ -184,6 +184,7 @@ async function platform(t) {
 test('CLI login exposes only the user code, handles pending, denied and expired codes, then confirms the authorized account', async t => {
   const { run, invoke, browser, login, profile } = await platform(t)
   const pending = await run('login')
+  assert.equal(pending.scope, 'deploy')
   assert.equal(pending.status, 'pending')
   assert.equal(pending.deviceCode, undefined)
   assert.ok(pending.verificationUrl.endsWith('/#device/' + pending.userCode))

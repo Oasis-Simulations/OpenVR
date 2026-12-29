@@ -1,6 +1,6 @@
 {
   "name": "openvr-dev",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Build, preview and publish browser games on OpenVR",
   "homepage": "https://openvr.dev",
   "license": "MIT",
