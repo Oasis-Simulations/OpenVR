@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { box, rod, cylinder, batch } from './mesh.js'
+import { box, rod, cylinder, batchSteps } from './mesh.js'
 import { randomSource } from './catalog.js'
 
 function tile(o, u, v) {
@@ -113,6 +113,25 @@ function freight(g, m, at) {
 
 function tunnel(g, m, course, center) {
   const d = course.length * center
+  const mid = course.at(d)
+  const signal = new T.MeshBasicMaterial()
+  signal.onBeforeCompile = (shader) => {
+    shader.uniforms.clock = g.userData.clock
+    shader.uniforms.axis = { value: new T.Vector2(Math.sin(mid.heading), -Math.cos(mid.heading)) }
+    shader.vertexShader =
+      'varying float progress; uniform vec2 axis;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nprogress=dot(position.xz,axis);')
+    shader.fragmentShader =
+      'varying float progress; uniform float clock;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+      float phase=sin(progress*.061-clock*2.75);
+      float glow=smoothstep(-.3,1.,phase);
+      diffuseColor.rgb=mix(vec3(.02,.26,.87),vec3(.63,1.,1.),glow);
+    `,
+      )
+  }
   const parts = 14,
     length = 12,
     w = course.width
@@ -127,13 +146,13 @@ function tunnel(g, m, course, center) {
     for (const side of [-1, 1]) {
       const x = (w + 2.7) * side
       tile(beam(x, 4, 0, 3, 16, 15, m.shed), 1, 1)
-      beam(x - side * 1.8, 2, 0, 0.37, 0.26, 15, m.cyan)
+      beam(x - side * 1.8, 2, 0, 0.37, 0.26, 15, signal)
       beam(x - side * 1.6, 7, 0, 1.24, 18, 1, m.dark)
       beam(x - side * 2, 15, 0, 4, 10, 15, m.steel, side * 0.55)
       beam(x - side * 5, 16, 0, 2, 12, 1, m.dark, side * 0.81)
       beam(x - side * 6, 16, 0, 0.41, 0.68, 8, m.warm)
       beam(x - side * 2, 8, 0, 0.45, 0.32, 8, m.ruby)
-      beam(x - side * 22, 19, 0, 5.23, 0.3, 1.22, m.cyan)
+      beam(x - side * 22, 19, 0, 5.23, 0.3, 1.22, signal)
     }
     beam(0, 21, 0, w * 2, 2, 15, m.steel)
     beam(0, 19.72, 0, w * 2, 1.2, 0.9, m.dark)
@@ -148,7 +167,7 @@ function tunnel(g, m, course, center) {
   }
 }
 
-export function harbor(course, assets) {
+export function* harbor(course, assets) {
   const g = new T.Group(),
     rng = randomSource(901)
   const flat = (color, map) => new T.MeshBasicMaterial({ color, map: map ?? null })
@@ -173,9 +192,12 @@ export function harbor(course, assets) {
     cargo: lit(0xf6fbff, cargo),
     shed: flat(0xdfcbcc, shed),
   }
+  g.userData.clock = { value: 0 }
   const length = course.length
   bridge(g, m, course.at(length * 0.045), course.width)
+  yield
   bridge(g, m, course.at(length * 0.79), course.width + 15)
+  yield
   // Place the industrial covered channel on a long stretch without jumps.
   const count = Math.round(length / 21),
     step = length / count
@@ -196,6 +218,7 @@ export function harbor(course, assets) {
   if (entrance) tunnel(g, m, course, entrance)
   let ships = 0
   for (let i = 0; i < count; i++) {
+    if (i % 3 === 0) yield
     const d = step * i,
       p = course.at(d),
       frac = i / count
@@ -267,5 +290,5 @@ export function harbor(course, assets) {
     }
   }
   g.userData.tunnel = entrance ? entrance * length : null
-  return batch(g)
+  return yield* batchSteps(g)
 }

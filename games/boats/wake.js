@@ -2,6 +2,7 @@ import * as T from 'three'
 import { waveGLSL } from './waves.js'
 import { trailSize, stern, wakeWidth } from './wash.js'
 import { clamp, randomSource } from './catalog.js'
+import { ImpactWaves } from './impact.js'
 import { mesh } from './mesh.js'
 
 // Disturbed water is left at world-space positions. Re-project the ribbon
@@ -32,17 +33,17 @@ const wakeFragment = /*glsl*/ `
     vec4 c=texture2D(noiseMap,uv*vec2(5.2,.27)+a.yx*.094);
     float x=abs(uv.x+(a.b-.5)*.16+.12*(b.b-.5));
     float eddy=abs(x-.697-.046*(b.a-.57));
-    float ridge=(1.-smoothstep(.012,.218,eddy))+.22*(1.-smoothstep(.036,.095,abs(x-.885)));
+    float ridge=(1.-smoothstep(.012,.238,eddy))+.26*(1.-smoothstep(.036,.105,abs(x-.885)));
     float mesh=texture2D(foamMap,uv*vec2(1.48,.165)+.28*b.xy+vec2(0.,.19*time)).r;
     float foam=.28*a.b+.33*b.b+.27*c.a+.65*mesh;
-    float strands=smoothstep(.48,1.17,foam+.16*ridge-.15*age);
-    float water=(1.-smoothstep(.23,.96,x))*.59*exp(-age*.89);
-    float wash=clamp(ridge*(.17+strands)+water*(.34+strands),0.,1.)*exp(-.48*age);
-    float jet=(1.-smoothstep(.087,.35,abs(x-.245)))*exp(-age*3.33);
-    vec3 col=mix(vec3(.022,.41,.61),vec3(.97,1.,1.),clamp(strands+.41*jet,0.,1.));
-    col*=mix(vec3(1.),vec3(.74,.78,1.),dusk);
-    col+=vec3(.23,.9,.97)*jet*state.z;
-    float strength=clamp(wash+jet*.48,0.,.92)*state.y*(1.-smoothstep(2.15,3.22,age));
+    float strands=smoothstep(.47,1.07,foam+.2*ridge-.113*age);
+    float water=(1.-smoothstep(.22,.91,x))*.81*exp(-age*1.49);
+    float wash=clamp(ridge*(.23+strands)+water*(.21+strands),0.,1.)*exp(-.31*age);
+    float jet=(1.-smoothstep(.074,.35,abs(x-.265)))*exp(-age*2.75);
+    vec3 col=mix(vec3(.03,.44,.64),vec3(.95,1.,1.),clamp(strands+.37*jet,0.,1.));
+    col*=mix(vec3(1.),vec3(.65,.76,.98),dusk);
+    col+=vec3(.20,1.,1.4)*jet*state.z;
+    float strength=clamp(wash+jet*.6,0.,.96)*state.y*(1.-smoothstep(1.92,3.19,age));
     gl_FragColor=vec4(col,strength);
     #include <colorspace_fragment>
   }`
@@ -72,10 +73,12 @@ const sprayFragment = /*glsl*/ `
     float r=dot(p,p)*4.;
     if(r>1.) discard;
     vec2 uv=gl_PointCoord;
-    if(seed>.5)uv.x=1.-uv.x;
+    if(abs(seed)>.5)uv.x=1.-uv.x;
     float cloud=texture2D(mistMap,vec2(uv.x,1.-uv.y)).r;
     float alpha=(1.-smoothstep(.11,1.,r))*fade*mix(.92,cloud*.74,mist);
-    gl_FragColor=vec4(mix(vec3(.94,.99,1.),vec3(.66,.79,1.),dusk),alpha);
+    vec3 light=mix(vec3(.94,.99,1.),vec3(.66,.79,1.),dusk);
+    if(seed<0.) light=mix(vec3(.01,.87,1.),vec3(.82,1.,1.),1.-smoothstep(.01,.35,r));
+    gl_FragColor=vec4(light,alpha);
     #include <colorspace_fragment>
   }`
 
@@ -93,17 +96,20 @@ const jetFragment = /*glsl*/ `
   uniform sampler2D noiseMap;
   uniform float time;
   void main(){
-    vec4 n=texture2D(noiseMap,vec2(v.x,v.y-time*2.6)*.4);
-    float d=1.-v.y;
-    float alpha=pow(max(.0,1.-d+.27*(n.b-.5)),1.68);
-    gl_FragColor=vec4(mix(vec3(.015,.48,1.),vec3(.89,1.,1.),pow(alpha,3.)),alpha);
+    float flow=v.y*1.21+time*2.7;
+    vec4 n=texture2D(noiseMap,vec2(v.x,flow));
+    vec4 m=texture2D(noiseMap,vec2(v.x*3.,flow*.43+n.r*.13));
+    float heat=clamp(v.y + .34*(n.b-.4)+.3*(m.a-.6),0.,1.);
+    float alpha=heat*smoothstep(.04,.63,v.y)*(.38+.62*heat);
+    gl_FragColor=vec4(mix(vec3(.012,.45,1.),vec3(.88,1.,1.),pow(heat,3.)),alpha);
     #include <colorspace_fragment>
   }`
 
 const sections = trailSize + 1,
   cross = 7,
   perBoat = sections * cross,
-  maxDrops = 4800
+  maxDrops = 4800,
+  maxBoats = 12
 const attr = (n, k) => new T.BufferAttribute(new Float32Array(n * k), k).setUsage(T.DynamicDrawUsage)
 function effect(shader, frag, uniforms, extra = {}) {
   return new T.ShaderMaterial({
@@ -116,10 +122,10 @@ function effect(shader, frag, uniforms, extra = {}) {
   })
 }
 export class Wake {
-  constructor(group, boats, models, ocean, assets) {
-    this.boats = boats
-    this.rng = randomSource(2877)
-    this.airtime = boats.map(() => 0)
+  constructor(group, ocean, assets) {
+    // Reserve one field of ribbons. The player can change the opponent
+    // count in the marina while these buffers are being prepared.
+    this.airtime = new Float32Array(maxBoats)
     this.drops = new Float32Array(maxDrops * 10)
     this.start = 0
     this.time = { value: 0 }
@@ -131,18 +137,22 @@ export class Wake {
       noiseMap: ocean.uniforms.capillary,
       dusk: ocean.uniforms.dusk,
       chop: ocean.uniforms.chop,
+      cascades: ocean.uniforms.cascades,
       size: this.size,
     }
-    const n = perBoat * boats.length
+    this.impacts = new ImpactWaves(group, uniforms)
+    const n = perBoat * maxBoats
     const surface = new T.BufferGeometry(),
       idx = []
+    this.surface = surface
+    this.current = Array.from({ length: maxBoats }, () => ({}))
     this.pos = attr(n, 3)
     this.flow = attr(n, 3)
     this.uv = attr(n, 2)
     surface.setAttribute('position', this.pos)
     surface.setAttribute('uv', this.uv)
     surface.setAttribute('flow', this.flow)
-    for (let m = 0; m < boats.length; m++)
+    for (let m = 0; m < maxBoats; m++)
       for (let j = 1; j < sections; j++)
         for (let i = 1; i < cross; i++) {
           const k = m * perBoat + j * cross + i
@@ -175,16 +185,54 @@ export class Wake {
     const cone = new T.CylinderGeometry(0.35, 0.024, 1, 13, 3, true)
     cone.rotateX(-Math.PI * 0.5)
     cone.translate(0, 0, 0.5)
+    this.exhaust = mesh(group, cone, jet)
+    this.exhaust.layers.set(3)
+    this.exhaust.renderOrder = 3
+  }
+  attach(boats, models) {
+    this.reset(boats)
+    this.exhaust.removeFromParent()
     this.jets = models.map((o) =>
       o.userData.nozzles.map((x) => {
-        const m = mesh(o, cone, jet, x, 0.38, o.userData.stern + 0.67)
-        m.layers.set(3)
-        m.renderOrder = 3
+        const m = this.exhaust.clone()
+        m.position.set(x, o.userData.nozzles.length === 1 ? 0.22 : 0.354, o.userData.stern + 0.67)
+        o.add(m)
         return m
       }),
     )
   }
-  addDrop(x, y, z, u, v, w, size, alpha, life) {
+  reset(boats) {
+    this.boats = boats
+    this.rng = randomSource(2877)
+    this.impacts.reset()
+    this.airtime.fill(0)
+    this.drops.fill(0)
+    this.start = 0
+  }
+  // A short cyan burst marks an actual pickup. Advect it with the hull
+  // for a moment so the player can see it at racing speed.
+  collect(b, x, z) {
+    const sin = Math.sin(b.travel),
+      cos = Math.cos(b.travel)
+    for (let i = 0; i < 86; i++) {
+      const angle = this.rng() * Math.PI * 2,
+        speed = 5 + this.rng() * 11
+      const long = b.v * (0.47 + 0.38 * this.rng())
+      this.addDrop(
+        x,
+        2.5 + this.rng() * 2.2,
+        z,
+        sin * long + Math.cos(angle) * speed,
+        this.rng() * 9 - 1.5,
+        -cos * long + Math.sin(angle) * speed,
+        0.041 + this.rng() * 0.135,
+        0.97,
+        0.29 + this.rng() * 0.29,
+        true,
+      )
+    }
+  }
+  addDrop(x, y, z, u, v, w, size, alpha, life, cyan = false) {
     const a = this.drops,
       i = (this.start++ % maxDrops) * 10
     a[i] = x
@@ -196,22 +244,25 @@ export class Wake {
     a[i + 6] = size
     a[i + 7] = alpha
     a[i + 8] = life
-    a[i + 9] = this.rng()
+    a[i + 9] = this.rng() * (cyan ? -1 : 1)
   }
   mist(b, amount, burst) {
     const rnd = this.rng,
       sin = Math.sin(b.travel),
       cos = Math.cos(b.travel)
-    const v = clamp(b.v / 62, 0, 1.32)
+    const v = clamp(b.v / 62, 0, 1.4)
+    const turn = clamp(0.48 * b.rate + 1.97 * b.skid, -1, 1)
     for (let i = 0; i < amount; i++) {
-      const dir = rnd() > 0.5 ? 1 : -1
-      const side = (b.build.id === 1 ? 1.25 : 1.6) * dir
-      const forward = burst ? rnd() * 7 - 3.5 : -3.8 + Math.pow(rnd(), 1.3) * 5.65
-      const height = burst ? b.y + 0.23 : b.y + 0.16 + rnd() * 0.35
-      const long = b.v * (burst ? 0.23 : 0.56 + rnd() * 0.29)
-      const lat = (burst ? 3 + rnd() * 14 : (3 + rnd() * 6.5) * v * (1 + dir * b.rate * 0.34)) * dir
-      const up = burst ? 4 + rnd() * 12 : (1.7 + rnd() * 5.04) * v
-      const cloud = rnd() > 0.56
+      // The outside chine throws a taller, wider plume while carving.
+      const dir = rnd() > 0.5 + turn * 0.18 ? 1 : -1
+      const outside = Math.max(0, -dir * turn)
+      const side = (b.build.id === 1 ? 1.25 : 1.64) * dir
+      const forward = burst ? rnd() * 7 - 3.5 : -3.8 + Math.pow(rnd(), 1.42) * 5.65
+      const height = burst ? b.y + 0.26 : b.y + 0.17 + rnd() * 0.39
+      const long = b.v * (burst ? 0.36 + rnd() * 0.52 : 0.54 + rnd() * 0.32)
+      const lat = (burst ? 4 + rnd() * 15 : (3.4 + rnd() * 6.1) * v * (1 + outside * 0.69)) * dir
+      const up = burst ? 4 + rnd() * 13 : (1.4 + rnd() * 5.68) * v * (1 + outside * 0.63)
+      const cloud = rnd() > 0.47
       this.addDrop(
         b.x + sin * forward + cos * side,
         height,
@@ -219,8 +270,8 @@ export class Wake {
         sin * long + cos * lat,
         up,
         -cos * long + sin * lat,
-        cloud ? 0.68 + rnd() * 1.47 : 0.017 + rnd() * 0.063,
-        cloud ? 0.27 + rnd() * 0.28 : 0.82,
+        cloud ? 0.62 + rnd() * (1.67 + outside * 0.8) : 0.014 + rnd() * 0.066,
+        cloud ? 0.32 + rnd() * 0.34 : 0.84,
         rnd() * 0.22 + (burst ? 0.52 : 0.23),
       )
     }
@@ -229,25 +280,35 @@ export class Wake {
     this.time.value = t
     this.size.value = height * 0.88
     const player = this.boats.at(-1)
+    this.impacts.update(t)
+    let visible = 0
     for (const b of this.boats) {
-      const distance = Math.hypot(b.x - player.x, b.z - player.z)
+      const distance = Math.sqrt((b.x - player.x) ** 2 + (b.z - player.z) ** 2)
       const history = b.trail,
-        current = stern(b, t),
+        current = stern(b, t, this.current[b.id]),
         power = current.power
       for (const jet of this.jets[b.id]) {
-        jet.visible = b.boost
-        jet.scale.z = 3.6 + 0.63 * Math.sin(t * 53) + 0.47 * Math.cos(t * 90)
+        jet.visible = b.burn > 0.035 && distance < 240
+        if (!jet.visible) continue
+        const flicker = 0.31 * Math.sin(t * 52 + b.id) + 0.19 * Math.cos(t * 71)
+        jet.scale.set(0.55 + 0.56 * b.burn, 0.55 + 0.56 * b.burn, (4.24 + flicker) * b.burn)
         jet.rotation.x = -b.pitch - 0.056
+        jet.rotation.y = b.steer * 0.13
       }
-      if (this.airtime[b.id] > 0.19 && !b.air && distance < 88 && !b.reset) this.mist(b, b.player ? 340 : 133, true)
+      if (this.airtime[b.id] > 0.19 && !b.air && distance < 124 && !b.reset) {
+        this.impacts.add(b, t)
+        this.mist(b, b.player ? 390 : 137, true)
+      }
       this.airtime[b.id] = b.air
+      if (distance > 315 || !history.length || t <= 0) continue
+      const base = visible++ * perBoat
       let tail = current
       for (let j = 0; j < sections; j++) {
         const a = j === 0 ? current : history[j - 1]
         if (a) tail = a
         const age = Math.max(0, t - tail.time)
         const width = wakeWidth(b.build.id, age, current.path - tail.path)
-        const start = b.id * perBoat + j * cross
+        const start = base + j * cross
         for (let m = 0; m < cross; m++) {
           const x = (m / (cross - 1)) * 2 - 1,
             k = start + m
@@ -257,11 +318,15 @@ export class Wake {
         }
       }
       if (power > 0.08 && distance < 210 && dt > 0) {
-        const count = (b.player ? 1740 : distance < 62 ? 699 : 230) * (1 + b.wash * 0.68)
+        const count =
+          (b.player ? 2050 : distance < 62 ? 699 : 230) * (1 + b.wash * 0.55 + Math.abs(b.skid) * 1.23 + b.wake * 0.63)
         this.mist(b, Math.floor(count * power * dt * (quality === 2 ? 0.54 : 1) + this.rng()), false)
       }
     }
-    this.uv.needsUpdate = this.pos.needsUpdate = this.flow.needsUpdate = true
+    this.surface.setDrawRange(0, visible * (sections - 1) * (cross - 1) * 6)
+    upload(this.uv, visible * perBoat)
+    upload(this.pos, visible * perBoat)
+    upload(this.flow, visible * perBoat)
     const a = this.drops
     let j = 0
     for (let i = 0; i < a.length; i += 10) {
@@ -276,6 +341,16 @@ export class Wake {
       j++
     }
     this.spray.setDrawRange(0, j)
-    this.xyz.needsUpdate = this.motion.needsUpdate = true
+    upload(this.xyz, j)
+    upload(this.motion, j)
   }
+}
+
+// Only transfer the active prefix. A small field of distant boats has no
+// need to upload the full worst-case spray and ribbon buffers every frame.
+function upload(attr, count) {
+  if (!count) return
+  attr.clearUpdateRanges()
+  attr.addUpdateRange(0, count * attr.itemSize)
+  attr.needsUpdate = true
 }

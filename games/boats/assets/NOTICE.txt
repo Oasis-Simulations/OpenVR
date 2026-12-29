@@ -2,6 +2,6 @@ Wake Rush • Asset credits
 
 Powerboat models, liveries, course designs, water simulation, HUD, and graphics created for Wake Rush. Visual direction informed by the creator's supplied references.
 Environment panoramas, arena thumbnails, architectural and landscape textures and palm cutouts generated with the built-in OpenAI ImageGen tool. See artwork.md in the source for prompts.
-Original English race calls, instrumental music and sound layers generated with OpenAI Sound. Engine, harbor and spray loops edited for continuous playback. Additional UI, wind, water and motor effects synthesized live.
+Original English race calls, instrumental music and sound layers generated with OpenAI Sound. Engine, ambient water, spray, waterfall and helicopter rotor loops edited for continuous playback. Additional UI, wind, water and motor effects synthesized live.
 Barlow SemiBold, Barlow Condensed Bold and Exo 2 Black Italic are used under the SIL Open Font License.
 Three.js and fflate, MIT licenses. Full license texts follow.

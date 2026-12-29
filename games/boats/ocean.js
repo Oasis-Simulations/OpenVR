@@ -81,9 +81,8 @@ function depthMap(coasts, bounds) {
 }
 
 // The mesh follows the camera. Most of its triangles stay near the boat.
-function surfaceMesh() {
-  const n = 192,
-    xyz = [],
+function surfaceMesh(n) {
+  const xyz = [],
     idx = []
   const stretch = (u) => 17 * u + 76 * u ** 3 + 900 * u ** 11
   for (let j = 0; j <= n; j++)
@@ -115,11 +114,12 @@ void main(){
 
 const fragmentShader = /*glsl*/ `
 uniform sampler2D capillary,reflection,coast;
-uniform vec4 coastalBounds;
+uniform vec4 coastalBounds,cascades;
 uniform float time,dusk,reflectOn,marina,chop;
 uniform vec4 boats[12];
+uniform float clearance[12];
 uniform int count;
-uniform vec3 sun;
+uniform vec3 sun,spot;
 varying vec3 p;
 varying vec2 gradient;
 varying vec4 projected;
@@ -162,20 +162,30 @@ void main(){
     surf=smoothstep(.734,.978,swash+.061*breaker)*smoothstep(.29,.67,.45*c.a+.36*b.b+.22*a.b);
     surf+=.27*smoothstep(.59,.92,swash)*smoothstep(.55,.94,breaker);
   }
+  if(cascades.x<5000.) {
+    vec2 da=pos-cascades.xy, db=pos-cascades.zw;
+    float falls=min(dot(da,da),dot(db,db));
+    surf+=(1.-smoothstep(12.,185.,falls))*(.45+.62*c.a+.48*a.b);
+  }
   bottom*=.68+.32*caustic+.52*pow(caustic,4.);
   vec3 volume=mix(vec3(.002,.067,.133),bottom,clamp(cosine*2.7+.12,0.,1.));
   vec3 sea=mix(volume,vec3(.005,.028,.066)+.018*bottom,dusk);
   sea*=.77+.32*dot(normal,sun)+.26*(a.b+b.b-.85)+p.y*.21;
-  float shadow=0.,edge=0.;
+  float shadow=0.,edge=0.,airShadow=0.;
   for(int i=0;i<12;i++){
     if(i>=count)break;
     vec4 boat=boats[i];
-    vec2 diff=pos-boat.xy;
+    float lift=clearance[i];
+    vec2 diff=pos-boat.xy+sun.xz*(lift*.53);
+    if(dot(diff,diff)>101.)continue;
     vec2 v=vec2(dot(diff,boat.zw),dot(diff,vec2(boat.w,-boat.z)));
     float width=max(.18,1.92-.19*max(v.y-1.,0.));
     float r=length(vec2(v.x/width,v.y*.215));
-    shadow=max(shadow,1.-smoothstep(.8,1.65,r+.108*(a.b-.5)));
-    edge=max(edge,1.-smoothstep(.012,.19,abs(r-.97+.12*(b.b-.5))));
+    float airborne=smoothstep(.0,1.52,lift);
+    float occlusion=1.-smoothstep(max(.22,.8-.055*lift),1.65+lift*.063,r+.108*(a.b-.5));
+    shadow=max(shadow,occlusion*(1.-airborne));
+    airShadow=max(airShadow,occlusion*airborne*(1.-smoothstep(3.,19.,lift)));
+    edge=max(edge,(1.-smoothstep(.012,.19,abs(r-.97+.12*(b.b-.5))))*(1.-airborne));
   }
   sea*=1.-.82*shadow;
   fresnel=mix(fresnel,max(.49,fresnel),shadow);
@@ -186,6 +196,13 @@ void main(){
   float bubbles=edge*smoothstep(.6,.91,c.a*.56+d.a*.22+a.b*.39);
   float caps=smoothstep(.35,.46,length(slope))*smoothstep(.59,.84,b.b)*.37;
   water=mix(water,mix(vec3(.79,.98,1.),vec3(.56,.64,.82),dusk),clamp(bubbles*.64+caps+surf*.91,0.,1.));
+  if(spot.z>0.) {
+    float light=length(pos-spot.xy+ripple*1.75);
+    float hot=1.-smoothstep(2.,5.2,light);
+    float scud=sin(light*4.1-time*7.3+a.b)*.5+.5;
+    water+=spot.z*(.16+.37*scud)*vec3(.56,.87,1.)*(hot+.23*exp(-light*.092));
+  }
+  water*=1.-airShadow*.58;
   float mist=smoothstep(100.,760.,dist)*.72;
   water=mix(water,mix(vec3(.081,.407,.568),vec3(.119,.099,.177),dusk),mist);
   gl_FragColor=vec4(max(water,vec3(.0)),1.);
@@ -202,6 +219,7 @@ export class Ocean {
     this.direction = new T.Vector3()
     this.uniforms = {
       coast: { value: null },
+      cascades: { value: new T.Vector4(10000, 0, 0, 0) },
       coastalBounds: { value: new T.Vector4(0, 0, 0, 0) },
       capillary: { value: capillaries() },
       reflection: { value: this.reflection.texture },
@@ -211,24 +229,32 @@ export class Ocean {
       dusk: { value: 0 },
       marina: { value: 1 },
       reflectOn: { value: 1 },
+      spot: { value: new T.Vector3() },
+      clearance: { value: new Float32Array(12) },
       boats: { value: Array.from({ length: 12 }, () => new T.Vector4()) },
       count: { value: 0 },
       sun: { value: new T.Vector3(-0.72, 0.5, -0.66).normalize() },
     }
+    this.grids = [surfaceMesh(164), surfaceMesh(192), surfaceMesh(124)]
     this.mesh = new T.Mesh(
-      surfaceMesh(),
+      this.grids[0],
       new T.ShaderMaterial({ vertexShader, fragmentShader, uniforms: this.uniforms, side: T.DoubleSide }),
     )
     this.mesh.frustumCulled = false
     scene.add(this.mesh)
   }
-  setShoreline(coasts) {
+  setShoreline(coasts, cascades) {
+    this.uniforms.spot.value.set(0, 0, 0)
+    if (cascades) this.uniforms.cascades.value.set(cascades[0].x, cascades[0].z, cascades[1].x, cascades[1].z)
+    else this.uniforms.cascades.value.set(10000, 0, 0, 0)
     const { coast, coastalBounds } = this.uniforms
     coast.value?.dispose()
     coastalBounds.value.set(0, 0, 0, 0)
     coast.value = coasts?.length ? depthMap(coasts, coastalBounds.value) : null
   }
-  update(t, theme, chop, boats, marina) {
+  update(t, theme, chop, boats, marina, quality = 0) {
+    this.mesh.geometry = this.grids[quality]
+    const center = boats.at(-1).position
     const u = this.uniforms
     u.time.value = t
     u.dusk.value = theme
@@ -238,7 +264,8 @@ export class Ocean {
     u.count.value = 0
     for (const obj of boats) {
       const { x, y, z } = obj.position
-      if (y > 1.2 || !obj.visible) continue
+      if (!obj.visible || (x - center.x) ** 2 + (z - center.z) ** 2 > 98 ** 2) continue
+      u.clearance.value[u.count.value] = Math.max(0, y - 0.56)
       const heading = -obj.rotation.y
       u.boats.value[u.count.value++].set(x, z, Math.cos(heading), Math.sin(heading))
     }

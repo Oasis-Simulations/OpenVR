@@ -34,6 +34,24 @@ export class Course {
     }
     this.ramps = definition.ramps.map(([f, s]) => this.fixture(f, s, 'ramp'))
     this.fuel = definition.fuel.map(([f, s]) => this.fixture(f, s, 'fuel'))
+    // The rock arch only fits where both feet clear every navigable lane.
+    const span = 0.695 * this.length
+    this.arch =
+      !definition.theme &&
+      [-1, 1].every((sign) => {
+        const q = this.at(span, (this.width + 26) * sign)
+        return !points.some((p) => distance2(p, q) < (p.width + 17) ** 2)
+      })
+        ? { ...this.at(span), d: span }
+        : null
+    this.cascades = this.arch
+      ? [-1, 1].map((sign) => {
+          const p = this.at(span, this.width * 0.69 * sign)
+          p.x -= Math.sin(p.heading) * 29
+          p.z += Math.cos(p.heading) * 29
+          return p
+        })
+      : null
   }
   fixture(f, s, type) {
     const d = f * this.length
@@ -41,7 +59,7 @@ export class Course {
   }
   // Distance is continuous across the lap seam. Positive lateral offsets
   // always point starboard. Headings turn clockwise from negative Z.
-  at(distance, side = 0) {
+  at(distance, side = 0, out = {}) {
     const points = this.points,
       v = mod(distance, this.length) / this.step,
       i = Math.floor(v) % points.length
@@ -49,21 +67,24 @@ export class Course {
       a = points[i],
       b = points[(i + 1) % points.length]
     const heading = a.heading + angle(b.heading - a.heading) * t
-    return {
-      x: mix(a.x, b.x, t) + Math.cos(heading) * side,
-      z: mix(a.z, b.z, t) + Math.sin(heading) * side,
-      heading,
-      curve: mix(a.curve, b.curve, t),
-      width: mix(a.width, b.width, t),
+    out.x = mix(a.x, b.x, t)
+    out.z = mix(a.z, b.z, t)
+    if (side) {
+      out.x += Math.cos(heading) * side
+      out.z += Math.sin(heading) * side
     }
+    out.heading = heading
+    out.curve = mix(a.curve, b.curve, t)
+    out.width = mix(a.width, b.width, t)
+    return out
   }
   // Project onto the actual segment, not a rounded waypoint. Restrict the
   // search when racing to prevent a shortcut onto a nearby parallel straight.
-  nearest(x, z, from) {
+  nearest(x, z, from, out = {}, radius = 10) {
     const points = this.points,
       n = points.length
-    const start = from === undefined ? 0 : Math.floor(from / this.step) - 10
-    const end = from === undefined ? n : start + 21
+    const start = from === undefined ? 0 : Math.floor(from / this.step) - radius
+    const end = from === undefined ? n : start + radius * 2 + 1
     let best = Infinity,
       d = 0
     for (let i = start; i < end; i++) {
@@ -77,9 +98,11 @@ export class Course {
         d = (i + t) * this.step
       }
     }
-    const p = this.at(d)
-    const lateral = (x - p.x) * Math.cos(p.heading) + (z - p.z) * Math.sin(p.heading)
-    return { ...p, d, lateral, distance: Math.sqrt(best) }
+    const p = this.at(d, 0, out)
+    p.lateral = (x - p.x) * Math.cos(p.heading) + (z - p.z) * Math.sin(p.heading)
+    p.d = d
+    p.distance = Math.sqrt(best)
+    return p
   }
   get bounds() {
     const xs = this.points.map((p) => p.x),

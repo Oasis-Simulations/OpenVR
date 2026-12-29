@@ -2,8 +2,8 @@ export const TAU = Math.PI * 2
 export const clamp = (n, a = 0, b = 1) => Math.min(b, Math.max(a, n))
 export const mix = (a, b, t) => a + (b - a) * t
 export const damp = (a, b, k, dt) => mix(a, b, 1 - Math.exp(-k * dt))
-export const mod = (a, n) => ((a % n) + n) % n
-export const angle = (a) => mod(a + Math.PI, TAU) - Math.PI
+export const mod = (a, n) => (a >= 0 && a < n ? a : a - n * Math.floor(a / n))
+export const angle = (a) => (a >= -Math.PI && a < Math.PI ? a : mod(a + Math.PI, TAU) - Math.PI)
 export const randomSource = (seed) => () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 export const pad = (n) => String(n).padStart(2, '0')
 export function clock(seconds) {

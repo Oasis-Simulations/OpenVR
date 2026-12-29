@@ -66,6 +66,7 @@ function dashboard(game, display) {
   const value = Math.round(Math.abs(b.v) * (p.units ? 3.6 : 2.23694))
   letters(c, value, 591, 80, 100, b.boost ? cyan : 'white', true, 213)
   letters(c, p.units ? 'KM/H' : 'MPH', 591, 157, 34)
+  if (b.draft > 0.17 && !b.air) letters(c, 'DRAFT', 340, 176, 30, cyan)
   letters(c, clock(r.elapsed), 858, 54, 51, 'white', true)
   letters(c, 'BOOST   ' + Math.ceil(b.fuel) + ' L', 858, 119, 33, cyan)
   c.fillStyle = '#265066'
@@ -121,7 +122,7 @@ function menu(game, display, choices, current, ready) {
   )
   letters(
     c,
-    'A to boost    •    B to pause    •    X to change camera    •    Y to center',
+    'A to boost   •   Stick click to jump   •   B to pause   •   X for view   •   Y to center',
     512,
     686,
     28,
@@ -271,6 +272,7 @@ export class Headset {
       if (b[4]?.pressed) buttons.add(left ? 'view' : 'accept')
       if (b[5]?.pressed) buttons.add(left ? 'center' : 'back')
       if (b[1]?.pressed) buttons.add(left ? 'reset' : 'boost')
+      if (b[3]?.pressed) buttons.add('jump')
     }
     if (vertical < -0.56) buttons.add('up')
     if (vertical > 0.56) buttons.add('down')
@@ -281,6 +283,8 @@ export class Headset {
         if (press('back')) g.pause()
         else if (press('view')) this.run('view')
         else if (press('reset')) g.action('resetBoat')
+        if (press('jump')) g.input.jumpPending = true
+        input.jump ||= buttons.has('jump')
         input.boost ||= buttons.has('accept') || buttons.has('boost')
       } else {
         const choices = this.choices()
@@ -298,7 +302,7 @@ export class Headset {
     const g = this.game,
       s = g.stage,
       r = s.renderer,
-      b = g.race.player
+      b = g.race.view
     const viewer = frame.getViewerPose(r.xr.getReferenceSpace())
     if (!viewer) return
     const pose = viewer.transform
@@ -340,7 +344,7 @@ export class Headset {
           ? String(Math.ceil(-t))
           : t < 0.84
             ? 'GO!'
-            : b.wrong
+            : g.race.player.wrong
               ? 'WRONG WAY'
               : t < g.hud.noticeEnd
                 ? g.hud.nodes.callout.textContent

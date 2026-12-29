@@ -13,6 +13,7 @@ const driving = [
   'ShiftRight',
   'Space',
   'KeyQ',
+  'KeyE',
 ]
 const shortcuts = { KeyC: 'camera', KeyR: 'resetBoat', KeyP: 'pause' }
 const deadzone = (v) => Math.sign(v) * clamp((Math.abs(v) - 0.12) / 0.88)
@@ -22,6 +23,7 @@ export class Input {
     this.game = game
     this.device = navigator.maxTouchPoints > 0 || matchMedia('(pointer:coarse)').matches ? 'touch' : 'keys'
     this.keys = new Set()
+    this.jumpPending = false
     this.touches = new Map()
     this.wasPressed = []
     const canvas = game.stage.canvas
@@ -82,8 +84,9 @@ export class Input {
   }
   clear() {
     this.keys.clear()
+    this.jumpPending = false
     this.drag = null
-    for (const element of this.touches.values()) element.classList.remove('held')
+    for (const finger of this.touches.values()) finger.button?.classList.remove('held')
     this.touches.clear()
     this.game.stage.lookBack = false
   }
@@ -126,6 +129,7 @@ export class Input {
       if (driving.includes(k)) {
         e.preventDefault()
         this.keys.add(k)
+        if (k === 'KeyE' && !e.repeat) this.jumpPending = true
       } else if (shortcuts[k] && !e.repeat) g.action(shortcuts[k])
       return
     }
@@ -160,8 +164,31 @@ export class Input {
     if (target && g.driving) {
       e.preventDefault()
       target.setPointerCapture(e.pointerId)
-      target.classList.add('held')
-      this.touches.set(e.pointerId, target)
+      const action = target.dataset.hold
+      const finger = { button: null, axis: 0 }
+      this.touches.set(e.pointerId, finger)
+      // Measure once, before pressing. Pointer capture preserves the
+      // same thumb even if it slides into the gap between the buttons.
+      if (['left', 'right', 'boost', 'gas'].includes(action)) {
+        finger.steering = action === 'left' || action === 'right'
+        const pair = finger.steering ? ['left', 'right'] : ['boost', 'gas']
+        const center = (button) => {
+          const box = button.getBoundingClientRect()
+          return box.left + box.width / 2
+        }
+        const button = (name) => target.parentNode.querySelector('[data-hold="' + name + '"]')
+        finger.left = button(pair[0])
+        finger.right = button(pair[1])
+        const l = center(finger.left),
+          r = center(finger.right)
+        finger.mid = (l + r) * 0.5
+        finger.span = Math.max(1, (r - l) * 0.43)
+        this.slide(finger, e.clientX)
+      } else {
+        finger.button = target
+        target.classList.add('held')
+        if (action === 'jump') this.jumpPending = true
+      }
     } else if (this.preview && e.target === g.stage.canvas && e.button === 0 && !this.drag) {
       const stage = g.stage
       this.drag = {
@@ -174,7 +201,28 @@ export class Input {
       e.target.setPointerCapture(e.pointerId)
     }
   }
+  hold(finger, button) {
+    const prev = finger.button
+    if (prev === button) return
+    finger.button = button
+    button?.classList.add('held')
+    if (!prev) return
+    for (const other of this.touches.values()) if (other.button === prev) return
+    prev.classList.remove('held')
+  }
+  slide(finger, x) {
+    const pos = (x - finger.mid) / finger.span
+    if (finger.steering) {
+      finger.axis = deadzone(pos)
+      this.hold(finger, finger.axis === 0 ? null : finger.axis < 0 ? finger.left : finger.right)
+    } else if (!finger.button || Math.abs(pos) > 0.13) {
+      // Leave a little hysteresis around the throttle / boost boundary.
+      this.hold(finger, pos < 0 ? finger.left : finger.right)
+    }
+  }
   move(e) {
+    const finger = this.touches.get(e.pointerId)
+    if (finger?.span) this.slide(finger, e.clientX)
     const d = this.drag
     if (!d || d.id !== e.pointerId || !this.preview) return
     const stage = this.game.stage
@@ -183,10 +231,10 @@ export class Input {
   }
   release(e) {
     if (this.drag?.id === e.pointerId) this.drag = null
-    const target = this.touches.get(e.pointerId)
-    if (target) {
+    const finger = this.touches.get(e.pointerId)
+    if (finger) {
       this.touches.delete(e.pointerId)
-      if (![...this.touches.values()].includes(target)) target.classList.remove('held')
+      this.hold(finger, null)
     }
   }
   get panel() {
@@ -270,6 +318,7 @@ export class Input {
                 : 'back',
         )
       else if (g.driving) {
+        if (pressed(4)) this.jumpPending = true
         if (pressed(2)) g.action('resetBoat')
         if (pressed(3)) g.action('camera')
       } else if (pressed(1)) g.back()
@@ -280,18 +329,34 @@ export class Input {
     }
     this.wasPressed = buttons
     const key = (...keys) => keys.some((k) => this.keys.has(k))
-    const held = (name) => {
-      for (const el of this.touches.values()) if (el.dataset.hold === name) return true
-      return false
+    let touchGas = false,
+      touchBrake = false,
+      touchBoost = false,
+      touchJump = false,
+      touchSteer = 0,
+      onHelm = false
+    for (const finger of this.touches.values()) {
+      if (finger.steering) {
+        touchSteer += finger.axis
+        onHelm = true
+      } else {
+        const action = finger.button?.dataset.hold
+        if (action === 'gas') touchGas = true
+        if (action === 'brake') touchBrake = true
+        if (action === 'jump') touchJump = true
+        if (action === 'boost') touchBoost = true
+      }
     }
-    const left = key('KeyA', 'ArrowLeft') || held('left')
-    const right = key('KeyD', 'ArrowRight') || held('right')
+    const left = key('KeyA', 'ArrowLeft')
+    const right = key('KeyD', 'ArrowRight')
+    const steering = onHelm ? clamp(touchSteer, -1, 1) : axis
     g.stage.lookBack = !!(g.driving && (key('KeyQ') || buttons[5]))
     return {
-      steer: left || right ? Number(right) - Number(left) : axis,
-      gas: key('KeyW', 'ArrowUp') || held('gas') ? 1 : gas,
-      brake: key('KeyS', 'ArrowDown') || held('brake') ? 1 : brake,
-      boost: !!(key('ShiftLeft', 'ShiftRight', 'Space') || held('boost') || buttons[0]),
+      steer: left || right ? Number(right) - Number(left) : steering * (0.68 + 0.32 * Math.abs(steering)),
+      gas: key('KeyW', 'ArrowUp') || touchGas ? 1 : gas,
+      brake: key('KeyS', 'ArrowDown') || touchBrake ? 1 : brake,
+      jump: !!(this.jumpPending || key('KeyE') || touchJump || buttons[4]),
+      boost: !!(key('ShiftLeft', 'ShiftRight', 'Space') || touchBoost || buttons[0]),
     }
   }
   rumble(strength, duration) {

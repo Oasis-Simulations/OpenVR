@@ -82,6 +82,11 @@ async function layout(p) {
   )
 }
 
+async function jump(p, tap) {
+  const remaining = await p.locator('.fuel b').evaluate((el) => parseInt(el.textContent))
+  await tap()
+  await p.waitForFunction((litres) => parseInt(document.querySelector('.fuel b').textContent) <= litres - 14, remaining)
+}
 async function desktop() {
   const p = await open()
   await layout(p)
@@ -105,7 +110,7 @@ async function desktop() {
   await press(p, 'reset')
   await p.keyboard.press('Escape')
   assert.deepEqual((await saved(p)).builds[1], build)
-  await p.waitForFunction(() => window.buffers.length === 11)
+  await p.waitForFunction(() => window.buffers.length === 13)
   assert.equal(await p.evaluate(() => window.buffers.filter((t) => t > 90).length), 2)
   await press(p, 'arena:1')
   await press(p, 'laps:-1')
@@ -137,6 +142,8 @@ async function desktop() {
   await p.waitForFunction(() => parseInt(document.querySelector('.fuel b').textContent) < 120)
   assert.ok(Number(await p.locator('.speed').textContent()) > 60)
   await p.keyboard.up('Space')
+  await frames(p, 2)
+  await jump(p, () => p.keyboard.press('KeyE'))
   await p.keyboard.press('KeyC')
   assert.equal((await saved(p)).camera, 1)
   await p.keyboard.down('KeyQ')
@@ -349,7 +356,7 @@ async function mobile() {
   await p.waitForSelector('.touchPanel')
   await layout(p)
   const cdp = await p.context().newCDPSession(p)
-  const buttons = async (ids) => {
+  const buttons = async (ids, type = 'touchStart') => {
     const points = await p.evaluate(
       (ids) =>
         ids.map((id, i) => {
@@ -358,11 +365,26 @@ async function mobile() {
         }),
       ids,
     )
-    await cdp.send('Input.dispatchTouchEvent', { type: points.length ? 'touchStart' : 'touchEnd', touchPoints: points })
+    await cdp.send('Input.dispatchTouchEvent', { type: points.length ? type : 'touchEnd', touchPoints: points })
   }
   await buttons(['gas', 'boost'])
   await p.waitForSelector('.burn')
+  await p.waitForSelector('.jumpReady')
   assert.equal(await p.locator('.press.held').count(), 2)
+  await buttons([])
+  await p.waitForSelector('.press.held', { state: 'hidden' })
+  await frames(p, 2)
+  await jump(p, () => p.locator('[data-hold="jump"]').tap())
+  await buttons(['left', 'gas'])
+  await p.waitForSelector('[data-hold="left"].held')
+  await buttons(['right', 'boost'], 'touchMove')
+  await p.waitForSelector('[data-hold="right"].held')
+  await p.waitForSelector('.burn')
+  assert.equal(await p.locator('.press.held').count(), 2)
+  await buttons(['left', 'gas'], 'touchMove')
+  await p.waitForSelector('[data-hold="gas"].held')
+  await p.waitForSelector('[data-hold="left"].held')
+  await p.waitForSelector('.burn', { state: 'hidden' })
   await buttons([])
   await p.waitForSelector('.press.held', { state: 'hidden' })
   await p.setViewportSize({ width: 390, height: 844 })
@@ -375,7 +397,9 @@ async function mobile() {
   await action(p, 'pause').tap()
   await layout(p)
   await p.close()
-  console.log('Portrait, landscape, tablet and simultaneous touch throttle and boost passed')
+  console.log(
+    'Portrait, landscape, tablet, simultaneous touch throttle, boost, jump and sliding between controls passed',
+  )
 }
 
 async function gamepad() {
@@ -409,6 +433,8 @@ async function gamepad() {
   await set(0, 1)
   await p.waitForSelector('.burn')
   await set(0, 0)
+  await p.waitForFunction(() => Number(document.querySelector('.speed').textContent) > 43)
+  await jump(p, () => tap(4))
   await tap(3)
   assert.equal((await saved(p)).camera, 1)
   await tap(9)
@@ -432,7 +458,7 @@ async function gamepad() {
     await phase(p, 'race')
   }
   await p.close()
-  console.log('Gamepad selection, throttle, boost, camera, pause and WebGL recovery passed')
+  console.log('Gamepad selection, throttle, boost, jump, camera, pause and WebGL recovery passed')
 }
 
 async function headset() {
@@ -474,7 +500,8 @@ async function headset() {
   await tap('a-button')
   await modal(p, '')
   await set('trigger', 1)
-  await p.waitForFunction(() => Number(document.querySelector('.speed').textContent) > 35)
+  await p.waitForFunction(() => Number(document.querySelector('.speed').textContent) > 43)
+  await jump(p, () => tap('thumbstick', 'left'))
   await set('squeeze', 1)
   await p.waitForFunction(() => document.querySelector('.burn') !== null)
   await stick(-0.27, 0)
@@ -497,7 +524,7 @@ async function headset() {
   await phase(p, 'lobby')
   await layout(p)
   await p.close()
-  console.log('Emulated Quest stereo race, throttle, boost, stick, camera, recenter, pause and exit passed')
+  console.log('Emulated Quest stereo race, throttle, boost, jump, stick, camera, recenter, pause and exit passed')
 }
 
 try {

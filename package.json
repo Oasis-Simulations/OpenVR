@@ -25,6 +25,7 @@
     "dev": "node scripts/boats.mjs --serve",
     "dev:boats": "node scripts/boats.mjs --serve",
     "build:boats": "node scripts/boats.mjs",
+    "bench:boats": "node scripts/boats-bench.mjs",
     "test:boats": "node --test test/boats.test.mjs && node test/boats-browser.mjs",
     "dev:tops": "node scripts/tops.mjs --serve",
     "build:tops": "node scripts/tops.mjs",

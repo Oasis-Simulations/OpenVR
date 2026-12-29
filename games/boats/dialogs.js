@@ -2,6 +2,7 @@ import { btn, tool, primary, heading, sideOption, escapeText } from './menu.js'
 import { icon } from './icons.js'
 import { clock, hulls, difficulties } from './catalog.js'
 import { courseKey } from './profile.js'
+import { jumpCost, jumpSpeed } from './handling.js'
 
 export const cameraModes = ['Chase', 'Wide', 'Bow']
 const rows = [
@@ -30,12 +31,13 @@ export function settings(p) {
   </section>`
 }
 
-export function instructions(mode = 'keys') {
+export function instructions(mode, p) {
   const actions = [
     ['Throttle', 'W / ↑', 'RT', 'Play'],
     ['Brake / reverse', 'S / ↓', 'LT', 'Brake'],
     ['Steer', 'A D / ← →', 'Left stick', 'Arrows'],
     ['Boost', 'Space / Shift', 'A', 'Bolt'],
+    ['Jump', 'E', 'LB', 'Up arrow'],
     ['Camera', 'C', 'Y', 'Camera'],
     ['Look back', 'Q', 'RB', '—'],
     ['Reset boat', 'R', 'X', 'Pause menu'],
@@ -48,11 +50,13 @@ export function instructions(mode = 'keys') {
       <tbody>${actions.map((a) => `<tr>${a.map((s) => '<td>' + s + '</td>').join('')}</tr>`).join('')}</tbody></table>
       <div class="guide">
         <h3>${icon('flag')} Racing line</h3>
-        <p>Finish all laps first. Keep red buoys to your left and yellow to your right. Steer early and ease off for tight turns. Hold brake at a stop to reverse.</p>
+        <p>Keep red buoys to your left, yellow to your right. Tap brake while steering to slide. Hold it at a stop to reverse.</p>
         <h3>${icon('fuel')} Boost fuel</h3>
-        <p>Hold boost on straights. Cyan fuel markers refill up to 38 L each lap. Your main engine keeps running when the tank is empty.</p>
+        <p>Hold boost for speed. Cyan pickups give up to 38 L per lap. Your engine runs even when empty.</p>
         <h3>${icon('bolt')} Jumps</h3>
-        <p>Line up with the yellow ramps at speed. Steering is weaker in the air. Release boost before landing in a turn.</p>
+        <p>Yellow ramps are free. From ${speed(p, jumpSpeed)}, tap Jump for ${jumpCost} L. Steer and boost in the air to line up your landing.</p>
+        <h3>${icon('rivals')} Drafting</h3>
+        <p>Follow a rival between the foamy trails to build speed. Pull out to pass while the draft lasts.</p>
       </div>
     </div>
     ${primary('back', 'Got it', 'check')}

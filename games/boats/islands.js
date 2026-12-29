@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { TAU, randomSource } from './catalog.js'
-import { geometry, box, mesh, rod, cylinder, batch } from './mesh.js'
+import { geometry, box, mesh, rod, cylinder, batchSteps } from './mesh.js'
 
 function island(g, m, rng, x, z, r, h) {
   const n = 59,
@@ -211,7 +211,7 @@ function bridgeIsland(g, m, rng, course, d, style) {
   }
 }
 
-export function islands(course, assets) {
+export function* islands(course, assets) {
   const g = new T.Group(),
     rng = randomSource(741)
   g.userData.coasts = []
@@ -233,6 +233,22 @@ export function islands(course, assets) {
     plants: assets.plants.map((map) => new T.MeshBasicMaterial({ map, side: T.DoubleSide, alphaTest: 0.52 })),
     leaves: assets.leaves.map((map) => new T.MeshBasicMaterial({ map, side: T.DoubleSide, alphaTest: 0.5 })),
   }
+  const wind = (g.userData.clock = { value: 0 })
+  for (const mat of m.plants)
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.wind = wind
+      shader.vertexShader =
+        'uniform float wind;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `
+      #include <begin_vertex>
+      float phase=wind*1.66+dot(position.xz, vec2(.09,.017));
+      float gust=sin(phase)+.31*sin(phase*2.27);
+      transformed.xz+=vec2(.43,-.25)*gust*uv.y*uv.y;
+    `,
+        )
+    }
   m.rock.onBeforeCompile = (shader) => {
     shader.uniforms.canopy = { value: assets.maps[1] }
     shader.fragmentShader =
@@ -270,14 +286,12 @@ export function islands(course, assets) {
   }
   const occupied = []
   const lap = course.length
-  for (const [frac, type] of [
-    [0.204, 0],
-    [0.695, 1],
-  ]) {
+  for (const [frac, type] of [[0.204, 0], ...(course.arch ? [[course.arch.d / lap, 1]] : [])]) {
     const d = frac * lap
     if ([-1, 1].every((s) => clear(course.at(d, (course.width + 26) * s), 17))) {
       bridgeIsland(g, m, rng, course, d, type)
       occupied.push(d)
+      yield
     }
   }
   let light = false
@@ -292,6 +306,7 @@ export function islands(course, assets) {
       if (!clear(q, r * 1.09)) continue
       const height = resort ? 4 : r * (0.53 + rng() * 1.31)
       island(g, m, rng, q.x, q.z, r, height)
+      yield
       if (!light && resort) {
         lighthouse(g, m, q.x, q.z)
         light = true
@@ -318,5 +333,5 @@ export function islands(course, assets) {
       }
     }
   }
-  return batch(g)
+  return yield* batchSteps(g)
 }

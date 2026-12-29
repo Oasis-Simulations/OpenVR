@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { hulls, colors, mix } from './catalog.js'
+import { packRival, variant } from './rival.js'
 import { livery } from './livery.js'
 import { mesh, geometry, batch, box, rod, cylinder } from './mesh.js'
 
@@ -89,7 +90,12 @@ export function buildBoat(build, low = false) {
         })
   const maps = {}
   function decorated(key) {
-    return (maps[key] ??= paint(0xffffff, livery(build, key, low)))
+    if (!maps[key]) {
+      const mat = paint(0xffffff, livery(build, key, low))
+      mat.map.name = key
+      maps[key] = mat
+    }
+    return maps[key]
   }
   const yellow = paint(base),
     dark = standard(0x111922, 0.56, 0.25),
@@ -669,6 +675,22 @@ export function buildBoat(build, low = false) {
   }
   root.userData = { nozzles, stern, tail }
   batch(root)
-  if (!low) for (const mesh of root.children) mesh.castShadow = mesh.receiveShadow = true
+  if (low) packRival(root, build, yellow, tail)
+  else for (const mesh of root.children) mesh.castShadow = mesh.receiveShadow = true
   return root
+}
+
+// Rivals with matching hardware use the same hull geometry. Only their
+// individual texture sheets and brake lights differ.
+export function* buildFleet(builds, group) {
+  const templates = new Map()
+  for (const build of builds) {
+    const { id, engine, tank, fins, pattern } = build
+    const key = [id, engine, tank, fins, pattern === 2].join('/')
+    const template = templates.get(key)
+    const root = template ? variant(template, build) : buildBoat(build, true)
+    if (!template) templates.set(key, root)
+    group.add(root)
+    yield
+  }
 }

@@ -1,4 +1,5 @@
 import { clamp, angle, clock, colors } from './catalog.js'
+import { canJump, jumpCost } from './handling.js'
 import { icon } from './icons.js'
 import { tool } from './menu.js'
 import { Vector3 } from 'three'
@@ -10,6 +11,7 @@ const controls = {
     ['A D', 'Steer'],
     ['S', 'Brake'],
     ['Space', 'Boost'],
+    ['E', 'Jump'],
     ['C', 'View'],
   ],
   pad: [
@@ -17,6 +19,7 @@ const controls = {
     ['L', 'Steer'],
     ['LT', 'Brake'],
     ['A', 'Boost'],
+    ['LB', 'Jump'],
     ['Y', 'View'],
   ],
 }
@@ -41,8 +44,8 @@ export function touchPanel() {
   const hold = (id, name, content) =>
     `<button data-hold="${id}" aria-label="${name}" class="press plate">${content}</button>`
   return `<div class="touchPanel">
-    <div class="steering">${hold('left', 'Steer left', icon('left'))}${hold('right', 'Steer right', icon('right'))}</div>
-    <div class="pedals">${hold('boost', 'Boost', icon('bolt'))}${hold('brake', 'Brake', 'Brake')}${hold('gas', 'Throttle', icon('play'))}</div>
+    <div class="steering">${hold('left', 'Steer left', icon('left'))}${hold('right', 'Steer right', icon('right'))}${hold('jump', 'Jump', icon('jump'))}</div>
+    <div class="pedals">${hold('brake', 'Brake', 'Brake')}${hold('boost', 'Boost', icon('bolt'))}${hold('gas', 'Throttle', icon('play'))}</div>
   </div>`
 }
 
@@ -75,6 +78,7 @@ export class Hud {
       <div class="callout" hidden></div>
       <div class="radar"><canvas width="380" height="380" aria-label="Course map"></canvas></div>
       <section class="instruments">
+        <div class="draft" hidden>Draft<div><i></i></div></div>
         <div class="dial">${dial()}<div><b class="speed">0</b><label>${p.units ? 'km/h' : 'mph'}</label></div></div>
         <div class="fuel">
           <label>${icon('fuel')} Boost fuel <b></b></label>
@@ -91,6 +95,8 @@ export class Hud {
       'lapTime b',
       'rank b',
       'speed',
+      'draft',
+      'draft i',
       'needle',
       'tank i',
       'fuel b',
@@ -104,6 +110,10 @@ export class Hud {
     }
     this.markers = [...ui.querySelectorAll('.markers span')]
     this.pos = new Vector3()
+    this.ahead = {}
+    this.labels = race.views.slice(0, -1)
+    this.used = new Float32Array(8)
+    this.labelByDistance = (a, b) => Math.abs(a.d - race.view.d) - Math.abs(b.d - race.view.d)
     this.ctx = ui.querySelector('.radar canvas').getContext('2d')
     const { left, top, w, h } = race.course.bounds
     const scale = 291 / Math.max(w, h, Math.hypot(w, h) * 0.86)
@@ -112,6 +122,7 @@ export class Hud {
     for (const pt of race.course.points) poly.lineTo(...this.project(pt))
     poly.closePath()
     this.track = poly
+    this.chart = this.bakeChart()
     this.noticeEnd = -10
     this.lastCue = ''
     this.lastMap = -10
@@ -131,11 +142,11 @@ export class Hud {
       { duration: 180 },
     )
   }
-  map() {
-    const ctx = this.ctx,
+  bakeChart() {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 380
+    const ctx = canvas.getContext('2d'),
       r = this.race
-    ctx.clearRect(0, 0, 380, 380)
-    ctx.save()
     ctx.lineJoin = 'round'
     ctx.lineWidth = 27
     ctx.strokeStyle = '#072235'
@@ -153,6 +164,14 @@ export class Hud {
     ctx.fillStyle = 'white'
     ctx.fillRect(-14, -3, 28, 6)
     ctx.restore()
+    return canvas
+  }
+  map() {
+    const ctx = this.ctx,
+      r = this.race
+    ctx.clearRect(0, 0, 380, 380)
+    ctx.drawImage(this.chart, 0, 0)
+    ctx.save()
     for (let i = 0; i < r.course.fuel.length; i++) {
       const f = r.course.fuel[i]
       if (Math.round((r.player.d - f.d) / r.course.length) === r.player.taken[i]) continue
@@ -160,7 +179,7 @@ export class Hud {
       ctx.fillStyle = '#00ffff'
       ctx.fillRect(x - 5, y - 5, 10, 10)
     }
-    for (const b of r.boats) {
+    for (const b of r.views) {
       if (b.finish !== null && !b.player) continue
       const [x, y] = this.project(b)
       ctx.save()
@@ -189,32 +208,37 @@ export class Hud {
   tags(camera) {
     camera.updateMatrixWorld()
     const v = this.pos
-    const used = []
-    const objects = this.race.boats.filter((o) => !o.player)
-    const b = this.race.player
-    objects.sort((a, c) => Math.abs(a.d - b.d) - Math.abs(c.d - b.d))
-    for (const a of objects) {
+    const used = this.used,
+      b = this.race.view
+    let count = 0
+    this.labels.sort(this.labelByDistance)
+    const margin = Math.min(118, Math.max(78, innerWidth * 0.065)) + 12
+    for (const a of this.labels) {
       const node = this.markers[a.id]
-      const distance = Math.hypot(b.x - a.x, b.z - a.z)
-      if (a.finish !== null || distance > 83 || distance < 10 || used.length > 3 || this.race.time < -0.91) {
-        node.hidden = true
+      const d2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2
+      if (a.finish !== null || d2 > 83 ** 2 || d2 < 10 ** 2 || count === used.length || this.race.time < -0.91) {
+        if (!node.hidden) node.hidden = true
         continue
       }
       v.set(a.x, a.y + 3.5, a.z).project(camera)
       const x = (v.x * 0.5 + 0.5) * innerWidth,
         y = (0.5 - v.y * 0.5) * innerHeight
-      const occluded = used.some(
-        (p) => Math.abs(p.x - x) < Math.min(118, Math.max(78, innerWidth * 0.065)) + 12 && Math.abs(p.y - y) < 29,
-      )
-      if (occluded || v.z >= 1 || v.z < 0 || Math.abs(v.x) > 0.88 || v.y > 0.48 || v.y < -0.28) {
-        node.hidden = true
+      let occluded = v.z >= 1 || v.z < 0 || Math.abs(v.x) > 0.88 || v.y > 0.48 || v.y < -0.28
+      for (let k = 0; k < count && !occluded; k += 2)
+        occluded = Math.abs(used[k] - x) < margin && Math.abs(used[k + 1] - y) < 29
+      if (occluded) {
+        if (!node.hidden) node.hidden = true
         continue
       }
-      node.hidden = false
-      node.firstElementChild.textContent = a.position
-      node.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-120%)`
-      node.style.opacity = clamp((88 - distance) / 33, 0.35, 0.94)
-      used.push({ x, y })
+      if (node.hidden) node.hidden = false
+      if (node.place !== a.position) {
+        node.place = a.position
+        node.firstElementChild.textContent = a.position
+      }
+      node.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-120%)'
+      node.style.opacity = clamp((88 - Math.sqrt(d2)) / 33, 0.35, 0.94).toFixed(2)
+      used[count++] = x
+      used[count++] = y
     }
   }
   useDevice(device) {
@@ -239,22 +263,39 @@ export class Hud {
       n = this.nodes,
       t = r.time
     const speed = speedValue(b, this.p)
-    n.time.textContent = clock(r.elapsed)
-    if (n['lapTime b']) {
-      n['lapTime b'].parentNode.hidden = b.lap === 1
-      n['lapTime b'].textContent = clock(r.elapsed - b.lapStart)
+    if (this.clock !== r.elapsed) {
+      this.clock = r.elapsed
+      n.time.textContent = clock(r.elapsed)
+      if (n['lapTime b'] && b.lap > 1) n['lapTime b'].textContent = clock(r.elapsed - b.lapStart)
+    }
+    if (this.lap !== b.lap) {
+      this.lap = b.lap
+      n.lap.textContent = b.lap
+      if (n['lapTime b']) n['lapTime b'].parentNode.hidden = b.lap === 1
+    }
+    if (this.rank !== b.position) {
+      this.rank = b.position
+      n['rank b'].textContent = b.position
     }
     if (this.lastSpeed !== speed) {
       n.speed.textContent = speed
       this.lastSpeed = speed
       n.needle.setAttribute('stroke-dasharray', clamp(Math.abs(b.v) / 91) * 100 + ' 100')
     }
-    n.lap.textContent = b.lap
-    n['rank b'].textContent = b.position
-    n['tank i'].style.transform = 'scaleX(' + b.fuel / b.props.capacity + ')'
-    n['fuel b'].textContent = Math.ceil(b.fuel) + ' L'
-    n.racing.classList.toggle('burn', b.boost)
-    n.racing.classList.toggle('empty', b.fuel < 12)
+    if (this.fuel !== b.fuel) {
+      n['tank i'].style.transform = 'scaleX(' + b.fuel / b.props.capacity + ')'
+      if (Math.ceil(this.fuel) !== Math.ceil(b.fuel)) n['fuel b'].textContent = Math.ceil(b.fuel) + ' L'
+      n.racing.classList.toggle('empty', b.fuel < jumpCost)
+      this.fuel = b.fuel
+    }
+    if (this.burn !== b.boost) {
+      this.burn = b.boost
+      n.racing.classList.toggle('burn', b.boost)
+    }
+    if (this.device === 'touch') n.racing.classList.toggle('jumpReady', canJump(b))
+    const drafting = b.draft > 0.17 && !b.air
+    if (n.draft.hidden === drafting) n.draft.hidden = !drafting
+    if (drafting) n['draft i'].style.transform = 'scaleX(' + b.draft.toFixed(2) + ')'
     const cue = t < 0 ? String(Math.ceil(-t)) : t < 0.83 ? 'Go!' : b.wrong ? 'Wrong way' : ''
     if (cue !== this.lastCue) {
       this.lastCue = cue
@@ -270,15 +311,20 @@ export class Hud {
           { duration: 218, easing: 'ease-out' },
         )
     }
-    const ahead = r.course.at(b.d + clamp(b.v * 1.57, 42, 138))
+    const ahead = r.course.at(b.d + clamp(b.v * 1.57, 42, 138), 0, this.ahead)
     const delta = angle(ahead.heading - b.travel)
-    n.turn.hidden = !!cue || Math.abs(delta) < 0.58 || b.v < 15
+    const turn = !!cue || Math.abs(delta) < 0.58 || b.v < 15
+    if (n.turn.hidden !== turn) n.turn.hidden = turn
     if (!n.turn.hidden) {
       n.turn.classList.toggle('port', delta < 0)
-      n['turn span'].textContent = Math.abs(delta) > 1.41 ? 'Sharp turn' : ''
+      const sharp = Math.abs(delta) > 1.41
+      if (sharp !== this.sharp) n['turn span'].textContent = sharp ? 'Sharp turn' : ''
+      this.sharp = sharp
     }
-    n.callout.hidden = t >= this.noticeEnd || !!cue
-    if (n.hints) n.hints.hidden = t > 4.6 && b.progress > 0
+    const silent = t >= this.noticeEnd || !!cue
+    if (n.callout.hidden !== silent) n.callout.hidden = silent
+    const hide = t > 4.6 && b.progress > 0
+    if (n.hints && n.hints.hidden !== hide) n.hints.hidden = hide
     if (t - this.lastMap > 1 / 40) {
       this.lastMap = t
       this.map()

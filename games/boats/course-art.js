@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { canvasMap, panelPath, mesh, box, cylinder, rod, batch } from './mesh.js'
+import { canvasMap, panelPath, mesh, box, cylinder, rod, batchSteps } from './mesh.js'
 import { rampLength, rampRise, rampWidth } from './race.js'
 import { cloth, markers } from './markers.js'
 import { surface } from './waves.js'
@@ -211,7 +211,7 @@ function flag(root, p, mat, large, which) {
   bake(root, g, { ...p, heading: p.heading - 0.58 })
 }
 
-export function trackEquipment(course) {
+export function* trackEquipment(course) {
   const group = new T.Group(),
     night = course.def.theme
   const flat = (color) => new T.MeshBasicMaterial({ color }),
@@ -235,10 +235,12 @@ export function trackEquipment(course) {
     left: sign(-1),
   }
   const g = new T.Group()
+  yield
   finish(g, course, mat)
   for (const p of course.ramps) ramp(g, p, mat)
   const count = Math.round(course.length / 17.2)
   for (let i = 1; i < count; i++) {
+    if (i % 33 === 0) yield
     const d = (i / count) * course.length
     const p = course.at(d),
       bend = course.at(d + 6).curve
@@ -285,13 +287,13 @@ export function trackEquipment(course) {
       }
     }
   }
-  group.add(batch(g))
-  const move = markers(group, locations, course.def.chop, night)
+  group.add(yield* batchSteps(g))
+  const move = markers(group, locations, course.def.chop, night, course.cascades)
   return {
     group,
-    update(t) {
+    update(t, player) {
       time.value = t
-      move(t)
+      move(t, player)
       mat.lights.forEach((lamp, i) => lamp.color.set(t >= 0 ? 0x39ff81 : t >= i - 3 ? 0xff1f07 : 0x331519))
     },
   }
@@ -359,8 +361,11 @@ export function fuelBuoys(course) {
     update(t, player) {
       buoys.forEach((b, i) => {
         const f = course.fuel[i]
-        b.visible = player.taken[i] !== Math.round((player.d - f.d) / course.length)
-        b.position.y = surface(f.x, f.z, t, course.def.chop)
+        b.visible =
+          player.taken[i] !== Math.round((player.d - f.d) / course.length) &&
+          (player.x - f.x) ** 2 + (player.z - f.z) ** 2 < 425 ** 2
+        if (!b.visible) return
+        b.position.y = surface(f.x, f.z, t, course.def.chop, course.cascades)
         b.children[0].position.y = 4.21 + 0.22 * Math.sin(t * 3.4 + i)
       })
     },

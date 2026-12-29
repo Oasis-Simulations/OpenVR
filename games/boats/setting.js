@@ -11,9 +11,27 @@ import { canvasMap } from './mesh.js'
 
 export async function loadAssets() {
   const loader = new T.TextureLoader()
+  const env = []
   const [day, night, trees, land, piers, scrub, foam, splash] = await Promise.all(
     [bay, port, palms, stone, harbor, foliage, bubbles, spray].map(async (url) => {
       const tex = await loader.loadAsync(url)
+      // The light probe needs the source orientation. Decode the sky and
+      // water textures in GPU orientation so switching arenas does not
+      // synchronously decode a panorama on the first frame.
+      const sky = url === bay || url === port
+      if (sky) env[Number(url === port)] = environment(tex.image, url === port)
+      if ((sky || url === spray || url === bubbles) && typeof createImageBitmap === 'function') {
+        try {
+          tex.image = await createImageBitmap(tex.image, {
+            imageOrientation: 'flipY',
+            premultiplyAlpha: 'none',
+            colorSpaceConversion: 'none',
+          })
+          tex.flipY = false
+        } catch {
+          await tex.image.decode?.()
+        }
+      }
       tex.colorSpace = T.SRGBColorSpace
       tex.anisotropy = 4
       return tex
@@ -33,7 +51,7 @@ export async function loadAssets() {
   foam.colorSpace = splash.colorSpace = T.NoColorSpace
   foam.wrapS = foam.wrapT = T.MirroredRepeatWrapping
   const leaves = [tile(scrub, 0, 0, 1, 0.5), tile(scrub, 0, 0.5, 1, 0.5)]
-  return { images: [day, night], plants, maps, leaves, splash, foam }
+  return { images: [day, night], env, plants, maps, leaves, splash, foam }
 }
 
 // A wide panorama projects onto the upper hemisphere. Its lower strip
@@ -89,7 +107,7 @@ function environment(image, night) {
 export class Setting {
   constructor(scene, assets) {
     this.scene = scene
-    this.env = assets.images.map((t, i) => environment(t.image, i))
+    this.env = assets.env
     this.images = assets.images
     for (const tex of this.images) tex.wrapS = T.MirroredRepeatWrapping
     this.sky = new T.Mesh(
@@ -149,7 +167,19 @@ export class Setting {
     scene.add(this.sky, this.hemi, this.key, this.rim)
     this.set(0)
   }
+  cover(depth, d) {
+    if (!depth && !this.depth) return
+    this.depth = depth
+    const pulse = Math.cos(d * 0.19)
+    this.key.intensity = 2.65 - depth * (1.88 + pulse * 0.14)
+    this.key.color.set(0xffbc86).lerp(this.tubeLight, depth)
+    this.rim.intensity = 1.54 + depth * (1.1 + pulse * 0.55)
+    this.hemi.intensity = 0.95 - depth * 0.59
+    this.scene.environmentIntensity = 0.96 - depth * 0.52
+  }
   set(theme, marina = true) {
+    this.depth = 0
+    this.tubeLight ??= new T.Color(0x32eeff)
     const uniforms = this.sky.material.uniforms
     uniforms.picture.value = this.images[theme]
     uniforms.night.value = theme

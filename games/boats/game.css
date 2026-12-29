@@ -759,7 +759,7 @@ h1 {
     0 0.04em 0 #001a30;
 }
 .cue {
-  top: 36%;
+  top: 29%;
   transform: translate(-50%, -50%);
   font-size: min(18vh, 14vw);
   letter-spacing: -0.04em;
@@ -944,6 +944,32 @@ kbd {
 .empty .fuel label svg {
   color: #ff9977;
 }
+.draft {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 69%;
+  clip-path: var(--plate);
+  padding: 0.28em 1.14em 0.34em;
+  background: #04182de8;
+  text-align: center;
+  color: #70fbff;
+  font: var(--headline);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.draft div {
+  height: 0.28em;
+  background: #2a4b61;
+  margin-top: 0.16em;
+}
+.draft i {
+  display: block;
+  transform-origin: left;
+  background: #51ffff;
+  height: 100%;
+}
 .burn .needle {
   stroke: var(--aqua);
 }
@@ -988,6 +1014,15 @@ kbd {
 .press svg {
   width: 43%;
   height: 43%;
+}
+.press[data-hold='jump'] {
+  color: #c5d9df;
+  opacity: 0.72;
+}
+.jumpReady .press[data-hold='jump'] {
+  --stroke: #6afaff;
+  color: #68ffff;
+  opacity: 1;
 }
 .press[data-hold='boost'] {
   --panel: #4df9ffdd;
@@ -2112,7 +2147,7 @@ body[data-screen='builder'] {
     bottom: calc(var(--gutter) + 3em);
   }
   .touch {
-    --button: min(16.2vw, 8.25vh);
+    --button: min(14.3vw, 8.25vh);
     --dial: min(33vw, 17vh);
   }
   .touch .instruments {

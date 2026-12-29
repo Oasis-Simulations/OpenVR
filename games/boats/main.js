@@ -1,4 +1,4 @@
-import { Race, STEP, distanceAlong } from './race.js'
+import { Race, STEP } from './race.js'
 import { Cup } from './cup.js'
 import { Hud } from './hud.js'
 import { Stage } from './scene.js'
@@ -28,7 +28,7 @@ class Game {
     this.ui = document.querySelector('#ui')
     this.modal = document.querySelector('#overlay')
     this.p = readProfile()
-    this.stage = new Stage(document.querySelector('#view'))
+    this.stage = new Stage(document.querySelector('#view'), this.p)
     this.stage.quality = this.p.quality
     this.audio = new AudioMix(this.p)
     this.courses = venues.concat(this.p.courses).map((def) => new Course(def))
@@ -59,6 +59,7 @@ class Game {
     this.stage.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault()
       this.lost = true
+      this.stage.pending?.warm?.return()
       this.input.suspend()
       loading.querySelector('span').textContent = 'Restoring graphics…'
       loading.hidden = false
@@ -126,7 +127,7 @@ class Game {
     modal.hidden = !id
     const content = {
       settings: () => settings(p),
-      controls: () => instructions(this.input.device),
+      controls: () => instructions(this.input.device, p),
       records: () => records(p, this.courses),
       pause: () => paused(race),
       results: () => (this.cup ? cupStandings(this.cup, race) : results(p, race, this.best)),
@@ -146,7 +147,7 @@ class Game {
     this.stage.leave()
     this.race = this.hud = this.editor = this.cup = this.trial = null
     this.audio.phaseChange('lobby')
-    this.stage.showArena(this.courses[this.p.venue].def.theme)
+    this.stage.showArena(this.courses[this.p.venue])
     this.stage.showBoat(this.p.builds[this.p.boat])
     this.renderMenu()
   }
@@ -178,6 +179,7 @@ class Game {
     this.refreshControls()
     this.accumulator = 0
     this.last = 0
+    this.gridPending = true
     this.audio.phaseChange('countdown', stage.theme)
   }
   refreshControls() {
@@ -413,7 +415,7 @@ class Game {
     } else if (key === 'arena') {
       p.venue = n
       this.popup('')
-      stage.showArena(this.courses[p.venue].def.theme)
+      stage.showArena(this.courses[p.venue])
     } else if (key === 'laps' || key === 'opponents') p[key] = mod(p[key] - 1 + n, key === 'laps' ? 5 : 11) + 1
     else if (key === 'difficulty') p.difficulty = mod(p.difficulty + n, 3)
     else return
@@ -428,14 +430,16 @@ class Game {
         if (!e.n) this.audio.phaseChange('race', stage.theme)
         break
       case 'fuel':
+        stage.wake.collect(race.view, e.x, e.z)
+        this.input.rumble(0.17, 66)
+        this.headset.haptics(0.17, 66)
         hud.message('+' + Math.ceil(e.amount) + ' L fuel')
         break
       case 'lap':
         hud.message(e.lap === p.laps ? 'Final lap' : 'Lap ' + e.lap, 1.84)
         break
       case 'reset':
-        stage.direction = race.player.yaw
-        stage.camY = race.player.y
+        stage.centerChase()
         hud.message('Back on course')
         break
       case 'land':
@@ -444,6 +448,15 @@ class Game {
         this.input.rumble(e.amount, e.type === 'hit' ? 147 : 206)
         this.headset.haptics(e.amount, e.type === 'hit' ? 147 : 206)
         if (e.type === 'land' && e.duration > 0.7) hud.message(e.duration.toFixed(2) + ' s airtime', 1)
+        break
+      case 'jumpDenied':
+        hud.message(e.reason, 0.96)
+        break
+      case 'jump':
+        if (e.manual) {
+          this.input.rumble(0.48, 115)
+          this.headset.haptics(0.48, 115)
+        }
         break
       case 'boost':
         this.input.rumble(0.29, 228)
@@ -487,11 +500,14 @@ class Game {
     const active = this.driving
     if (active) {
       this.accumulator += dt
+      // A tap shorter than a display frame must reach a physics step.
+      if (this.accumulator >= STEP) this.input.jumpPending = false
       while (this.accumulator >= STEP) {
         race.step(input)
         this.accumulator -= STEP
       }
-      for (const e of race.drain()) this.event(e)
+      race.sample(this.accumulator / STEP)
+      if (race.events.length) for (const e of race.drain()) this.event(e)
     }
     if (this.finishing) {
       stage.finishShot = clamp(stage.finishShot + dt / 1.92)
@@ -501,6 +517,7 @@ class Game {
         race.runOut()
         this.accumulator -= STEP
       }
+      race.sample(this.accumulator / STEP)
       stage.draw(step)
       if (stage.finishShot === 1) this.results()
     } else if (this.headset.session) this.headset.render(frame, active ? dt : 0, now)
@@ -509,10 +526,14 @@ class Game {
       this.hud?.update(stage.camera)
       this.dirty = false
     }
-    const center = stage.environment?.userData.tunnel
-    const depth =
-      active && center ? clamp((102 - Math.abs(distanceAlong(race.player.d, center, race.course.length))) / 29) : 0
-    this.audio.update(race, input, dt, depth)
+    if (this.gridPending && active) {
+      // The first draw may still link a shader. Only start the three-second
+      // countdown after the grid is on screen.
+      this.gridPending = false
+      this.last = 0
+    }
+    const depth = active ? stage.tunnel : 0
+    this.audio.update(race, input, dt, depth, stage.flight?.position)
   }
 }
 

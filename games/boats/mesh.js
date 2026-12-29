@@ -48,8 +48,9 @@ export function rod(parent, material, a, b, r, segments = 8, r2 = r) {
 
 // Static assemblies are built from many small shapes. Bake transforms once
 // and collect each material into a draw call, keeping the root pivot intact.
-export function batch(parent) {
+export function* batchSteps(parent) {
   const groups = new Map()
+  let count = 0
   for (const o of parent.children) {
     if (!o.isMesh || o.isInstancedMesh) continue
     o.updateMatrix()
@@ -59,14 +60,33 @@ export function batch(parent) {
     const list = groups.get(o.material) ?? []
     list.push(geo)
     groups.set(o.material, list)
+    if (++count % 256 === 0) yield
   }
-  for (const o of [...parent.children]) if (o.isMesh && !o.isInstancedMesh) parent.remove(o)
+  // These temporary meshes have never been rendered. Compact the child
+  // array once rather than splicing the front for every piece of scenery.
+  const children = parent.children
+  let kept = 0
+  for (const child of children) {
+    if (child.isMesh && !child.isInstancedMesh) child.parent = null
+    else children[kept++] = child
+  }
+  children.length = kept
   for (const [mat, geos] of groups) {
     const geo = geos.length === 1 ? geos[0] : mergeGeometries(geos)
     if (geos.length > 1) for (const g of geos) g.dispose()
     mesh(parent, geo, mat)
+    if (geos.length > 96) yield
   }
   return parent
+}
+
+export function batch(parent) {
+  const steps = batchSteps(parent)
+  let part
+  do {
+    part = steps.next()
+  } while (!part.done)
+  return part.value
 }
 
 export function disposeTree(root) {

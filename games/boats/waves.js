@@ -8,12 +8,34 @@ export const waves = [
   [1.16, 0.55, 3.25, 0.042],
   [0.93, -1.75, 3.99, 0.02],
 ]
-export function surface(x, z, t, chop = 1) {
+// Each curtain at the arch sends waves across the channel. The amplitude
+// and its radial derivative both taper to zero at the edge of the pool.
+function waterfallWave(x, z, t) {
+  const d2 = x * x + z * z
+  if (d2 >= 112 * 112) return 0
+  const radius = Math.sqrt(d2 + 1)
+  return 0.83 * (1 - radius / 112) ** 2 * Math.sin(0.317 * radius - 2.83 * t)
+}
+export function surface(x, z, t, chop = 1, cascades) {
   let y = 0
   for (const w of waves) y += w[3] * Math.sin(w[0] * x + w[1] * z + w[2] * t)
+  if (cascades) {
+    const a = cascades[0],
+      b = cascades[1]
+    y += waterfallWave(x - a.x, z - a.z, t) + waterfallWave(x - b.x, z - b.z, t)
+  }
   return y * chop
 }
 export const waveGLSL = `
+uniform vec4 cascades;
+vec3 waterfallWave(vec2 p,float t) {
+  float d=dot(p,p);
+  if(d>=12544.)return vec3(0.);
+  float r=sqrt(d+1.);
+  float a=.317*r-2.83*t;
+  float f=1.-r/112.;
+  return .83*f*vec3(f*sin(a),p/r*(f*.317*cos(a)-2./112.*sin(a)));
+}
 vec3 wavesAt(vec2 p,float t) {
   vec3 w=vec3(0.);
   ${waves
@@ -25,11 +47,12 @@ vec3 wavesAt(vec2 p,float t) {
   }`,
     )
     .join('\n')}
+  if(cascades.x<5000.) w+=waterfallWave(p-cascades.xy,t)+waterfallWave(p-cascades.zw,t);
   return w;
 }`
 // Analytic partial derivatives also used by the wave shader. Reuse a
 // caller-owned target when sampling several hundred floating markers.
-export function swell(x, z, t, chop, target) {
+export function swell(x, z, t, chop, target, cascades) {
   let h = 0,
     dx = 0,
     dz = 0
@@ -41,6 +64,20 @@ export function swell(x, z, t, chop, target) {
     dx += w[0] * slope
     dz += w[1] * slope
   }
+  if (cascades)
+    for (const p of cascades) {
+      const u = x - p.x,
+        v = z - p.z,
+        d = u * u + v * v
+      if (d >= 112 * 112) continue
+      const r = Math.sqrt(d + 1),
+        a = 0.317 * r - 2.83 * t,
+        f = 1 - r / 112
+      const slope = (0.83 * f * chop * (f * 0.317 * Math.cos(a) - (2 / 112) * Math.sin(a))) / r
+      dx += u * slope
+      dz += v * slope
+      h += 0.83 * f * f * chop * Math.sin(a)
+    }
   target.set(-dx, h, -dz)
   return target
 }

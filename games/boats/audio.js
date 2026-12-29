@@ -1,6 +1,8 @@
 import announcer from './assets/announcer.mp3'
 import wave from './assets/wave.mp3'
 import voltage from './assets/voltage.mp3'
+import falls from './assets/falls.mp3'
+import rotor from './assets/rotor.mp3'
 import lagoon from './assets/lagoon.mp3'
 import idle from './assets/idle.mp3'
 import motor from './assets/motor.mp3'
@@ -11,7 +13,7 @@ import impact from './assets/impact.mp3'
 import landing from './assets/landing.mp3'
 import { clamp, damp, randomSource } from './catalog.js'
 
-const files = { announcer, idle, motor, redline, spray, ignition, impact, landing, lagoon, wave, voltage }
+const files = { announcer, idle, motor, redline, spray, ignition, impact, landing, lagoon, falls, rotor, wave, voltage }
 const calls = {
   3: [0.21, 0.73],
   2: [1.2, 0.78],
@@ -34,6 +36,9 @@ export class AudioMix {
     this.p = profile
     this.buffers = {}
     this.loops = {}
+    this.channels = Array.from({ length: 4 }, (_, i) => ({ name: 'opponent' + i, boat: null }))
+    this.distances = new Float32Array(11)
+    this.lastMix = -10
     this.rpm = 0
     this.lastBoost = -10
     this.phase = 'lobby'
@@ -110,13 +115,21 @@ export class AudioMix {
     this.wind = wind
     this.buffers.wind = noise
     this.loop('wind', 'wind', wind)
+    // A narrow band of air follows pump pressure and the speed of the
+    // slipstream. It fades away continuously on lift-off.
+    this.intake = ctx.createBiquadFilter()
+    this.intake.type = 'bandpass'
+    this.intake.Q.value = 3.3
+    this.intake.connect(motorBus)
+    this.loop('intake', 'wind', this.intake)
     this.volume()
     this.ready = Promise.all(
       Object.entries(files).map(async ([name, bytes]) => {
         try {
           this.buffers[name] = await ctx.decodeAudioData(bytes.slice().buffer)
-          if (['idle', 'motor', 'redline', 'spray', 'lagoon'].includes(name)) {
-            this.loop(name, name, ['lagoon', 'spray'].includes(name) ? this.fx : motorBus)
+          if (['idle', 'motor', 'redline', 'spray', 'lagoon', 'rotor', 'falls'].includes(name)) {
+            const spatial = ['spray', 'rotor', 'falls'].includes(name)
+            this.loop(name, name, spatial || name === 'lagoon' ? this.fx : motorBus, spatial)
             if (name === 'motor') for (let j = 0; j < 4; j++) this.loop('opponent' + j, 'motor', motorBus, true)
           }
           if (name === this.track) this.playTrack()
@@ -161,6 +174,9 @@ export class AudioMix {
     if (phase === this.phase) return
     this.phase = phase
     this.volume()
+    this.lastMix = -10
+    this.rotorDistance = 0
+    this.nextAssign = 0
     const next = theme ? 'voltage' : 'wave'
     if ((phase === 'race' || phase === 'results') && this.track !== next) {
       this.track = next
@@ -264,9 +280,14 @@ export class AudioMix {
       this.sound('impact', 0.67 + 0.84 * info.amount, 0.84 + Math.random() * 0.37, info.dir * 0.5)
       this.sound('landing', 0.32 * info.amount, 1.43, info.dir * 0.53)
     } else if (type === 'land') {
-      this.sound('landing', info.amount * 1.04, 1.05)
+      this.sound('landing', info.amount * 1.03, 1.22 - info.amount * 0.24)
+      this.beep(106, 36, 0.24, 0.28 * info.amount)
     } else if (type === 'jump') {
-      this.beep(290, 1180, 0.47, 0.058, 'triangle')
+      if (info.manual) {
+        this.beep(137, 42, 0.27, 0.28)
+        this.sound('ignition', 0.58, 1.58)
+      }
+      this.beep(290, 1180, 0.47, 0.043, 'triangle')
     } else if (type === 'fuel') {
       this.beep(810, 1640, 0.22, 0.165)
       this.beep(1570, 2380, 0.39, 0.109, 'triangle', 0.092)
@@ -281,18 +302,114 @@ export class AudioMix {
       }
     }
   }
-  update(race, input, dt, tunnel = 0) {
+  listen(name, amp, rate = 1, pan = 0) {
+    const track = this.loops[name]
+    if (!track) return
+    const t = this.ctx.currentTime
+    if (track.level === undefined || Math.abs(amp - track.level) >= 0.001 || (amp === 0 && track.level)) {
+      set(track.volume, amp, t, 0.052)
+      track.level = amp
+    }
+    if (!amp) return
+    if (track.pitch === undefined || Math.abs(rate - track.pitch) >= 0.001) {
+      set(track.source.playbackRate, rate, t, 0.055)
+      track.pitch = rate
+    }
+    if (track.pan && (track.side === undefined || Math.abs(track.side - pan) >= 0.006)) {
+      set(track.pan, pan, t, 0.051)
+      track.side = pan
+    }
+  }
+  // Keep a given engine on the same stereo channel through an overtake.
+  // Only a substantially closer boat may take its place.
+  neighbors(race, active, t) {
+    const b = race?.player
+    if (active && (this.field !== race || t >= this.nextAssign)) {
+      const distances = this.distances
+      for (const o of race.boats)
+        if (!o.player) distances[o.id] = o.retired ? Infinity : (o.x - b.x) ** 2 + (o.z - b.z) ** 2
+      let assigned = 0
+      for (const c of this.channels) {
+        const o = c.boat
+        if (this.field === race && o && distances[o.id] < 84 * 84) assigned |= 1 << o.id
+        else c.boat = null
+      }
+      for (const o of race.boats) {
+        if (o.player || distances[o.id] >= 78 * 78 || assigned & (1 << o.id)) continue
+        let far = 0
+        for (const c of this.channels) {
+          if (!c.boat) {
+            far = c
+            break
+          }
+          if (!far || distances[c.boat.id] > distances[far.boat.id]) far = c
+        }
+        if (!far.boat || distances[o.id] * 1.23 < distances[far.boat.id]) far.boat = o
+      }
+      this.nextAssign = t + 0.066
+      this.field = race
+    }
+    const sin = active ? Math.sin(b.yaw) : 0,
+      cos = active ? Math.cos(b.yaw) : 1
+    const vx = active ? Math.sin(b.travel) * b.v : 0,
+      vz = active ? -Math.cos(b.travel) * b.v : 0
+    for (const channel of this.channels) {
+      const o = channel.boat
+      if (!active || !o) {
+        this.listen(channel.name, 0)
+        if (!active) channel.boat = null
+        continue
+      }
+      const dx = o.x - b.x,
+        dz = o.z - b.z,
+        d = Math.sqrt(dx * dx + dz * dz)
+      const side = dx * cos + dz * sin
+      const closing = ((vx - Math.sin(o.travel) * o.v) * dx + (vz + Math.cos(o.travel) * o.v) * dz) / Math.max(2, d)
+      const pitch = (0.58 + o.v * 0.012 + o.burn * 0.125) * (1 + clamp(closing / 326, -0.24, 0.24))
+      const amp = (clamp(1 - d / 81) * (0.29 + 0.095 * o.throttle + 0.13 * o.burn)) / (1 + 0.00195 * d * d)
+      this.listen(channel.name, amp, pitch, clamp(side / Math.max(10, d * 0.72), -1, 1))
+    }
+    if (!active) this.field = null
+  }
+  scenery(b, course, flight, dt, tunnel) {
+    const sin = b ? Math.sin(b.yaw) : 0,
+      cos = b ? Math.cos(b.yaw) : 0
+    if (b && flight) {
+      const x = flight.x - b.x,
+        z = flight.z - b.z,
+        dist = Math.sqrt(x * x + z * z + flight.y ** 2)
+      const rate = (this.rotorDistance || dist) - dist
+      const doppler = clamp(rate / Math.max(0.004, dt) / 343, -0.15, 0.15)
+      this.rotorDistance = dist
+      this.listen(
+        'rotor',
+        ((clamp(1 - dist / 169) * 2.32) / (1 + 0.00038 * dist * dist)) * (1 - tunnel * 0.88),
+        1 + doppler,
+        clamp((x * cos + z * sin) / Math.max(30, dist), -0.96, 0.96),
+      )
+    } else this.listen('rotor', 0)
+    let roar = 0,
+      pan = 0
+    if (b && course.cascades)
+      for (const p of course.cascades) {
+        const x = p.x - b.x,
+          z = p.z - b.z,
+          d = Math.sqrt(x * x + z * z)
+        const loud = clamp(1 - d / 137) / (1 + 0.00089 * d * d)
+        roar += loud
+        pan += loud * clamp((x * cos + z * sin) / Math.max(d, 13), -1, 1)
+      }
+    this.listen('falls', Math.min(3.1, roar * 2.87), 0.96, pan / Math.max(0.01, roar))
+  }
+  update(race, input, dt, tunnel = 0, flight = null) {
     if (!this.ctx || this.ctx.state !== 'running') return
     const t = this.ctx.currentTime
     const active = race && (this.phase === 'race' || this.phase === 'countdown')
-    const listen = (name, amp, rate, pan) => {
-      const track = this.loops[name]
-      if (!track) return
-      set(track.volume, amp, t, 0.052)
-      set(track.source.playbackRate, rate, t, 0.055)
-      if (pan !== undefined) set(track.pan, pan, t, 0.061)
-    }
-    listen('lagoon', active ? 0.114 : this.phase === 'pause' ? 0.081 : 0.72, 1)
+    const elapsed = t - this.lastMix
+    if (elapsed < (active ? 1 / 72 : 0.1)) return
+    this.lastMix = t
+    if (elapsed < 0.12) dt = elapsed
+    this.listen('lagoon', active ? 0.114 : this.phase === 'pause' ? 0.081 : 0.72)
     const b = race?.player,
       load = active && b ? b.throttle : 0
     const speed = active ? clamp(Math.abs(b.v) / b.props.speed, 0, 1.42) : 0
@@ -306,48 +423,35 @@ export class AudioMix {
       : 0
     const target = start
       ? 0.094 + rev * (0.19 + 0.07 * Math.sin(13 * t))
-      : 0.125 + speed * 0.555 + load * 0.19 + (b?.boost ? 0.13 : 0) + (air ? 0.22 : 0) - loadChange + turbulence
+      : 0.125 +
+        speed * 0.555 +
+        load * 0.19 +
+        (active ? b.burn * 0.13 + b.draft * 0.046 - b.wake * 0.18 : 0) +
+        (air ? 0.19 : 0) -
+        loadChange +
+        turbulence
     this.rpm = damp(this.rpm, clamp(target, 0.09, 1.18), target > this.rpm ? 7 : 4, dt)
     const rpm = this.rpm,
       detune = [1, 0.9, 1.116, 0.81][model] * [1, 0.92, 1.08][b?.build.engine ?? 0]
     set(this.tunnel.gain, tunnel * 0.55, t, 0.14)
     set(this.pistons.rate, (18 + rpm * 104 + Math.sin(t * 27) * 0.6) * detune, t)
     set(this.pistons.gain, active ? 0.06 + load * 0.062 + speed * 0.043 : 0, t)
-    listen('idle', active ? 0.73 * clamp(1 - speed * 1.8) : 0.0, 0.85 + rpm * 1.49)
-    listen('motor', active ? 0.41 + load * 0.27 : 0, (0.54 + 0.91 * rpm) * detune)
-    listen('redline', active ? clamp(rpm - 0.37) * 0.75 : 0, (0.44 + 0.81 * rpm) * detune)
-    listen(
+    this.listen('idle', active ? 0.73 * clamp(1 - speed * 1.8) : 0.0, 0.85 + rpm * 1.49)
+    this.listen('motor', active ? 0.41 + load * 0.27 : 0, (0.54 + 0.91 * rpm) * detune)
+    this.listen('redline', active ? clamp(rpm - 0.37) * 0.75 : 0, (0.44 + 0.81 * rpm) * detune)
+    this.listen(
       'spray',
       air ? 0 : speed * clamp(0.51 + Math.abs(b?.rate || 0) * 0.25 + 0.39 * (b?.wake || 0) + 0.28 * (b?.wash || 0)),
       0.73 + speed * 0.487,
+      active ? clamp(-b.rate * 0.21 - b.skid * 0.46, -0.54, 0.54) : 0,
     )
-    listen('wind', speed * 0.17, 0.8 + 0.37 * speed)
-    set(this.wind.frequency, 352 + speed * 1190, t)
-    const near = active
-      ? race.boats
-          .slice(0, -1)
-          .filter((o) => !o.retired)
-          .map((o) => {
-            const dx = o.x - b.x,
-              dz = o.z - b.z
-            return {
-              o,
-              d: Math.hypot(dx, dz),
-              side: dx * Math.cos(b.yaw) + dz * Math.sin(b.yaw),
-              along: dx * Math.sin(b.yaw) - dz * Math.cos(b.yaw),
-            }
-          })
-          .sort((a, b) => a.d - b.d)
-      : []
-    for (let j = 0; j < 4; j++) {
-      const n = near[j]
-      if (!n) {
-        listen('opponent' + j, 0, 1, 0)
-        continue
-      }
-      const { d, o, side, along } = n
-      const pitch = (0.55 + o.v * 0.013) * (1 + clamp(((b.v - o.v) * along) / (Math.max(2, d) * 302), -0.24, 0.24))
-      listen('opponent' + j, (clamp(1 - d / 79) * 0.34) / (1 + 0.0019 * d * d), pitch, clamp(side / 15, -1, 1))
-    }
+    const draft = active ? b.draft : 0,
+      burn = active ? b.burn : 0
+    this.listen('wind', speed * (0.129 + (air ? 0.107 : 0) - draft * 0.046), 0.8 + 0.37 * speed)
+    set(this.wind.frequency, 352 + speed * 1190 + burn * 645 + (air ? 560 : 0), t)
+    this.listen('intake', speed * (0.15 * draft + 0.161 * burn), 0.75 + speed * 0.34)
+    set(this.intake.frequency, 510 + rpm * 978 + draft * 940 + burn * 1680, t)
+    this.neighbors(race, active, t)
+    this.scenery(active ? b : null, race?.course, flight, dt, tunnel)
   }
 }
