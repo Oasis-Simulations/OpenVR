@@ -279,13 +279,23 @@ export function presentation(view, g, volumes) {
   function defaultHeld(id, hand, p) {
     const pivot = pointers[hand]
     const heavy = id === 'plate' || id === 'mix' || id === 'sheet' || id === 'pot' || id === 'pan'
+    const mixing = id === 'mix' && hand === 1
     const cut = id === 'knife'
     const tool = tools.includes(id)
     const thick = seasonings.includes(id) || id === 'towel'
-    const k = heavy ? 0.675 : tool ? 0.5 : thick ? 0.517 : 0.459
+    const k = mixing ? 0.76 : heavy ? 0.675 : tool ? 0.5 : thick ? 0.517 : 0.459
     const vf = k * Math.tan((camera.fov * PI) / 360)
     if (pivot.drag) temp.set(vf * camera.aspect * pivot.drag.x, vf * pivot.drag.y, -k)
-    else
+    else if (mixing) {
+      // The whole rim is a working surface, including the edge nearest
+      // the thumb. Keep it inside the view and above the controls.
+      const portrait = camera.aspect < 1
+      temp.set(
+        -Math.min(0.21, camera.aspect * vf * (portrait ? 0.24 : 0.18)),
+        -vf * (portrait ? 0.235 : 0.49),
+        -k,
+      )
+    } else
       temp.set(
         (hand === 0 ? 1 : -1) * Math.min(heavy ? 0.239 : 0.276, camera.aspect * vf * 0.71) + pivot.x * 0.035,
         -vf * (heavy ? 0.52 : thick ? 0.81 : tool ? 0.61 : 0.63),

@@ -420,7 +420,22 @@ export async function touchLessons({ open, frame, state, dot }) {
       assert.equal(await p.locator('#meter b').textContent(), cracked + '/3 eggs cracked')
       const pulses = () => p.evaluate(() => window.pulses.filter((ms) => ms === 34).length)
       const before = await pulses()
-      if (!cracked) {
+      if (s.left === 'mix') {
+        // Rotate the phone while holding the bowl. These fingertip
+        // positions cover the upper right, far left and near edge of
+        // the visible ceramic, independently of the floating cue.
+        const [width, height, sx, sy] = [
+          [844, 390, 385, 227],
+          [390, 844, 59, 451],
+          [360, 640, 128, 366],
+        ][cracked]
+        await p.setViewportSize({ width, height })
+        await cmd('hint')
+        await frame(p)
+        assert.equal(await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [sx, sy]), 'kitchen')
+        await snap('held-bowl-' + width)
+        await p.touchscreen.tap(sx, sy)
+      } else if (!cracked) {
         await snap('eggs-rim')
         await press(x, y)
         await input('touchCancel')
@@ -450,7 +465,12 @@ export async function touchLessons({ open, frame, state, dot }) {
       await frame(p)
       assert.equal((await state(p)).cracked, String(cracked + 1))
       assert.equal(await pulses(), before + 1)
-      if (!cracked) {
+      if (s.left === 'mix' && cracked === 2) {
+        await p.setViewportSize(landscape ? wide : portrait)
+        await frame(p)
+        assert.equal((await state(p)).task, 'soap')
+      }
+      if (!cracked && s.left !== 'mix') {
         await snap('eggs-split')
         await p.waitForTimeout(595)
         await snap('eggs-one')
@@ -513,6 +533,22 @@ export async function touchLessons({ open, frame, state, dot }) {
         const s = await state(p)
         assert.equal(s.handsOn, 'true')
         if (s.menu === 'result') break
+        if (choice === -1 && s.task === 'eggs' && s.right !== 'mix') {
+          // Repeat the lesson with the mixing bowl in the support hand.
+          if (s.right) await cmd('return')
+          await p.setViewportSize({ width: 844, height: 390 })
+          await cmd('stations')
+          await cmd('go:prep')
+          await p.touchscreen.tap(...project(p, 'prep', 'mix', 0, 0.065))
+          await frame(p)
+          assert.equal((await state(p)).right, 'mix')
+          await cmd('hint')
+          await p.touchscreen.tap(...(await dot(p, 'eggs')))
+          await frame(p)
+          assert.equal((await state(p)).left, 'mix')
+          assert.equal((await state(p)).right, 'eggs')
+          continue
+        }
         if (choice === -1 && s.task === 'spatula') {
           await cmd('stations')
           await cmd('go:stove')

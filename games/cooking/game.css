@@ -2125,6 +2125,28 @@ kbd {
     font-size: 12px;
   }
 }
+@media (max-width: 550px) and (min-height: 561px) {
+  /* Put both return controls in one row clear of the bowl and walk stick. */
+  #support {
+    bottom: calc(var(--bottom) + 97px);
+    left: calc(env(safe-area-inset-left) + 103px);
+  }
+  #support .glass,
+  #hand:has(+ #support:not([hidden])) .glass {
+    max-width: calc((100vw - 124px - env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
+    gap: 5px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  #support svg:first-child {
+    display: none;
+  }
+  #support span,
+  #hand:has(+ #support:not([hidden])) span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 @media (max-height: 560px) {
   #support {
     bottom: calc(var(--bottom) + 41px);
