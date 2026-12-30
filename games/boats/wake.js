@@ -246,6 +246,34 @@ export class Wake {
     a[i + 8] = life
     a[i + 9] = this.rng() * (cyan ? -1 : 1)
   }
+  // A loaded pump pushes a short fan of water out of each nozzle even
+  // before the boat is moving fast enough to leave a planing wake.
+  jetWash(b, power, dt) {
+    if (power < 0.06) return
+    const rnd = this.rng
+    const sin = Math.sin(b.yaw),
+      cos = Math.cos(b.yaw)
+    for (const jet of this.jets[b.id]) {
+      const { x, y, z } = jet.position
+      const count = Math.floor((b.player ? 274 : 116) * power * dt + rnd())
+      for (let i = 0; i < count; i++) {
+        const out = power * (4.6 + rnd() * 8.2) - b.v * 0.61
+        const cross = (rnd() - 0.5) * (2.5 + 3 * power)
+        const side = x + (rnd() - 0.5) * 0.48
+        this.addDrop(
+          b.x - sin * z + cos * side,
+          b.y + y - b.pitch * z + b.roll * side,
+          b.z + cos * z + sin * side,
+          -sin * out + cos * cross,
+          0.4 + rnd() * 2.62 * power,
+          cos * out + sin * cross,
+          rnd() > 0.28 ? 0.51 + rnd() * 1.28 : 0.018 + rnd() * 0.063,
+          0.41 + rnd() * 0.49,
+          0.29 + rnd() * 0.15,
+        )
+      }
+    }
+  }
   mist(b, amount, burst) {
     const rnd = this.rng,
       sin = Math.sin(b.travel),
@@ -295,7 +323,10 @@ export class Wake {
         jet.rotation.x = -b.pitch - 0.056
         jet.rotation.y = b.steer * 0.13
       }
-      if (this.airtime[b.id] > 0.19 && !b.air && distance < 124 && !b.reset) {
+      if (t < 1.1 && dt > 0 && !b.air && !b.ramp && distance < 65) {
+        this.jetWash(b, t < 0 ? b.spool : b.launch, dt)
+      }
+      if (this.airtime[b.id] > 0.19 && !b.air && !b.ramp && distance < 124 && !b.reset) {
         this.impacts.add(b, t)
         this.mist(b, b.player ? 390 : 137, true)
       }
@@ -319,7 +350,8 @@ export class Wake {
       }
       if (power > 0.08 && distance < 210 && dt > 0) {
         const count =
-          (b.player ? 2050 : distance < 62 ? 699 : 230) * (1 + b.wash * 0.55 + Math.abs(b.skid) * 1.23 + b.wake * 0.63)
+          (b.player ? 2050 : distance < 62 ? 699 : 230) *
+          (1 + b.wash * 0.55 + Math.abs(b.skid) * 1.23 + b.wake * 0.63)
         this.mist(b, Math.floor(count * power * dt * (quality === 2 ? 0.54 : 1) + this.rng()), false)
       }
     }

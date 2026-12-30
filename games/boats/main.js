@@ -1,6 +1,7 @@
 import { Race, STEP } from './race.js'
 import { Cup } from './cup.js'
 import { Hud } from './hud.js'
+import { distance } from './instruments.js'
 import { Stage } from './scene.js'
 import { clamp, mod, hulls, stock, patterns, venues } from './catalog.js'
 import { Course } from './course.js'
@@ -266,7 +267,8 @@ class Game {
     audio.cue(['back', 'home', 'cancel'].includes(key) ? 'back' : 'select')
     if (key === 'full') {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-      else document.documentElement.requestFullscreen?.().catch(() => this.notice('Fullscreen is unavailable here.'))
+      else
+        document.documentElement.requestFullscreen?.().catch(() => this.notice('Fullscreen is unavailable here.'))
       return
     }
     if (key === 'mute') {
@@ -422,17 +424,29 @@ class Game {
     this.renderMenu()
     this.save()
   }
+  rumble(strength, duration) {
+    if (this.headset.session) this.headset.haptics(strength, duration)
+    else this.input.rumble(strength, duration)
+  }
   event(e) {
     const { stage, hud, race, p } = this
     this.audio.cue(e.type, e)
     switch (e.type) {
       case 'count':
-        if (!e.n) this.audio.phaseChange('race', stage.theme)
+        if (!e.n) {
+          this.audio.phaseChange('race', stage.theme)
+          if (race.player.spool > 0.8) this.rumble(0.32, 123)
+        }
+        break
+      case 'sprint':
+        hud.message('Finish in ' + distance(race.total - race.player.d, p.units), 1.37)
+        break
+      case 'lead':
+        hud.message('In the lead', 1.1)
         break
       case 'fuel':
         stage.wake.collect(race.view, e.x, e.z)
-        this.input.rumble(0.17, 66)
-        this.headset.haptics(0.17, 66)
+        this.rumble(0.17, 66)
         hud.message('+' + Math.ceil(e.amount) + ' L fuel')
         break
       case 'lap':
@@ -442,25 +456,25 @@ class Game {
         stage.centerChase()
         hud.message('Back on course')
         break
+      case 'deck':
+        stage.shake = e.amount * 0.42
+        this.rumble(0.19 + 0.57 * e.amount, 79)
+        break
       case 'land':
       case 'hit':
         stage.shake = e.amount * (e.type === 'hit' ? 0.95 : 0.68)
-        this.input.rumble(e.amount, e.type === 'hit' ? 147 : 206)
-        this.headset.haptics(e.amount, e.type === 'hit' ? 147 : 206)
-        if (e.type === 'land' && e.duration > 0.7) hud.message(e.duration.toFixed(2) + ' s airtime', 1)
+        this.rumble(e.amount, e.type === 'hit' ? 147 : 206)
+        if (e.type === 'land' && e.duration > 0.7)
+          hud.message((e.clean ? 'Clean landing  ·  ' : '') + e.duration.toFixed(2) + ' s air', 1.22)
         break
       case 'jumpDenied':
         hud.message(e.reason, 0.96)
         break
       case 'jump':
-        if (e.manual) {
-          this.input.rumble(0.48, 115)
-          this.headset.haptics(0.48, 115)
-        }
+        this.rumble(e.manual ? 0.48 : 0.24, e.manual ? 115 : 72)
         break
       case 'boost':
-        this.input.rumble(0.29, 228)
-        this.headset.haptics(0.29, 228)
+        this.rumble(0.29, 228)
         break
       case 'finish':
         const previous = p.records[courseKey(race.course.def)]?.best
@@ -533,7 +547,8 @@ class Game {
       this.last = 0
     }
     const depth = active ? stage.tunnel : 0
-    this.audio.update(race, input, dt, depth, stage.flight?.position)
+    const yaw = this.headset.session ? this.headset.listenerYaw : stage.direction + (stage.lookBack ? Math.PI : 0)
+    this.audio.update(race, dt, depth, stage.flight?.position, yaw || 0)
   }
 }
 

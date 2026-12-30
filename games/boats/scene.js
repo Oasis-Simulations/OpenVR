@@ -21,7 +21,7 @@ function* prepareCourse(course, assets, ocean) {
   const environment = yield* (course.def.theme ? harbor : islands)(course, assets)
   const cull = sceneryCulling(environment)
   yield
-  const equipment = yield* trackEquipment(course)
+  const equipment = yield* trackEquipment(course, ocean.uniforms)
   yield
   const fuel = fuelBuoys(course)
   yield
@@ -39,7 +39,12 @@ export class Stage {
   constructor(canvas, profile) {
     this.p = profile
     this.canvas = canvas
-    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
+    this.renderer = new T.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.scene = new T.Scene()
@@ -137,7 +142,7 @@ export class Stage {
     const pack = job.value
     const r = this.renderer
     const { opponents, builds, boat } = this.p
-    const lineup = Array.from({ length: opponents }, (_, i) => rivalBuild(i, builds[boat].paint))
+    const lineup = Array.from({ length: opponents }, (_, i) => rivalBuild(i, builds[boat].paint, this.p.difficulty))
     job.fleet = new T.Group()
     yield* buildFleet(lineup, job.fleet)
     job.lineup = JSON.stringify(lineup)
@@ -256,7 +261,8 @@ export class Stage {
     const yaw = this.yaw + 0.021 * Math.sin(t * 0.45)
     const chop = 0.348
     model.position.set(0, surface(0, 0, t, chop) - 0.04, 0)
-    const y = (f, s) => surface(f * Math.sin(yaw) + s * Math.cos(yaw), -f * Math.cos(yaw) + s * Math.sin(yaw), t, chop)
+    const y = (f, s) =>
+      surface(f * Math.sin(yaw) + s * Math.cos(yaw), -f * Math.cos(yaw) + s * Math.sin(yaw), t, chop)
     model.rotation.set((y(3, 0) - y(-3, 0)) / 6 + 0.01, -yaw, (y(0, 1.7) - y(0, -1.7)) / 3.4, 'YXZ')
     this.ocean.update(t, theme, chop, [model], true, this.quality)
   }
@@ -431,7 +437,7 @@ export class Stage {
       c.rotateZ(kick * 0.016)
     }
     c.updateProjectionMatrix()
-    this.cull(this.renderer.xr.isPresenting ? null : c)
+    if (!this.renderer.xr.isPresenting) this.cull(c)
     this.ocean.update(t, this.theme, r.course.def.chop, this.models, false, this.quality)
     this.wake.update(t, dt, this.canvas.height, this.quality)
   }

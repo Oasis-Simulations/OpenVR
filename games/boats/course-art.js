@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { canvasMap, panelPath, mesh, box, cylinder, rod, batchSteps } from './mesh.js'
-import { rampLength, rampRise, rampWidth } from './race.js'
+import { apron, gradient, rampLength, rampRise, rampToe, rampWidth } from './ramps.js'
 import { cloth, markers } from './markers.js'
 import { surface } from './waves.js'
 
@@ -62,15 +62,16 @@ function sign(direction) {
         c.translate(512, 0)
         c.scale(-1, 1)
       }
-      for (const x of [18, 181, 344]) panelPath(c, gold, x, 8, x + 80, 8, x + 154, 96, x + 80, 184, x, 184, x + 72, 96)
+      for (const x of [18, 181, 344])
+        panelPath(c, gold, x, 8, x + 80, 8, x + 154, 96, x + 80, 184, x, 184, x + 72, 96)
       c.fillStyle = gold
       c.fillRect(0, 0, 512, 4)
       c.fillRect(0, 188, 512, 4)
     }),
   )
 }
-function rampTop() {
-  return board(
+function rampTop(ocean) {
+  const mat = board(
     canvasMap(512, 1024, (c) => {
       c.fillStyle = '#203141'
       c.fillRect(0, 0, 512, 1024)
@@ -95,13 +96,81 @@ function rampTop() {
       c.fillRect(0, 12, 512, 15)
     }),
   )
+  // All decks share one draw. Reuse the nearby hulls already sent to the
+  // ocean shader so contact and lift-off shadows meet at the waterline.
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      hulls: ocean.boats,
+      clearance: ocean.clearance,
+      hullCount: ocean.count,
+      sun: ocean.sun,
+      dusk: ocean.dusk,
+      grain: ocean.capillary,
+    })
+    const point = 'varying vec3 deckPoint;\n'
+    shader.vertexShader =
+      point +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n deckPoint = (modelMatrix * vec4(transformed,1.)).xyz;',
+      )
+    shader.fragmentShader =
+      point +
+      /*glsl*/ `
+      uniform vec4 hulls[12];
+      uniform float clearance[12], dusk;
+      uniform int hullCount;
+      uniform vec3 sun;
+      uniform sampler2D grain;
+    ` +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        /*glsl*/ `
+      #include <map_fragment>
+      vec2 pos = deckPoint.xz;
+      float shade = 0.;
+      for (int i=0; i<12; i++) {
+        if (i>=hullCount) break;
+        vec4 h = hulls[i];
+        float lift = max(0., clearance[i]-deckPoint.y);
+        vec2 d = pos-h.xy+sun.xz*(lift*.53+.36);
+        if (dot(d,d)>90.) continue;
+        vec2 q = vec2(dot(d,h.zw),dot(d,vec2(h.w,-h.z)));
+        float beam = max(1.15,2.14-.18*max(0.,q.y-1.3));
+        float radius = length(q/vec2(beam,5.05));
+        float penumbra = .23+.065*lift;
+        float s = 1.-smoothstep(.93-penumbra,1.05+penumbra,radius);
+        shade = max(shade,s*(1.-smoothstep(1.2,10.,lift)));
+      }
+      vec2 streaks = vMapUv*vec2(2.,.28);
+      float wet = texture2D(grain,streaks).g;
+      float sheen = pow(1.-min(1.,abs(normalize(cameraPosition-deckPoint).y)),4.);
+      diffuseColor.rgb *= mix(vec3(.93,.97,1.),vec3(.77,.71,.86),dusk);
+      diffuseColor.rgb += mix(vec3(.45,.76,1.),vec3(.77,.36,.2),dusk)*sheen*wet*wet*.29;
+      diffuseColor.rgb *= 1.-shade*.81;
+    `,
+      )
+  }
+  return mat
 }
 function ramp(root, p, mat) {
-  const slope = Math.atan2(rampRise, rampLength),
+  const slope = Math.atan(gradient),
     d = Math.hypot(rampRise, rampLength)
   const group = new T.Group()
-  const top = mesh(group, new T.PlaneGeometry(rampWidth, d), mat.ramp, 0, rampRise / 2 + 0.175, rampLength / 2)
+  const top = mesh(group, new T.PlaneGeometry(rampWidth, d), mat.ramp, 0, rampRise / 2 + rampToe, rampLength / 2)
   top.rotation.x = -Math.PI / 2 + slope
+  // Continue the same plane below the lowest trough. The keel can
+  // engage before the painted deck without a step at the waterline.
+  box(
+    group,
+    mat.dark,
+    0,
+    rampToe - 0.12 - (apron * gradient) / 2,
+    rampLength + apron / 2,
+    rampWidth,
+    0.24,
+    apron / Math.cos(slope),
+  ).rotation.x = slope
   box(group, mat.dark, 0, rampRise / 2 - 0.02, rampLength / 2, rampWidth, 0.35, d + 0.4).rotation.x = slope
   for (let i = 0; i < 6; i++) {
     const h = rampRise * (1 - i / 6)
@@ -145,12 +214,14 @@ function finish(root, course, mat) {
     box(g, mat.amber, side * w, 1.1, 0, 5.03, 0.37, 7.13)
     box(g, mat.dark, side * w, 7.8, 0, 3.25, 14, 3.91)
     for (const z of [-2.05, 2.05]) {
-      for (let i = 0; i < 4; i++) box(g, i % 2 ? mat.rubber : mat.amber, side * w, 3 + i * 1.02, z, 3.45, 0.91, 0.12)
+      for (let i = 0; i < 4; i++)
+        box(g, i % 2 ? mat.rubber : mat.amber, side * w, 3 + i * 1.02, z, 3.45, 0.91, 0.12)
       box(g, mat.white, side * w, 9.79, z, 2.2, 5.7, 0.18)
       const a = mesh(g, new T.PlaneGeometry(7.1, 1.1), mat.sponsor, side * w, 9.45, z * 1.14)
       a.rotation.z = Math.PI / 2
       rod(g, mat.silver, [w * side, 8, z], [side * (w - 7), 13, z], 0.24)
-      for (const d of [-1, 1]) rod(g, mat.silver, [side * w + d * 1.59, 1, z], [side * w + d * 1.59, 17.05, z], 0.16)
+      for (const d of [-1, 1])
+        rod(g, mat.silver, [side * w + d * 1.59, 1, z], [side * w + d * 1.59, 17.05, z], 0.16)
     }
     for (let j = 0; j < 3; j++) box(g, mat.lights[j], side * (w - 1.7), 14.52 + j * 0.77, 2.2, 0.51, 0.55, 0.53)
   }
@@ -211,7 +282,7 @@ function flag(root, p, mat, large, which) {
   bake(root, g, { ...p, heading: p.heading - 0.58 })
 }
 
-export function* trackEquipment(course) {
+export function* trackEquipment(course, ocean) {
   const group = new T.Group(),
     night = course.def.theme
   const flat = (color) => new T.MeshBasicMaterial({ color }),
@@ -224,7 +295,7 @@ export function* trackEquipment(course) {
     brand: sponsor(true, night),
     flag1: cloth(pennantMap(true), time),
     flag2: cloth(pennantMap(false), time),
-    ramp: rampTop(),
+    ramp: rampTop(ocean),
     dark: lit(0x192534),
     silver: lit(0x8b989e),
     rubber: lit(0x0a1720),

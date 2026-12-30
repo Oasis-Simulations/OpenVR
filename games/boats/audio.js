@@ -13,7 +13,21 @@ import impact from './assets/impact.mp3'
 import landing from './assets/landing.mp3'
 import { clamp, damp, randomSource } from './catalog.js'
 
-const files = { announcer, idle, motor, redline, spray, ignition, impact, landing, lagoon, falls, rotor, wave, voltage }
+const files = {
+  announcer,
+  idle,
+  motor,
+  redline,
+  spray,
+  ignition,
+  impact,
+  landing,
+  lagoon,
+  falls,
+  rotor,
+  wave,
+  voltage,
+}
 const calls = {
   3: [0.21, 0.73],
   2: [1.2, 0.78],
@@ -85,7 +99,8 @@ export class AudioMix {
     const random = randomSource(159)
     for (let ch = 0; ch < 2; ch++) {
       const samples = impulse.getChannelData(ch)
-      for (let i = 0; i < samples.length; i++) samples[i] = (random() * 2 - 1) * Math.exp(-i / (0.227 * ctx.sampleRate))
+      for (let i = 0; i < samples.length; i++)
+        samples[i] = (random() * 2 - 1) * Math.exp(-i / (0.227 * ctx.sampleRate))
     }
     const reverb = ctx.createConvolver()
     reverb.buffer = impulse
@@ -122,23 +137,51 @@ export class AudioMix {
     this.intake.Q.value = 3.3
     this.intake.connect(motorBus)
     this.loop('intake', 'wind', this.intake)
+    // Low, resonant vibration from the textured deck running under the keel.
+    this.runners = ctx.createBiquadFilter()
+    this.runners.type = 'bandpass'
+    this.runners.Q.value = 1.8
+    this.runners.connect(motorBus)
+    this.loop('deck', 'wind', this.runners)
     this.volume()
-    this.ready = Promise.all(
-      Object.entries(files).map(async ([name, bytes]) => {
-        try {
-          this.buffers[name] = await ctx.decodeAudioData(bytes.slice().buffer)
-          if (['idle', 'motor', 'redline', 'spray', 'lagoon', 'rotor', 'falls'].includes(name)) {
-            const spatial = ['spray', 'rotor', 'falls'].includes(name)
-            this.loop(name, name, spatial || name === 'lagoon' ? this.fx : motorBus, spatial)
-            if (name === 'motor') for (let j = 0; j < 4; j++) this.loop('opponent' + j, 'motor', motorBus, true)
-          }
-          if (name === this.track) this.playTrack()
-          if (name === 'announcer' && this.pendingCall?.expires > ctx.currentTime) this.say(this.pendingCall.name)
-        } catch {
-          console.warn('Could not decode ' + name)
-        }
-      }),
+    this.pending = new Map()
+    const cues = Object.keys(files).filter(
+      (name) => typeof files[name] !== 'string' || (name !== 'wave' && name !== 'voltage'),
     )
+    this.ready = Promise.all(cues.map((name) => this.load(name)))
+    if (this.track) this.load(this.track)
+  }
+  load(name) {
+    if (!this.ctx || this.buffers[name]) return
+    if (!this.pending.has(name))
+      this.pending.set(
+        name,
+        this.decode(name).finally(() => this.pending.delete(name)),
+      )
+    return this.pending.get(name)
+  }
+  async decode(name) {
+    const ctx = this.ctx
+    try {
+      const file = files[name]
+      let data
+      if (typeof file === 'string') {
+        const response = await fetch(file)
+        if (!response.ok) throw Error(String(response.status))
+        data = await response.arrayBuffer()
+      } else data = file.slice().buffer
+      this.buffers[name] = await ctx.decodeAudioData(data)
+      if (['idle', 'motor', 'redline', 'spray', 'lagoon', 'rotor', 'falls'].includes(name)) {
+        const spatial = ['spray', 'rotor', 'falls'].includes(name)
+        this.loop(name, name, spatial || name === 'lagoon' ? this.fx : this.motorBus, spatial)
+        if (name === 'spray') this.loop('pass', 'spray', this.fx, true)
+        if (name === 'motor') for (let j = 0; j < 4; j++) this.loop('opponent' + j, 'motor', this.motorBus, true)
+      }
+      if (name === this.track) this.playTrack()
+      if (name === 'announcer' && this.pendingCall?.expires > ctx.currentTime) this.say(this.pendingCall.name)
+    } catch {
+      console.warn('Could not decode ' + name)
+    }
   }
   gain(out, initial = 0) {
     const g = this.ctx.createGain()
@@ -178,6 +221,7 @@ export class AudioMix {
     this.rotorDistance = 0
     this.nextAssign = 0
     const next = theme ? 'voltage' : 'wave'
+    if (phase === 'countdown' || phase === 'race') this.load(next)
     if ((phase === 'race' || phase === 'results') && this.track !== next) {
       this.track = next
       this.playTrack()
@@ -279,6 +323,9 @@ export class AudioMix {
     } else if (type === 'hit') {
       this.sound('impact', 0.67 + 0.84 * info.amount, 0.84 + Math.random() * 0.37, info.dir * 0.5)
       this.sound('landing', 0.32 * info.amount, 1.43, info.dir * 0.53)
+    } else if (type === 'deck') {
+      this.sound('impact', 0.24 + info.amount * 0.55, 1.63)
+      this.beep(172, 51, 0.17, 0.18 + 0.13 * info.amount)
     } else if (type === 'land') {
       this.sound('landing', info.amount * 1.03, 1.22 - info.amount * 0.24)
       this.beep(106, 36, 0.24, 0.28 * info.amount)
@@ -322,7 +369,7 @@ export class AudioMix {
   }
   // Keep a given engine on the same stereo channel through an overtake.
   // Only a substantially closer boat may take its place.
-  neighbors(race, active, t) {
+  neighbors(race, active, t, yaw) {
     const b = race?.player
     if (active && (this.field !== race || t >= this.nextAssign)) {
       const distances = this.distances
@@ -349,8 +396,11 @@ export class AudioMix {
       this.nextAssign = t + 0.066
       this.field = race
     }
-    const sin = active ? Math.sin(b.yaw) : 0,
-      cos = active ? Math.cos(b.yaw) : 1
+    const sin = Math.sin(yaw),
+      cos = Math.cos(yaw)
+    let wash = 0,
+      pan = 0,
+      rate = 0
     const vx = active ? Math.sin(b.travel) * b.v : 0,
       vz = active ? -Math.cos(b.travel) * b.v : 0
     for (const channel of this.channels) {
@@ -365,15 +415,31 @@ export class AudioMix {
         d = Math.sqrt(dx * dx + dz * dz)
       const side = dx * cos + dz * sin
       const closing = ((vx - Math.sin(o.travel) * o.v) * dx + (vz + Math.cos(o.travel) * o.v) * dz) / Math.max(2, d)
-      const pitch = (0.58 + o.v * 0.012 + o.burn * 0.125) * (1 + clamp(closing / 326, -0.24, 0.24))
-      const amp = (clamp(1 - d / 81) * (0.29 + 0.095 * o.throttle + 0.13 * o.burn)) / (1 + 0.00195 * d * d)
-      this.listen(channel.name, amp, pitch, clamp(side / Math.max(10, d * 0.72), -1, 1))
+      const doppler = 1 + clamp(closing / 343, -0.24, 0.24)
+      const detune = [1, 0.91, 1.09, 0.83][o.build.id]
+      const rev = race.time < 0 ? o.spool : o.launch * 0.66
+      const pitch = (0.58 + o.v * 0.012 + o.burn * 0.125 + 0.32 * rev) * doppler * detune
+      const amp = (clamp(1 - d / 81) * (0.27 + 0.095 * o.throttle + 0.13 * o.burn)) / (1 + 0.00195 * d * d)
+      const direction = clamp(side / Math.max(7, d * 0.78), -1, 1)
+      this.listen(channel.name, amp, pitch, direction)
+      if (!o.air && !o.ramp && d < 27) {
+        const amount = (1 - d / 27) ** 2 * clamp(o.v / 54) * (0.4 + clamp(Math.abs(closing) / 27))
+        wash += amount
+        pan += direction * amount
+        rate += amount * doppler
+      }
     }
+    this.listen(
+      'pass',
+      Math.min(0.48, wash * 0.59),
+      (1.32 * rate) / Math.max(0.001, wash),
+      pan / Math.max(0.001, wash),
+    )
     if (!active) this.field = null
   }
-  scenery(b, course, flight, dt, tunnel) {
-    const sin = b ? Math.sin(b.yaw) : 0,
-      cos = b ? Math.cos(b.yaw) : 0
+  scenery(b, course, flight, dt, tunnel, yaw) {
+    const sin = Math.sin(yaw),
+      cos = Math.cos(yaw)
     if (b && flight) {
       const x = flight.x - b.x,
         z = flight.z - b.z,
@@ -401,7 +467,7 @@ export class AudioMix {
       }
     this.listen('falls', Math.min(3.1, roar * 2.87), 0.96, pan / Math.max(0.01, roar))
   }
-  update(race, input, dt, tunnel = 0, flight = null) {
+  update(race, dt, tunnel = 0, flight = null, yaw = 0) {
     if (!this.ctx || this.ctx.state !== 'running') return
     const t = this.ctx.currentTime
     const active = race && (this.phase === 'race' || this.phase === 'countdown')
@@ -414,7 +480,7 @@ export class AudioMix {
       load = active && b ? b.throttle : 0
     const speed = active ? clamp(Math.abs(b.v) / b.props.speed, 0, 1.42) : 0
     const air = active && b.air > 0
-    const rev = active && (input.gas || input.boost) ? 1 : 0
+    const deck = active && b.ramp > 0
     const model = b?.build.id ?? 0
     const start = active && race.time < 0
     const loadChange = active ? Math.min(1, Math.abs(b.rate)) * 0.041 : 0
@@ -422,12 +488,13 @@ export class AudioMix {
       ? speed * (b.wake * 0.08 + b.wash * 0.042 + Math.sin(17 * t) * 0.004 + Math.sin(t * 4.18 + b.steer) * 0.007)
       : 0
     const target = start
-      ? 0.094 + rev * (0.19 + 0.07 * Math.sin(13 * t))
+      ? 0.094 + b.spool * (0.48 + 0.034 * Math.sin(21 * t))
       : 0.125 +
         speed * 0.555 +
         load * 0.19 +
         (active ? b.burn * 0.13 + b.draft * 0.046 - b.wake * 0.18 : 0) +
-        (air ? 0.19 : 0) -
+        (air ? 0.19 : deck ? 0.085 : 0) +
+        (active ? b.launch * 0.26 : 0) -
         loadChange +
         turbulence
     this.rpm = damp(this.rpm, clamp(target, 0.09, 1.18), target > this.rpm ? 7 : 4, dt)
@@ -441,7 +508,11 @@ export class AudioMix {
     this.listen('redline', active ? clamp(rpm - 0.37) * 0.75 : 0, (0.44 + 0.81 * rpm) * detune)
     this.listen(
       'spray',
-      air ? 0 : speed * clamp(0.51 + Math.abs(b?.rate || 0) * 0.25 + 0.39 * (b?.wake || 0) + 0.28 * (b?.wash || 0)),
+      air || deck
+        ? 0
+        : start
+          ? 0.28 * b.spool
+          : speed * clamp(0.51 + Math.abs(b?.rate || 0) * 0.25 + 0.39 * (b?.wake || 0) + 0.28 * (b?.wash || 0)),
       0.73 + speed * 0.487,
       active ? clamp(-b.rate * 0.21 - b.skid * 0.46, -0.54, 0.54) : 0,
     )
@@ -451,7 +522,10 @@ export class AudioMix {
     set(this.wind.frequency, 352 + speed * 1190 + burn * 645 + (air ? 560 : 0), t)
     this.listen('intake', speed * (0.15 * draft + 0.161 * burn), 0.75 + speed * 0.34)
     set(this.intake.frequency, 510 + rpm * 978 + draft * 940 + burn * 1680, t)
-    this.neighbors(race, active, t)
-    this.scenery(active ? b : null, race?.course, flight, dt, tunnel)
+    const rumble = deck ? clamp(speed) * (0.63 + 0.25 * Math.cos(b.ramp * 71)) : 0
+    this.listen('deck', rumble, 0.76 + speed * 0.45)
+    if (deck) set(this.runners.frequency, 86 + speed * 165 + 70 * b.rampSide ** 2, t, 0.035)
+    this.neighbors(race, active, t, yaw)
+    this.scenery(active ? b : null, race?.course, flight, dt, tunnel, yaw)
   }
 }

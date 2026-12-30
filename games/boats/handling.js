@@ -44,14 +44,19 @@ export function propel(b, throttle, brake, dt) {
     b.v = clamp(b.v + (throttle * power + 6 - brake * 15) * dt, -10, 0)
     if (!brake || throttle) b.reverse = 0
   } else {
-    const thrust = b.throttle * power * (1 + 0.83 * b.burn + 0.24 * b.draft)
-    const drag = power * (b.v / speed) ** 2 * (1 - 0.14 * b.draft)
-    const scrub = b.v * (1.52 * b.skid ** 2 + 0.023 * Math.abs(b.rate))
+    const thrust = b.throttle * power * (1 + 0.83 * b.burn + 0.175 * b.draft + 0.86 * b.launch)
+    const drag = power * (b.v / speed) ** 2 * (1 - 0.114 * b.draft)
+    // A skidding hull drags its broadside through the water. Especially
+    // with shallow fins, accelerate out of the apex instead of across it.
+    const skid = b.skid ** 2
+    const scrub = b.v * ((1.58 + 0.59 * b.burn) * skid + 0.029 * Math.abs(b.rate) + 1.32 * b.landingDrag)
+    b.landingDrag = Math.max(0, b.landingDrag - dt * 5.7)
     const coast = (1 - b.throttle) * (1.7 + b.v * 0.084)
     const decel = brake * (25 + 0.19 * b.v)
     b.v = Math.max(0, b.v + (thrust - drag - scrub - coast - decel) * dt)
     b.reverse = b.v < 0.1 && brake > 0.4 && !throttle ? b.reverse + dt : 0
   }
+  b.launch = Math.max(0, b.launch - dt * 0.78)
   b.v = clamp(b.v, -10, speed * 1.41)
 }
 
@@ -85,6 +90,8 @@ export function samplePose(b, t) {
   o.v = mix(a.v, b.v, t)
   o.s = b.s
   o.steer = b.steer
+  o.spool = b.spool
+  o.launch = b.launch
   o.boost = b.boost
   o.burn = b.burn
   o.skid = b.skid

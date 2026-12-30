@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BufferGeometry, Float32BufferAttribute, PerspectiveCamera } from 'three'
+import { BufferGeometry, Float32BufferAttribute, Matrix4, PerspectiveCamera } from 'three'
 import { sceneryCulling } from '../games/boats/visibility.js'
 import { angle, clamp, clock, freshProfile, hulls, performanceOf, stock, venues } from '../games/boats/catalog.js'
 import { Cup } from '../games/boats/cup.js'
 import { Course, validateCourse } from '../games/boats/course.js'
 import { courseKey, parseProfile, record } from '../games/boats/profile.js'
 import { Race, STEP, rampWidth, rampLength, distanceAlong } from '../games/boats/race.js'
+import { clearOfRamps, deckAt } from '../games/boats/ramps.js'
 import { crossWakes, leaveWake, trailSize, wakeWidth } from '../games/boats/wash.js'
 import { canJump, jumpCost, propel, savePose } from '../games/boats/handling.js'
 import { surface, swell } from '../games/boats/waves.js'
+import { guidance, readField } from '../games/boats/instruments.js'
 
 const tracks = venues.map((v) => new Course(v))
-const setup = (options = {}, course = tracks[0]) => new Race(course, { ...freshProfile(), laps: 1, ...options }, 791)
+const setup = (options = {}, course = tracks[0]) =>
+  new Race(course, { ...freshProfile(), laps: 1, ...options }, 791)
 function advance(race, seconds, input = {}) {
   for (let i = 0; i < Math.round(seconds / STEP) && !race.done; i++) race.step(input)
   return race.drain()
@@ -177,6 +180,63 @@ test('the grid locks thrust during the countdown, then starts timing and emits t
   assert.ok(b.v > 0 && b.fuel < b.props.capacity)
 })
 
+test('preloading the pump on the grid gives a brief, fuel-free advantage and the brake unloads it', () => {
+  const start = (input) => {
+    const r = setup({ opponents: 0 })
+    advance(r, 2.15, { gas: 1 })
+    advance(r, 0.85, input)
+    assert.equal(r.player.v, 0)
+    advance(r, 1, { gas: 1 })
+    assert.equal(r.player.fuel, r.player.props.capacity)
+    return r
+  }
+  const warm = start({ gas: 1 })
+  const cold = start({})
+  const brake = start({ gas: 1, brake: 1 })
+  assert.ok(warm.player.d - cold.player.d > 3)
+  near(brake.player.v, cold.player.v)
+  advance(warm, 0.5, { gas: 1 })
+  assert.equal(warm.player.launch, 0)
+})
+
+test('onboarding responds to the current controls, charged pump and first boost', () => {
+  const r = setup()
+  assert.match(guidance(r, 'keys', true), /W /)
+  assert.match(guidance(r, 'pad', true), /RT /)
+  assert.match(guidance(r, 'touch', true), /yellow pedal/)
+  assert.match(guidance(r, 'vr', true), /right trigger/)
+  advance(r, 1, { gas: 1 })
+  assert.equal(guidance(r, 'vr', true), 'Launch ready')
+  advance(r, 3.2, { gas: 1 })
+  assert.equal(guidance(r, 'vr', false), '')
+  assert.match(guidance(r, 'vr', true), /either grip/)
+  advance(r, 0.25, { boost: true })
+  assert.doesNotMatch(guidance(r, 'vr', true), /either grip/)
+})
+
+test('the gap follows position and blind spots follow the hull, including lapped traffic', () => {
+  const r = running({ opponents: 2 })
+  const [a, o, b] = r.boats
+  const field = {}
+  r.time = 4
+  Object.assign(b, { x: 0, z: 0, v: 55, yaw: Math.PI / 2, d: 100 })
+  Object.assign(a, { d: 120, x: 20, z: 0 })
+  Object.assign(o, { d: 114, x: -1, z: -6 })
+  readField(r, true, field)
+  assert.equal(field.gap, o.name + '  ·  14 m')
+  assert.ok(field.left > 0.8 && !field.right)
+  Object.assign(o, { d: 100 - r.course.length, z: 8 })
+  Object.assign(a, { d: 90, x: -10, z: 0 })
+  r.order = [b, a, o]
+  b.position = 1
+  readField(r, false, field)
+  assert.match(field.gap, /Lead.*33 ft/)
+  assert.ok(field.right > 0.8 && !field.left)
+  o.finish = 70
+  readField(r, true, field)
+  assert.equal(field.right, 0)
+})
+
 test('an empty boost tank cannot stall the main engine, and pickups return next lap', () => {
   const c = new Course({ ...venues[0], fuel: [[0.5, 0]], ramps: [] })
   const r = setup({ opponents: 1, laps: 2, assist: 2 }, c),
@@ -264,9 +324,29 @@ test('a boosted start collects fuel, launches up a ramp and lands back in the ch
     const r = setup({ assist: 2 }, c)
     const events = advance(r, 10, { gas: 1, boost: true })
     const types = events.map((e) => e.type)
-    for (const expected of ['fuel', 'jump', 'land']) assert.ok(types.includes(expected), c.def.name + ' ' + expected)
+    for (const expected of ['fuel', 'jump', 'land'])
+      assert.ok(types.includes(expected), c.def.name + ' ' + expected)
     assert.ok(events.find((e) => e.type === 'land').duration > 0.85)
     assert.ok(r.player.maximum > r.player.props.speed)
+  }
+})
+
+test('all difficulty levels race for fuel and boost, with a faster front row at each step on both circuits', () => {
+  for (const c of tracks) {
+    let previous = Infinity
+    for (const difficulty of [0, 1, 2]) {
+      const r = setup({ difficulty, opponents: 7 }, c)
+      const usedBoost = new Set()
+      for (let tick = 0; tick < 80 / STEP && r.order[6].finish === null; tick++) {
+        r.step()
+        for (const b of r.boats) if (b.boost) usedBoost.add(b.id)
+      }
+      assert.equal(usedBoost.size, 7)
+      assert.ok(r.order.slice(0, 7).every((b) => b.finish !== null && b.pickups > 0 && b.fuel >= 0))
+      const leaders = (r.order[0].finish + r.order[1].finish) / 2
+      assert.ok(leaders < previous * 0.975, c.def.name + ' level ' + difficulty + ' pace')
+      previous = leaders
+    }
   }
 })
 
@@ -285,6 +365,7 @@ test('an assisted and a manually steered boat complete two timed laps and save o
   const p = freshProfile()
   for (const c of tracks) {
     const key = courseKey(c.def)
+    let wins = 0
     for (const assist of [2, 0]) {
       const r = setup({ laps: 2, assist, opponents: 4, boat: assist ? 1 : 3 }, c)
       const b = r.player
@@ -300,6 +381,7 @@ test('an assisted and a manually steered boat complete two timed laps and save o
       assert.equal(events.filter((e) => e.type === 'lap').length, 1)
       assert.equal(events.filter((e) => e.type === 'finish').length, 1)
       assert.equal(r.order[b.position - 1], b)
+      if (b.position === 1) wins++
       assert.ok(r.boats.every((o) => Number.isFinite(o.x + o.y + o.z + o.yaw + o.pitch + o.roll + o.v)))
       const prev = p.records[key]?.best ?? Infinity
       const time = Math.min(...b.lapTimes)
@@ -317,7 +399,7 @@ test('an assisted and a manually steered boat complete two timed laps and save o
       assert.equal(r.elapsed, locked)
     }
     assert.equal(p.records[key].runs, 2)
-    assert.equal(p.records[key].wins, 2)
+    assert.equal(p.records[key].wins, wins)
     assert.deepEqual(parseProfile(JSON.parse(JSON.stringify(p))).records, p.records)
   }
 })
@@ -445,6 +527,33 @@ test('hull contacts separate equally in either order and an airborne boat clears
   contact(false, true)
 })
 
+test('a bow cannot pass through another stern just because both are partway up a ramp', () => {
+  for (const c of tracks)
+    for (const f of c.ramps) {
+      const r = setup({ opponents: 1 }, c)
+      const [front, back] = r.boats
+      for (const [b, u, v] of [
+        [front, -10, 55],
+        [back, -18.5, 78],
+      ]) {
+        Object.assign(b, {
+          x: f.x + f.sin * u,
+          z: f.z - f.cos * u,
+          y: deckAt(u) + b.props.keel,
+          v,
+          yaw: f.heading,
+          travel: f.heading,
+          riding: f,
+          ramp: 1 + u / rampLength,
+        })
+      }
+      assert.ok(front.y - back.y > 1)
+      r.collide(front, back)
+      assert.ok(front.v > 55 && back.v < 78)
+      assert.ok(Math.hypot(front.x - back.x, front.z - back.z) > 8.5)
+    }
+})
+
 test('the smooth lane between live wakes gives a finite draft with time to pull out', () => {
   const r = running({ opponents: 1 }),
     [a, b] = r.boats
@@ -506,14 +615,51 @@ test('a boost jump charges once per press and compresses the springs on touchdow
   assert.ok(b.air && b.jumps === 2)
 })
 
+test('a sideways re-entry scrubs speed and the water drag releases after the splash', () => {
+  function land(skid) {
+    const r = running({}, new Course({ ...venues[0], chop: 0, fuel: [], ramps: [] }))
+    const b = r.player
+    r.float(b, 0.2)
+    Object.assign(b, { skid, air: 1.3, vy: -16 })
+    r.float(b, STEP)
+    const event = r.drain().find((e) => e.type === 'land')
+    assert.equal(event.clean, skid === 0)
+    assert.equal(b.air, 0)
+    advance(r, 0.25, { gas: 1 })
+    assert.equal(b.landingDrag, 0)
+    return b.v
+  }
+  assert.ok(land(0) > land(0.45) + 4)
+})
+
 test('a well-timed boost jump clears real traffic during a rolling overtake', () => {
-  const r = new Race(tracks[1], { ...freshProfile(), boat: 1, assist: 2, auto: true, opponents: 11, laps: 1 }, 21219)
+  // Stage the same moving overtake regardless of the AI's launch
+  // strategy. From here both boats use their real controls and physics.
+  const r = setup({ boat: 1, assist: 2, auto: true, opponents: 1 }, tracks[1])
   const b = r.player
+  const rival = r.boats[0]
+  r.ticks = 361 + 3 * 120
+  r.time = 3
+  place(r, 24)
+  const target = r.course.at(42)
+  Object.assign(rival, {
+    x: target.x,
+    z: target.z,
+    d: 42,
+    s: 0,
+    yaw: target.heading,
+    travel: target.heading,
+    v: 42,
+    throttle: 1,
+  })
+  Object.assign(b, { v: 72, throttle: 1 })
+  r.float(b, 0.2)
+  r.float(rival, 0.2)
   let launch,
     pass = false,
     landed = false
   while (r.time < 4.8) {
-    const input = { gas: 1, boost: r.time > 1.33, jump: r.time > 3.2 && r.time < 3.36 }
+    const input = { gas: 1, boost: true, jump: r.time < 3.14 }
     // Poll once per frame on a 60 Hz display.
     r.step(input)
     r.step(input)
@@ -553,6 +699,81 @@ test('ramps require entry at the toe and reduce lift near an unsupported rail', 
   assert.ok(takeoff(rampWidth / 2 - 0.36) < jump * 0.73)
   assert.equal(takeoff(rampWidth / 2 + 0.06), 0)
   assert.equal(takeoff(0, 35), 0)
+})
+
+// Set up in the exact frame used by the ramp mesh, including ramps
+// that lie on a bend where the course tangent changes under the deck.
+function approach(c, f, boat, u, side, v, yaw = 0, flight) {
+  const r = setup({ boat, opponents: 0, assist: 0 }, c)
+  r.ticks = 361
+  const b = r.player
+  b.x = f.x + f.sin * u + f.cos * side
+  b.z = f.z - f.cos * u + f.sin * side
+  const p = c.nearest(b.x, b.z, f.d + u)
+  Object.assign(b, { s: p.lateral, d: p.d, yaw: f.heading + yaw, travel: f.heading + yaw, v, throttle: 1 })
+  r.float(b, 0.2)
+  Object.assign(b, flight)
+  savePose(b)
+  return r
+}
+
+function passRamp(r, f, steps) {
+  const b = r.player
+  let touched = false
+  for (let i = 0; i < steps; i++) {
+    r.step({ gas: 1 })
+    const u = (b.x - f.x) * f.sin - (b.z - f.z) * f.cos
+    const side = (b.x - f.x) * f.cos + (b.z - f.z) * f.sin
+    const above = b.y - b.props.keel - deckAt(u)
+    if (u < 0 && u > -rampLength && Math.abs(side) < rampWidth / 2) {
+      assert.ok(above >= -0.001, 'Keel crossed deck by ' + -above)
+    }
+    assert.ok(Math.abs(b.y - b.previous.y) < 0.32, 'Vertical snap')
+    assert.ok(Math.hypot(b.x - b.previous.x, b.z - b.previous.z) < 1.25, 'Sideways snap')
+    if (b.riding) touched = true
+  }
+  return touched
+}
+
+test('every deck catches a descending hull, launches once at the lip and lets high jumps clear it', () => {
+  for (const c of tracks)
+    for (const f of c.ramps)
+      for (const boat of hulls.keys()) {
+        const r = approach(c, f, boat, -22, 0, 68, 0, { air: 0.6, y: 3, vy: -5 })
+        assert.ok(passRamp(r, f, 65))
+        assert.equal(r.player.jumps, 1)
+        assert.equal(r.events.filter((e) => e.type === 'deck').length, 1)
+        assert.equal(r.events.filter((e) => e.type === 'jump').length, 1)
+        const clear = approach(c, f, boat, -22, 0, 84, 0, { air: 0.4, y: 8, vy: 1 })
+        assert.ok(!passRamp(clear, f, 55))
+        assert.equal(clear.player.jumps, 0)
+        assert.equal(clear.events.length, 0)
+        const run = approach(c, f, boat, -36, 6, 83, -0.26)
+        assert.ok(passRamp(run, f, 92))
+        assert.equal(run.player.jumps, 1)
+      }
+})
+
+test('the support blocks side and reverse entries, and a recovery never spawns inside a ramp', () => {
+  for (const c of tracks)
+    for (const f of c.ramps) {
+      for (const [along, side, yaw] of [
+        [-9, 14, -1.55],
+        [-13, -13, 1.32],
+        [10, 0, Math.PI],
+      ]) {
+        const r = approach(c, f, 1, along, side, 73, yaw)
+        assert.ok(!passRamp(r, f, 79))
+        assert.equal(r.player.jumps, 0)
+        assert.ok(r.events.some((e) => e.type === 'hit'))
+      }
+      const r = approach(c, f, 3, -36, 0, 74)
+      assert.ok(passRamp(r, f, 34))
+      r.resetBoat()
+      assert.ok(clearOfRamps(c.ramps, r.player))
+      assert.equal(r.player.riding, null)
+      assert.equal(r.player.ramp, 0)
+    }
 })
 
 test('rendering at different refresh rates interpolates a constant-speed run without changing physics', () => {
@@ -617,7 +838,7 @@ test('waterfall displacement and analytical marker slopes match the buoyancy pro
   }
 })
 
-test('turning the chase camera keeps the correct scenery and entering XR restores the full index', () => {
+test('scenery follows the camera and preserves the union of headset eyes and water reflection', () => {
   const geometry = new BufferGeometry()
   const positions = [],
     indices = []
@@ -644,6 +865,24 @@ test('turning the chase camera keeps the correct scenery and entering XR restore
   camera.rotateY(Math.PI)
   cull(camera)
   assert.deepEqual(geometry.index.array.subarray(0, count), original.subarray(0, count))
+  const rig = { matrixWorld: new Matrix4().makeRotationY(Math.PI) }
+  const eye = (yaw) => ({
+    projectionMatrix: camera.projectionMatrix.elements,
+    transform: { inverse: { matrix: new Matrix4().makeRotationY(yaw).elements } },
+  })
+  const forward = eye(0)
+  const otherWay = eye(Math.PI)
+  cull(camera, [forward, forward], rig)
+  assert.equal(geometry.drawRange.count, count)
+  assert.deepEqual(geometry.index.array.subarray(0, count), original.subarray(0, count))
+  cull(camera, [forward, otherWay], rig)
+  assert.equal(geometry.drawRange.count, original.length)
+  cull(camera, [otherWay, otherWay], rig)
+  assert.equal(geometry.drawRange.count, original.length, 'The reflection camera can also keep a region visible')
+  rig.matrixWorld.identity()
+  camera.rotateY(Math.PI)
+  cull(camera, [forward, forward], rig)
+  assert.deepEqual(geometry.index.array.subarray(0, count), original.subarray(count))
   cull(null)
   assert.equal(geometry.drawRange.count, original.length)
   assert.deepEqual(geometry.index.array, original)

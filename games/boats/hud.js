@@ -1,6 +1,7 @@
 import { clamp, angle, clock, colors } from './catalog.js'
 import { canJump, jumpCost } from './handling.js'
 import { icon } from './icons.js'
+import { guidance, readField } from './instruments.js'
 import { tool } from './menu.js'
 import { Vector3 } from 'three'
 
@@ -59,6 +60,9 @@ export class Hud {
     this.ui = ui
     this.p = p
     this.device = device
+    this.novice = !race.trial && !Object.values(p.records).some((record) => record.runs)
+    this.field = { left: 0, right: 0, gap: '' }
+    this.lastRead = -Infinity
     ui.innerHTML = `<section class="racing ${device === 'touch' ? 'touch' : ''}">
       <div class="edge"></div>
       <div class="timing">
@@ -67,12 +71,15 @@ export class Hud {
         ${race.round ? '<small>' + race.round + '</small>' : ''}
         ${race.laps > 1 ? '<div class="lapTime" hidden><label>Lap time</label><b></b></div>' : ''}
       </div>
-      <div class="raceTools">${tool('camera', 'camera', 'Change camera')}${tool('pause', 'pause', 'Pause')}</div>
+      <div class="raceTools"><span class="split" hidden></span>${tool('camera', 'camera', 'Change camera')}${tool('pause', 'pause', 'Pause')}</div>
       <div class="rank"><label>Position</label><b></b><em>/ ${race.boats.length}</em></div>
       <div class="markers">${race.boats
         .slice(0, -1)
         .map((b) => `<span style="--boat:${colors[b.build.paint][1]}" hidden><b></b>${b.name}<i></i></span>`)
         .join('')}</div>
+      <div class="traffic port" hidden aria-hidden="true">${icon('left')}</div>
+      <div class="traffic starboard" hidden aria-hidden="true">${icon('right')}</div>
+      <div class="coach" hidden><strong></strong><div><i></i></div></div>
       <div class="cue" hidden></div>
       <div class="turn" hidden><b>❯❯</b><span></span></div>
       <div class="callout" hidden></div>
@@ -105,6 +112,12 @@ export class Hud {
       'turn span',
       'callout',
       'hints',
+      'split',
+      'traffic.port',
+      'traffic.starboard',
+      'coach',
+      'coach strong',
+      'coach i',
     ]) {
       this.nodes[n] = ui.querySelector('.' + n)
     }
@@ -157,6 +170,22 @@ export class Hud {
     ctx.lineWidth = 11
     ctx.strokeStyle = '#698599'
     ctx.stroke(this.track)
+    for (const ramp of r.course.ramps) {
+      ctx.save()
+      ctx.translate(...this.project(ramp))
+      ctx.rotate(ramp.heading)
+      ctx.fillStyle = '#ffdc30'
+      ctx.strokeStyle = '#403100'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(0, -9)
+      ctx.lineTo(8, 6)
+      ctx.lineTo(-8, 6)
+      ctx.closePath()
+      ctx.stroke()
+      ctx.fill()
+      ctx.restore()
+    }
     const [start, top] = this.project(r.course.at(0))
     ctx.save()
     ctx.translate(start, top)
@@ -257,6 +286,38 @@ export class Hud {
       <button class="plate" data-action="skip">Results ${icon('right')}</button>
     </section>`
   }
+  instruments(device) {
+    const r = this.race,
+      n = this.nodes,
+      field = this.field
+    if (r.time - this.lastRead >= 1 / 20 || field.position !== r.player.position) {
+      field.position = r.player.position
+      this.lastRead = r.time
+      readField(r, this.p.units, field)
+      if (n.split.textContent !== field.gap) {
+        n.split.textContent = field.gap
+        n.split.hidden = !field.gap
+        n.split.classList.toggle('lead', field.lead)
+      }
+      const port = n['traffic.port'],
+        starboard = n['traffic.starboard']
+      port.hidden = field.left < 0.1
+      starboard.hidden = field.right < 0.1
+      if (!port.hidden) port.classList.toggle('close', field.left > 0.57)
+      if (!starboard.hidden) starboard.classList.toggle('close', field.right > 0.57)
+    }
+    let tip = guidance(r, device, this.novice)
+    const launch = r.time < 0
+    if (!launch && (r.time < this.noticeEnd || r.player.wrong || this.turnDirection)) tip = ''
+    if (this.tip !== tip) {
+      this.tip = tip
+      n.coach.hidden = !tip
+      n['coach strong'].textContent = tip
+      n.coach.classList.toggle('launching', launch)
+      n.coach.classList.toggle('charged', launch && r.player.spool >= 0.9)
+    }
+    if (launch) n['coach i'].style.transform = 'scaleX(' + r.player.spool.toFixed(3) + ')'
+  }
   update(camera) {
     const r = this.race,
       b = r.player,
@@ -314,6 +375,7 @@ export class Hud {
     const ahead = r.course.at(b.d + clamp(b.v * 1.57, 42, 138), 0, this.ahead)
     const delta = angle(ahead.heading - b.travel)
     const turn = !!cue || Math.abs(delta) < 0.58 || b.v < 15
+    this.turnDirection = turn ? 0 : Math.sign(delta)
     if (n.turn.hidden !== turn) n.turn.hidden = turn
     if (!n.turn.hidden) {
       n.turn.classList.toggle('port', delta < 0)
@@ -321,9 +383,10 @@ export class Hud {
       if (sharp !== this.sharp) n['turn span'].textContent = sharp ? 'Sharp turn' : ''
       this.sharp = sharp
     }
+    this.instruments(camera ? this.device : 'vr')
     const silent = t >= this.noticeEnd || !!cue
     if (n.callout.hidden !== silent) n.callout.hidden = silent
-    const hide = t > 4.6 && b.progress > 0
+    const hide = t > (this.novice ? 4.6 : 0) && b.progress > 0
     if (n.hints && n.hints.hidden !== hide) n.hints.hidden = hide
     if (t - this.lastMap > 1 / 40) {
       this.lastMap = t

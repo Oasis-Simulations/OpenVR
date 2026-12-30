@@ -6,7 +6,8 @@ export const escapeText = (s) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 export const btn = (id, label, content, css = 'plate', attr = '') =>
   `<button data-action="${id}" class="${css}" aria-label="${label}" ${attr}>${content}</button>`
-export const tool = (id, name, label, css = '') => btn(id, label, icon(name), 'tool plate ' + css, `title="${label}"`)
+export const tool = (id, name, label, css = '') =>
+  btn(id, label, icon(name), 'tool plate ' + css, `title="${label}"`)
 export const arrow = (id, dir, label) =>
   btn(id + ':' + dir, (dir === 1 ? 'Next ' : 'Previous ') + label, icon(dir === 1 ? 'right' : 'left'), 'arrow')
 export const heading = (title, extra = '') =>
@@ -19,7 +20,7 @@ export const primary = (id, text, ico = 'flag', attr = '') =>
   btn(id, text, `${icon(ico)}<span>${text}</span><i></i>`, 'primary', attr)
 
 export function tools(p, vr) {
-  return `<nav class="tools">${vr ? tool('vr', 'vr', 'Race in VR') : ''}${tool('records', 'trophy', 'Records')}${tool('controls', 'help', 'How to play')}
+  return `<nav class="tools">${vr ? btn('vr', 'Race in VR', icon('vr') + '<strong>Race in VR</strong>', 'tool plate xrEntry', 'title="Race in VR"') : ''}${tool('records', 'trophy', 'Records')}${tool('controls', 'help', 'How to play')}
     ${tool('mute', p.master ? 'sound' : 'mute', p.master ? 'Mute sound' : 'Enable sound')}
     ${document.fullscreenEnabled ? tool('full', document.fullscreenElement ? 'small' : 'full', 'Toggle fullscreen') : ''}
     ${tool('settings', 'gear', 'Settings')}</nav>`
@@ -60,10 +61,11 @@ function arena(course, i, active) {
 export function lobby(p, courses, vr = false) {
   const custom = p.venue > 1
   const list = custom ? [0, p.venue] : [0, 1]
-  const brand = document.documentElement.dataset.home === '/'
-    ? `<a class="launcherHome" href="/" aria-label="Back to simulations" title="Back to simulations">
+  const brand =
+    document.documentElement.dataset.home === '/'
+      ? `<a class="launcherHome" href="/" aria-label="Back to simulations" title="Back to simulations">
         <span class="tool plate">${icon('back')}</span>${logo}</a>`
-    : logo
+      : logo
   return `<section class="marina">${brand}${tools(p, vr)}
     <section class="setup">
       ${heading('Select arena', btn('cup', 'Set up a cup', icon('trophy') + 'Cup', 'builder cup') + btn('builder', 'Arena builder', icon('edit') + 'Builder', 'builder editTrack'))}
@@ -74,7 +76,7 @@ export function lobby(p, courses, vr = false) {
         ${sideOption('opponents', 'rivals', 'Opponents', p.opponents)}
         ${sideOption('difficulty', 'level', 'Difficulty', difficulties[p.difficulty])}
       </div>
-      ${primary('start', 'Start race')}
+      ${btn('start', 'Start race', icon('flag') + '<span>Start race</span><kbd aria-hidden="true"></kbd><i></i>', 'primary quick', 'aria-keyshortcuts="W"')}
     </section>
     ${summary(p.builds[p.boat])}
   </section>`

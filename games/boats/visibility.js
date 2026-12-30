@@ -24,7 +24,15 @@ function chunks(geometry) {
       z1 = Math.max(z1, coords[k + 2])
       y = Math.max(y, Math.abs(coords[k + 1]))
     }
-    blocks.push({ cells, x: (x0 + x1) / 2, z: (z0 + z1) / 2, rx: (x1 - x0) / 2, rz: (z1 - z0) / 2, y, visible: true })
+    blocks.push({
+      cells,
+      x: (x0 + x1) / 2,
+      z: (z0 + z1) / 2,
+      rx: (x1 - x0) / 2,
+      rz: (z1 - z0) / 2,
+      y,
+      visible: true,
+    })
   }
   index.setUsage(DynamicDrawUsage)
   return { geometry, blocks }
@@ -38,22 +46,41 @@ function inside(b, plane) {
 }
 export function sceneryCulling(environment) {
   const batches = [],
-    frustum = new Frustum(),
-    matrix = new Matrix4()
+    frusta = [new Frustum()],
+    matrix = new Matrix4(),
+    view = new Matrix4(),
+    fromWorld = new Matrix4()
   for (const o of environment.children) {
     if (o.geometry?.index?.count > 5 * blockSize) batches.push(chunks(o.geometry))
   }
-  return (camera) => {
+  return (camera, eyes, rig) => {
+    let views = 0
     if (camera) {
       camera.updateMatrixWorld()
-      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+      frusta[views++].setFromProjectionMatrix(
+        matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      )
+    }
+    // The water reflects the center camera. Either eye may see farther,
+    // especially with asymmetric lens projections or a turned head.
+    if (eyes?.length) {
+      fromWorld.copy(rig.matrixWorld).invert()
+      for (const eye of eyes) {
+        matrix.fromArray(eye.projectionMatrix)
+        view.fromArray(eye.transform.inverse.matrix)
+        matrix.multiply(view).multiply(fromWorld)
+        frusta[views] ??= new Frustum()
+        frusta[views++].setFromProjectionMatrix(matrix)
+      }
     }
     for (const { geometry, blocks } of batches) {
       let changed = false
       for (const b of blocks) {
-        // In XR allow the player to turn their head freely. The headset
-        // supplies its own projection matrices after the simulation tick.
-        const visible = !camera || (inside(b, frustum.planes[0]) && inside(b, frustum.planes[1]))
+        let visible = views === 0
+        for (let i = 0; i < views && !visible; i++) {
+          const planes = frusta[i].planes
+          visible = inside(b, planes[0]) && inside(b, planes[1])
+        }
         if (visible !== b.visible) {
           b.visible = visible
           changed = true

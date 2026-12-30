@@ -1,5 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import { angle, clamp, mix, mod } from './catalog.js'
+import { rampFixture } from './ramps.js'
 
 const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2
 export class Course {
@@ -32,7 +33,7 @@ export class Course {
       p.curve = angle(points[(i + 4) % n].heading - points[mod(i - 4, n)].heading) / (this.step * 8)
       p.width = Math.min(this.width, 0.8 / Math.max(0.001, Math.abs(p.curve)))
     }
-    this.ramps = definition.ramps.map(([f, s]) => this.fixture(f, s, 'ramp'))
+    this.ramps = definition.ramps.map(([f, s]) => rampFixture(this.fixture(f, s, 'ramp')))
     this.fuel = definition.fuel.map(([f, s]) => this.fixture(f, s, 'fuel'))
     // The rock arch only fits where both feet clear every navigable lane.
     const span = 0.695 * this.length
@@ -136,7 +137,8 @@ export function validateCourse(def, { course, locations } = {}) {
     locations?.push(...places)
     return reason
   }
-  if (!def || typeof def.name !== 'string' || !def.name.trim() || def.name.length > 24) return 'Give your arena a name.'
+  if (!def || typeof def.name !== 'string' || !def.name.trim() || def.name.length > 24)
+    return 'Give your arena a name.'
   if (
     ![0, 1].includes(def.theme) ||
     !Number.isFinite(def.width) ||
@@ -194,7 +196,8 @@ export function validateCourse(def, { course, locations } = {}) {
     if (Math.abs(f.s) > f.width - 5) return mark('Place items closer to the racing line.', f)
     if (f.type === 'ramp' && Math.abs(f.curve) > 0.014) return mark('Place ramps on straighter sections.', f)
     for (let j = 0; j < i; j++)
-      if (distance2(f, fixtures[j]) < 25 ** 2) return mark('Leave a little more room between items.', f, fixtures[j])
+      if (distance2(f, fixtures[j]) < 25 ** 2)
+        return mark('Leave a little more room between items.', f, fixtures[j])
   }
   return ''
 }

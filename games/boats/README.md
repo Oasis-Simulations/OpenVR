@@ -4,7 +4,7 @@ Choose a powerboat, tune it in the workshop and race up to 11 CPU pilots. Palm B
 
 ## Launch
 
-[Play Wake Rush on Oasis](https://oasis-vr.vercel.app/wake-rush/). The hosted build sets `data-home="/"` on the HTML element to link the lobby back to the simulations launcher.
+[Play Wake Rush on Oasis](https://oasis-vr.vercel.app/wake-rush/). The hosted build loads the textures alongside the menu, fetches effects on the first interaction and queues the selected arena’s music during the countdown. The logo returns to the simulations launcher.
 
 Open `Wake-Rush.html` directly in a WebGL 2 browser, or extract `Wake-Rush.zip` and open `index.html`. Both versions include the game, fonts, music, effects and art. Sound starts after a click, tap or keypress.
 
@@ -19,7 +19,11 @@ Open [localhost:5173](http://localhost:5173/). To change ports use `npm run dev:
 
 ## First race
 
-Choose **Vortex** and **Palm Bay** for a balanced first run. Select 1–5 laps, 1–11 opponents and Easy, Normal or Hard. Choose **Start race** and hold the throttle through the countdown. Keep red buoys to port (left) and yellow buoys to starboard (right). Ease off before tight bends and aim at the inside of the turn. Tap the brake while steering to swing the stern wider, then release it and accelerate as the bow lines up with the exit. Braking cuts boost.
+Choose **Vortex** and **Palm Bay** for a balanced first run. Select 1–5 laps, 1–11 opponents and Easy, Normal or Hard. Choose **Start race** or hold **W** or **RT** in the marina. Keep the throttle down until the launch meter fills. A charged pump gives you extra thrust off the line without spending fuel before the green signal.
+
+Easy pilots take wider lines and use shorter boost bursts. Normal pilots draft and fight for the inside line. Hard pilots bring tuned builds, target fuel and can jump over slower traffic. The gap beside the camera button shows how far ahead the next pilot is, or your lead in first place. Side arrows warn of nearby traffic and turn orange at close range.
+
+Keep red buoys to port (left) and yellow buoys to starboard (right). Ease off before tight bends and aim at the inside of the turn. Tap the brake while steering to swing the stern wider, then release it and accelerate as the bow lines up with the exit. Braking cuts boost.
 
 Boost consumes 16.8 L per second. Each cyan pickup gives you up to 38 L once per lap. A full tank leaves the pickup available for later. The main engine still runs at zero boost fuel. Keep 14 L in reserve if you want to jump without a ramp.
 
@@ -29,7 +33,7 @@ Follow a moving rival in the calmer lane between its two foam trails. The cyan D
 
 ### Jumps
 
-Line up with the low end of a yellow ramp and aim for the middle. Ramps are free. To jump from open water at 38 mph (61 km/h) or faster, release the brake and tap Jump. Each jump costs 14 L and recharges in 1.6 seconds. Boosting before takeoff adds height. Steering still works in the air, with less grip. Aim the bow along the course before landing.
+Line up with the low end of a yellow ramp and aim for the middle. Ramps are free. To jump from open water at 38 mph (61 km/h) or faster, release the brake and tap Jump. Each jump costs 14 L and recharges in 1.6 seconds. Boosting before takeoff adds height. Steering still works in the air, with less grip. Aim the bow along your direction of travel before landing. Landing sideways digs in a chine and costs speed. A descending hull can touch down on a ramp and launch again from its lip.
 
 ### Cup
 
@@ -81,16 +85,16 @@ The game stores builds, settings, records, Cup totals and saved circuits in loca
 
 ## Headset
 
-Serve the extracted game on a trusted HTTPS origin or use localhost in a WebXR browser. Choose the hull, race and settings in the marina and select **Race in VR** when available. VR supports single races. The starting menu uses the thumbstick and A or trigger to confirm. The default bow view keeps the horizon level, with tracked head movement relative to the seated origin.
+Serve the extracted game on a trusted HTTPS origin or use localhost in a WebXR browser. Choose the hull, race and settings in the marina and select **Race in VR** when available. VR supports single races. Hold the **right trigger** to go straight into the countdown. In **Race setup**, use either stick up and down to choose a setting and left and right to change it. Select the difficulty, arena, saved boat build, laps, opponents, steering assist and auto throttle. Right trigger or A saves the settings and starts a new race. B cancels. You can also open setup after finishing or from **Restart / Race setup** on pause. The default bow view keeps the horizon level, with tracked head movement relative to the seated origin.
 
-Steer with either stick. Use right trigger for throttle, left trigger for brake, A or right grip for boost, either thumbstick click to jump, left grip to reset the boat, X to change views, Y to center and B to pause. Choose **Exit VR** to return to the flat display.
+Steer with either stick. Use the right trigger for throttle and the left trigger to brake. **Squeeze either grip to boost** while steering. A still works as an alternative. Click either stick to jump, press X to change views, Y to center and B to pause. Choose **Reset boat** from the pause menu to recover. Choose **Exit VR** to return to the flat display.
 
 ## Build and verify
 
 - `npm run build:boats` creates `dist/Wake-Rush.html` and `dist/Wake-Rush.zip`.
-- `npm run build:boats -- --site` creates `dist/wake-rush/` with the game and a cover captured in Palm Bay. Copy this folder into the launcher's public directory to update the hosted game.
+- `npm run build:boats -- --site` creates `dist/wake-rush/` with the game, a cover captured in Palm Bay and an `assets/` directory of textures and audio. Copy the whole folder into the launcher's public directory to update the hosted game.
 - `npm run test:boats` runs the course, profile, physics and Cup tests and plays the game in Chromium, including touch, gamepad and emulated Quest 3 checks. Install Chromium with `npx playwright install chromium` if needed. Emulation cannot establish comfort or frame rate on a physical headset.
 - `npm run bench:boats` measures how far the bow turns during and after a 300 ms steering input, then times seven repeatable 12-boat runs per circuit. `npm run bench:boats -- --browser` also measures draw calls, CPU time per animation callback and frame spacing at 1920 × 1080 in Chromium. Draw counts include reflections. CPU timings cover submission to WebGL and omit asynchronous GPU work. Compare runs on the same machine and refresh rate.
 - `npm test` builds OpenVR and runs all Node tests in the repository.
 
-The simulation runs at 120 Hz. Rendering interpolates between completed steps so cameras, boats and markers move together on displays with different refresh rates. [Course sampling and validation](course.js), [hulls and equipment](catalog.js), [steering and thrust](handling.js), [racing and contact physics](race.js), [waves](waves.js) and [wake interaction](wash.js) can run without WebGL. The [ocean shader](ocean.js) uses the same wave equations as the boats. [Audio](audio.js) mixes arena music, engine layers, nearby rivals, race calls and positional course sounds. See the [asset credits](assets/NOTICE.txt) and [artwork sources and prompts](assets/artwork.md).
+The simulation runs at 120 Hz. Rendering interpolates between completed steps so cameras, boats and markers move together on displays with different refresh rates. [Course sampling and validation](course.js), [hulls and equipment](catalog.js), [steering and thrust](handling.js), [racing and contact physics](race.js), [ramp contact](ramps.js), [rival decisions](pilot.js), [waves](waves.js) and [wake interaction](wash.js) can run without WebGL. The [ocean shader](ocean.js) uses the same wave equations as the boats. [Audio](audio.js) mixes arena music, engine layers, nearby rivals, race calls and positional course sounds. See the [asset credits](assets/NOTICE.txt) and [artwork sources and prompts](assets/artwork.md).

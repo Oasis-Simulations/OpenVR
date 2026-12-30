@@ -46,17 +46,24 @@ export function instructions(mode, p) {
   return `<section class="sheet manual">
     ${title('How to play')}
     <div class="manualGrid">
-      <table><thead><tr><th></th>${['Keyboard', 'Gamepad', 'Touch'].map((m, i) => `<th class="${['keys', 'pad', 'touch'][i] === mode ? 'accent' : ''}">${m}</th>`).join('')}</tr></thead>
+      <div><table><thead><tr><th></th>${['Keyboard', 'Gamepad', 'Touch'].map((m, i) => `<th class="${['keys', 'pad', 'touch'][i] === mode ? 'accent' : ''}">${m}</th>`).join('')}</tr></thead>
       <tbody>${actions.map((a) => `<tr>${a.map((s) => '<td>' + s + '</td>').join('')}</tr>`).join('')}</tbody></table>
+        <div class="guide headsetHelp">
+          <h3>${icon('vr')} VR controllers</h3>
+          <p>Steer with either stick. Right trigger accelerates, left trigger brakes. Squeeze either grip to boost. Click a stick to jump. B pauses, X changes the view and Y recenters.</p>
+        </div>
+      </div>
       <div class="guide">
-        <h3>${icon('flag')} Racing line</h3>
+        <h3>${icon('flag')} Quick start</h3>
+        <p>Hold W or RT in the marina to start. Keep the throttle down through the countdown for a stronger launch.</p>
+        <h3>${icon('route')} Racing line</h3>
         <p>Keep red buoys to your left, yellow to your right. Tap brake while steering to slide. Hold it at a stop to reverse.</p>
         <h3>${icon('fuel')} Boost fuel</h3>
         <p>Hold boost for speed. Cyan pickups give up to 38 L per lap. Your engine runs even when empty.</p>
         <h3>${icon('bolt')} Jumps</h3>
         <p>Yellow ramps are free. From ${speed(p, jumpSpeed)}, tap Jump for ${jumpCost} L. Steer and boost in the air to line up your landing.</p>
         <h3>${icon('rivals')} Drafting</h3>
-        <p>Follow a rival between the foamy trails to build speed. Pull out to pass while the draft lasts.</p>
+        <p>Follow between a rival’s foam trails to gain speed. Pull out to pass. Side arrows warn of a boat alongside.</p>
       </div>
     </div>
     ${primary('back', 'Got it', 'check')}

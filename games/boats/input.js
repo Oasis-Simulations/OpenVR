@@ -22,6 +22,7 @@ export class Input {
   constructor(game) {
     this.game = game
     this.device = navigator.maxTouchPoints > 0 || matchMedia('(pointer:coarse)').matches ? 'touch' : 'keys'
+    document.body.dataset.device = this.device
     this.keys = new Set()
     this.jumpPending = false
     this.touches = new Map()
@@ -80,6 +81,7 @@ export class Input {
     if (this.device === device) return
     if (device !== 'touch' && this.touches.size) return
     this.device = device
+    document.body.dataset.device = device
     this.game.hud?.useDevice(device)
   }
   clear() {
@@ -125,6 +127,9 @@ export class Input {
       if (!e.repeat) g.action(k === 'KeyF' ? 'full' : 'mute')
       return
     }
+    // The same input that launches from the marina stays on the gas
+    // during the countdown. A held key cannot start another race on exit.
+    if (!e.repeat && k === 'KeyW' && g.screen === 'lobby' && !g.overlay && !g.headset.opening) g.action('start')
     if (g.driving) {
       if (driving.includes(k)) {
         e.preventDefault()
@@ -283,7 +288,7 @@ export class Input {
   poll(dt) {
     const g = this.game
     let pad
-    if (!this.blocked)
+    if (!this.blocked && !g.headset.session)
       try {
         pad = navigator.getGamepads?.().find((p) => p?.connected && p.buttons.length >= 10)
       } catch {
@@ -302,7 +307,9 @@ export class Input {
     }
     const gas = pad?.buttons[7]?.value ?? 0,
       brake = pad?.buttons[6]?.value ?? 0
-    if (!g.headset.session && pad && (Math.abs(axis) > 0.18 || buttons.some(Boolean) || gas > 0.1 || brake > 0.1)) {
+    const quickStart = gas > 0.58 && !this.triggerHeld
+    this.triggerHeld = gas > 0.2 && (this.triggerHeld || quickStart)
+    if (pad && (Math.abs(axis) > 0.18 || buttons.some(Boolean) || gas > 0.1 || brake > 0.1)) {
       this.use('pad')
       g.audio.unlock()
       if (g.finishing) {
@@ -323,6 +330,7 @@ export class Input {
         if (pressed(3)) g.action('camera')
       } else if (pressed(1)) g.back()
       else if (pressed(0)) this.confirm()
+      else if (this.preview && g.screen === 'lobby' && !g.headset.opening && quickStart) g.action('start')
       else if (this.preview && g.screen === 'lobby' && (pressed(4) || pressed(5)))
         g.action('boat:' + (pressed(4) ? -1 : 1))
       else for (const [i, dir] of ['Up', 'Down', 'Left', 'Right'].entries()) if (pressed(i + 12)) this.navigate(dir)

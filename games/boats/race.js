@@ -2,24 +2,34 @@ import { angle, clamp, damp, mix, mod, performanceOf, randomSource, stock } from
 import { canJump, helm, jumpCost, propel, samplePose, savePose } from './handling.js'
 import { surface } from './waves.js'
 import { crossWakes, leaveWake } from './wash.js'
+import { drivePilot } from './pilot.js'
+import { clearOfRamps, gravity, gradient, rampLength, resolveRamps } from './ramps.js'
 
+export { rampLength, rampRise, rampWidth } from './ramps.js'
 export const STEP = 1 / 120
-export const rampLength = 23,
-  rampRise = 3.35,
-  rampWidth = 14
 export const pickupRadius = 6.7
 export const distanceAlong = (d, target, length) => mod(d - target + length * 0.5, length) - length * 0.5
 
 const pilots = ['Rossi', 'Kaito', 'Vega', 'Reyes', 'Chen', 'Silva', 'Nox', 'Blake', 'Arden', 'Kai', 'Flynn']
+// A front-runner, midfield and developing pilots even in a short field.
+// Seeded variation keeps the same personalities throughout a cup.
+const form = [0.91, 0.61, 0.78, 0.37, 0.14, 0.77, 0.49, 0.24, 0.87, 0.65, 0.31, 0]
 const paints = [1, 2, 3, 7, 6, 5, 4, 8, 0, 1, 7]
 const lanes = [-13, 13, 0, -18, 18, -5, -9, 9, 4, -17, 17, -2]
 
-export function rivalBuild(i, playerPaint) {
+export function rivalBuild(i, playerPaint, level = 1) {
   const build = stock((i + 1) % 4)
   build.number = [19, 3, 62, 33, 91, 16, 28, 51, 75, 38, 45][i]
   build.paint = paints[i] === playerPaint ? (paints[i] + 3) % 9 : paints[i]
   build.pattern = i % 4 === 2 ? 1 : 0
   build.fins = i % 4 === 2 ? 1 : 0
+  if (level === 2) {
+    build.engine = i % 4 === 3 ? 1 : 2
+    if (build.id === 2) build.fins = 2
+    if (i === 0) build.fins = 2
+    if (i === 2) build.fins = 0
+    if (i % 3 === 0 || i === 2) build.tank = 2
+  }
   return build
 }
 
@@ -70,6 +80,8 @@ function racer(build, id, course, rand, count) {
     jumpHeld: false,
     jumpLock: 0,
     heaveSpeed: 0,
+    landingDrag: 0,
+    waterLevel: 0,
     pitchSpeed: 0,
     rollSpeed: 0,
     bankCooldown: 0,
@@ -84,6 +96,10 @@ function racer(build, id, course, rand, count) {
     air: 0,
     ramp: 0,
     rampSide: 0,
+    riding: null,
+    deck: 0,
+    railLock: 0,
+    displaced: false,
     wake: 0,
     reverse: 0,
     wall: 0,
@@ -92,8 +108,20 @@ function racer(build, id, course, rand, count) {
     reset: 0,
     reaction: 0.1 + rand() * 0.29,
     seed: rand() * 60,
-    skill: 1 - rand() * 0.126,
+    skill: clamp(form[id] + (rand() - 0.5) * 0.27),
     lane: lanes[id],
+    gridLane: side,
+    spool: 0,
+    launch: 0,
+    passing: -1,
+    passSide: 0,
+    passUntil: 0,
+    nextBurst: 0,
+    boostUntil: 0,
+    pressure: false,
+    following: Infinity,
+    barrier: 0,
+    gate: null,
     burst: 1.3 + rand() * 0.8,
     finish: null,
     retired: false,
@@ -124,7 +152,7 @@ export class Race {
     const rand = randomSource(seed)
     const player = profile.builds[profile.boat]
     this.boats = Array.from({ length: profile.opponents + 1 }, (_, i) => {
-      const build = i < profile.opponents ? rivalBuild(i, player.paint) : { ...player }
+      const build = i < profile.opponents ? rivalBuild(i, player.paint, this.level) : { ...player }
       return racer(build, i, course, rand, profile.opponents + 1)
     })
     this.player = this.boats.at(-1)
@@ -132,6 +160,7 @@ export class Race {
     this.contacts = new Uint16Array(this.boats.length)
     this.done = false
     this.led = 0
+    this.usedBoost = false
     this.announcedLead = profile.opponents === 0
     this.elapsed = 0
     this.views = this.boats.map((b) => b.view)
@@ -157,14 +186,18 @@ export class Race {
     if (this.done || b.finish !== null) return
     const d = b.d
     b.trail.length = 0
-    const lanes = [0, -10, 10, -19, 19]
+    const lanes = [0, -10, 10, -19, 19, -23, 23]
+    const clear = (s) => clearOfRamps(this.course.ramps, this.course.at(d, s))
     const lane =
       lanes.find(
         (s) =>
+          clear(s) &&
           !this.boats.some(
             (o) => o !== b && Math.abs(o.s - s) < 5 && Math.abs(distanceAlong(o.d, d, this.course.length)) < 11,
           ),
-      ) ?? 0
+      ) ??
+      lanes.find(clear) ??
+      0
     const p = this.course.at(d, lane)
     Object.assign(b, {
       x: p.x,
@@ -178,7 +211,16 @@ export class Race {
       air: 0,
       ramp: 0,
       rampSide: 0,
+      riding: null,
+      deck: 0,
+      railLock: 0,
+      displaced: false,
       throttle: 0,
+      spool: 0,
+      launch: 0,
+      passing: -1,
+      passUntil: 0,
+      boostUntil: 0,
       braking: false,
       impact: 0,
       roll: 0,
@@ -200,6 +242,7 @@ export class Race {
       jumpHeld: false,
       jumpLock: 0,
       heaveSpeed: 0,
+      landingDrag: 0,
       pitchSpeed: 0,
       rollSpeed: 0,
       bankCooldown: 0,
@@ -222,71 +265,6 @@ export class Race {
     // Feed-forward offsets the time the keel needs to arrest lateral slip.
     return delta * clamp((2 * b.v) / look, 1.87, 3.5) + p.curve * b.v * 0.25
   }
-  pilot(b) {
-    // Stagger perception across the field at 24 Hz. The helm, drive and
-    // collision response still integrate for every pilot at 120 Hz.
-    const input = b.control
-    if (this.time < b.reaction || (this.ticks + b.id) % 5) return input
-    const c = this.course,
-      l = c.length,
-      v = b.v
-    const look = clamp(v * 0.77, 21, 56)
-    const near = c.at(b.d + look, 0, b.near),
-      far = c.at(b.d + look + 36, 0, b.far)
-    const bend = Math.max(Math.abs(b.track.curve || 0), Math.abs(near.curve), Math.abs(far.curve) * 0.8)
-    const phase = b.d * 0.005 + b.seed
-    let side = clamp(b.lane * 0.74 + Math.sin(phase) * 4.3 + near.curve * 465, -c.width * 0.62, c.width * 0.62)
-    for (let k = 0; k < 2; k++) {
-      if (!k && (b.fuel > 78 || !this.level)) continue
-      const fixtures = k ? c.ramps : c.fuel
-      for (let i = 0; i < fixtures.length; i++) {
-        const f = fixtures[i]
-        const dist = distanceAlong(f.d, b.d, l)
-        if (dist <= 0 || dist > 115 || (k && (b.id + i) % 3 !== 0)) continue
-        if (Math.abs(f.s - b.s) < 20) side = mix(side, f.s, clamp((125 - dist) / 55))
-        break
-      }
-    }
-    // Pick one tow, then commit to a passing side. Keep clear of a
-    // parallel hull even if both pilots are chasing the same pickup.
-    let avoid = 0,
-      tow = 72,
-      line = side
-    for (const other of this.boats) {
-      if (other === b || other.finish !== null) continue
-      const gap = distanceAlong(other.d, b.d, l)
-      const offset = b.s - other.s
-      if (gap < -7 || gap > tow || Math.abs(offset) > 13) continue
-      if (gap > 29) {
-        if (this.level && v > 30 && other.v > v - 3) {
-          line = other.s
-          tow = gap
-        }
-      } else {
-        const sign = Math.abs(offset) > 0.6 ? Math.sign(offset) : b.id < other.id ? -1 : 1
-        avoid += sign * clamp((29 - gap) / 17) * clamp((12 - Math.abs(offset)) / 6) * 12
-      }
-    }
-    if (tow < 72 && !avoid) side = mix(side, line, 0.66)
-    side = mix(b.lane, clamp(side + avoid, -near.width * 0.68, near.width * 0.68), clamp((b.d - 5) / 113))
-    const steer = clamp(this.guide(b, side, look) / this.turnLimit(b), -1, 1)
-    const gap = this.player.d - b.d
-    const pace = clamp(gap * 0.00053, -0.034, 0.065) * clamp((this.total - b.d - 100) / 290)
-    const cruise = b.props.speed * ([0.805, 0.954, 1.04][this.level] + pace) * (0.32 + 0.68 * b.skill)
-    const corner = (b.props.steering * [0.64, 0.78, 0.89][this.level]) / Math.max(0.0001, bend)
-    const target = Math.min(cruise * (1 + b.draft * 0.11), corner) * clamp(1 - Math.abs(b.s) * 0.0014, 0.9, 1)
-    const pro = this.level === 2
-    const canBoost =
-      this.level > 0 && b.fuel > 0 && bend < (pro ? 0.012 : 0.009) && Math.abs(steer) < (pro ? 0.74 : 0.54)
-    const attack = gap > (pro ? 24 : 91) && (pro || b.skill > 0.935)
-    const burst = mod(this.time + b.seed, pro ? 6.8 : 11) < b.burst * (pro ? 1.4 : 1)
-    const launch = pro && this.time < 3.8 && b.id % 3 === 1
-    input.boost = canBoost && this.time > (pro ? 1.1 : 1.65) && (launch || burst || attack || this.total - b.d < 175)
-    input.steer = steer
-    input.gas = input.boost ? 1 : clamp(0.85 + (target - v) * 0.19)
-    input.brake = clamp((v - corner - 3) * 0.057)
-    return input
-  }
   turnLimit(b) {
     const v = Math.abs(b.v)
     return b.props.steering * (0.28 + 0.72 * clamp(v / 13)) * (1.17 - 0.23 * clamp(v / 72))
@@ -301,6 +279,8 @@ export class Race {
     b.braking = brake > 0.18
     b.impact = Math.max(0, b.impact - dt)
     b.bankCooldown = Math.max(0, b.bankCooldown - dt)
+    b.railLock = Math.max(0, b.railLock - dt)
+    b.displaced = false
     b.reset = Math.max(0, b.reset - dt)
     b.boostLock = Math.max(0, b.boostLock - dt)
     b.jumpLock = Math.max(0, b.jumpLock - dt)
@@ -329,7 +309,10 @@ export class Race {
     if (b.boost) {
       b.fuel = Math.max(0, b.fuel - dt * 16.8)
       if (b.fuel === 0) b.boostLock = 0.5
-      if (!oldBoost && b.player) this.emit('boost')
+      if (!oldBoost && b.player) {
+        this.usedBoost = true
+        this.emit('boost')
+      }
     }
     const gas = ((this.auto && b.player) || input.boost) && !brake ? 1 : clamp(input.gas || 0)
     const manual = clamp(input.steer || 0, -1, 1)
@@ -370,7 +353,17 @@ export class Race {
     this.banks(b, q, dt)
     b.wrong = direction * Math.cos(b.travel - q.heading) < -0.16 && speed > 3
     if (b.wall > 2.25 || (!b.player && b.wrong)) this.resetBoat(b)
-    this.items(b, prev)
+  }
+  settle(b, dt) {
+    const c = this.course
+    const prev = b.previous.d
+    this.items(b)
+    if (b.displaced) {
+      const q = c.nearest(b.x, b.z, b.d, b.track, 4)
+      b.d = q.d
+      b.s = q.lateral
+      if (Math.abs(b.s) > q.width - 2.25) this.banks(b, q, 0)
+    }
     this.float(b, dt)
     b.maximum = Math.max(b.maximum, b.v)
     b.progress = Math.max(b.progress, b.d)
@@ -458,68 +451,24 @@ export class Race {
       b.skid = angle(b.yaw - b.travel)
     }
   }
-  items(b, old) {
+  items(b) {
     const c = this.course,
       l = c.length
-    for (let i = 0; i < c.fuel.length; i++) {
-      const f = c.fuel[i],
-        lap = Math.round((b.d - f.d) / l)
-      if (b.taken[i] === lap || b.fuel > b.props.capacity - 0.2 || (b.air && b.y > 5.7)) continue
-      if ((b.x - f.x) ** 2 + (b.z - f.z) ** 2 > pickupRadius ** 2) continue
-      b.taken[i] = lap
-      const amount = Math.min(38, b.props.capacity - b.fuel)
-      b.fuel += amount
-      b.pickups++
-      if (b.player) this.emit('fuel', { amount, x: f.x, z: f.z })
-    }
-    if (b.air > 0) return
-    const last = b.ramp,
-      half = rampWidth * 0.5
-    let lift = 0
-    b.ramp = 0
-    for (const f of c.ramps) {
-      const d = distanceAlong(b.d, f.d, l)
-      if (d < -rampLength - 4 || d > 4) continue
-      const dx = b.x - f.x,
-        dz = b.z - f.z
-      const side = dx * Math.cos(f.heading) + dz * Math.sin(f.heading)
-      const forward = dx * Math.sin(f.heading) - dz * Math.cos(f.heading)
-      if (forward < -rampLength || Math.abs(side) > half + 1.7) continue
-      const offset = Math.abs(side)
-      if (forward > 0) {
-        if (last > 0.86 && b.d > old && offset <= half) {
-          const alignment = clamp(Math.cos(b.travel - f.heading))
-          const support = clamp((half - offset) / 2.15)
-          lift = alignment * (0.45 + 0.55 * support)
-        }
-        continue
-      }
-      const height = clamp(1 + forward / rampLength)
-      // A hull needs support under its centre. Contact from the side
-      // glances off the rail instead of popping up onto the high lip.
-      if (offset > half || (!last && (height > 0.14 || b.d < old))) {
-        if (!last && height > 0.11 && offset > half - 1.7) {
-          const dir = Math.sign(side)
-          const nudge = dir * Math.min(0.105, half + 1.7 - offset)
-          b.x += Math.cos(f.heading) * nudge
-          b.z += Math.sin(f.heading) * nudge
-          if (b.sideVelocity * dir < 1.9) b.sideVelocity = dir * 1.9
-        }
-        continue
-      }
-      b.ramp = height
-      b.rampSide = Math.sign(side) * clamp((offset - half + 2.15) / 2.15)
-      break
-    }
-    if (last > 0 && !b.ramp) {
-      b.air = STEP
-      b.vy = Math.max(0, b.v * 0.144 + 1.72 + 0.95 * b.burn) * lift
-      b.rampSide = 0
-      if (b.vy > 4) {
-        b.jumps++
-        if (b.player) this.emit('jump')
+    if (b.fuel <= b.props.capacity - 0.2 && (!b.air || b.y <= 5.7)) {
+      for (let i = 0; i < c.fuel.length; i++) {
+        const f = c.fuel[i]
+        if ((b.x - f.x) ** 2 + (b.z - f.z) ** 2 > pickupRadius ** 2) continue
+        const lap = Math.round((b.d - f.d) / l)
+        if (b.taken[i] === lap) continue
+        b.taken[i] = lap
+        const amount = Math.min(38, b.props.capacity - b.fuel)
+        b.fuel += amount
+        b.pickups++
+        if (b.player) this.emit('fuel', { amount, x: f.x, z: f.z })
+        break
       }
     }
+    resolveRamps(this, b, STEP)
   }
   float(b, dt) {
     const t = this.time,
@@ -533,10 +482,20 @@ export class Race {
     const l = surface(b.x - cz * 1.8, b.z - sx * 1.8, t, chop, cascades)
     const speed = clamp(b.v / 65)
     const heave = (r + l + front + aft) / 4
-    const lift = 0.15 * speed - 0.056 + 0.037 * b.throttle
+    // Stern squat is strongest as the boat climbs onto the plane, then
+    // the bow trims down as the wetted length and thrust load decrease.
+    const trim = b.throttle * (1 - speed) * (0.5 + 0.5 * clamp(b.v / 12)) + b.launch * 0.4
+    const lift = 0.15 * speed - 0.056 + 0.037 * b.throttle - trim * 0.056
     const water = heave + lift + b.swell
     const mass = b.props.mass
-    let pitch = ((front - aft) / 6) * (1 - 0.49 * speed) + 0.018 * speed + 0.041 * b.throttle + 0.032 * b.burn
+    const rise = water - b.waterLevel
+    b.waterLevel = water
+    let pitch =
+      ((front - aft) / 6) * (1 - 0.49 * speed) +
+      0.018 * speed +
+      0.041 * b.throttle +
+      0.032 * b.burn +
+      (0.078 * trim) / mass
     let roll = ((r - l) / 3.6) * 0.69 - b.rate * speed * 0.215 + b.heel - 0.13 * b.skid
     if (dt > 0.1) {
       // Seed the springs at rest on the first frame or after a recovery.
@@ -547,24 +506,25 @@ export class Race {
     }
     if (b.air > 0) {
       b.air += dt
-      b.vy -= 19.8 * dt
+      b.vy -= gravity * dt
       b.y += b.vy * dt
       pitch = clamp(b.vy * 0.018 + b.burn * 0.026, -0.175, 0.27)
       roll = b.steer * -0.182
       if (b.y <= water && b.vy < 0) {
-        if (b.player && b.air > 0.19) this.emit('land', { amount: clamp(-b.vy / 14), duration: b.air })
+        // Re-entering against a rising crest hits harder. A sideways
+        // landing digs in a chine and scrubs speed over the next few frames.
+        const impact = Math.max(0, -b.vy + clamp(rise / dt, -4, 4) * 0.56)
+        const slip = clamp((Math.abs(b.skid) - 0.075) / 0.36)
+        const force = clamp(impact / 15)
+        b.landingDrag = slip * slip * force
+        if (b.player && b.air > 0.19) this.emit('land', { amount: force, duration: b.air, clean: slip === 0 })
         b.y = water
-        b.wake = clamp(-b.vy * 0.073)
-        b.heaveSpeed = b.vy * 0.52
+        b.wake = clamp(impact * 0.069)
+        b.heaveSpeed = -impact * 0.49
         b.pitchSpeed += 2.1 * b.wake
+        b.rollSpeed -= Math.sign(b.skid) * b.landingDrag * 1.65
         b.air = b.vy = 0
       }
-    } else if (b.ramp) {
-      const contact = clamp(5 * b.ramp)
-      b.y = mix(water, 0.55 + rampRise * b.ramp, contact)
-      b.heaveSpeed = 0
-      pitch = mix(pitch, Math.atan2(rampRise, rampLength) + 0.024, contact)
-      roll = roll * 0.22 - b.rampSide * 0.17
     } else {
       // Spring-damper buoyancy. A landing retains part of its downward
       // velocity and compresses before the hull returns to planing height.
@@ -572,6 +532,16 @@ export class Race {
       b.y += b.heaveSpeed * dt
       pitch -= b.braking ? 0.051 * speed : 0
       pitch += b.wake * 0.045
+      if (b.riding) {
+        const contact = clamp((b.deck - b.y + 0.46) / 0.46)
+        const delta = b.riding.heading - b.yaw
+        pitch = mix(pitch, Math.atan(gradient * Math.cos(delta)), contact)
+        roll = mix(roll, Math.atan(gradient * Math.sin(delta)), contact)
+        if (b.deck >= b.y) {
+          b.y = b.deck
+          b.heaveSpeed = 0
+        }
+      }
     }
     b.wake = Math.max(0, b.wake - dt * 1.92)
     b.pitchSpeed += (((pitch - b.pitch) * 321) / mass - b.pitchSpeed * 25) * dt
@@ -583,7 +553,16 @@ export class Race {
     const dx = b.x - a.x,
       dz = b.z - a.z
     const bit = 1 << b.id
-    if (dx * dx + dz * dz > 115 || Math.abs(a.y - b.y) > 1.6) {
+    if (dx * dx + dz * dz > 121) {
+      this.contacts[a.id] &= ~bit
+      return
+    }
+    // Two hulls climbing the same deck are not vertically separated by
+    // its slope. Keep measuring against the deck as the leader lifts off.
+    const ramp = a.riding ?? b.riding
+    const rise = ramp ? gradient * (dx * ramp.sin - dz * ramp.cos) : 0
+    const height = Math.abs(b.y - a.y - rise)
+    if (height > 1.85) {
       this.contacts[a.id] &= ~bit
       return
     }
@@ -591,22 +570,38 @@ export class Race {
     // Resolve the two waterlines about their shared axis, so the length
     // and direction of a contact are independent of grid order.
     const angleGap = angle(b.yaw - a.yaw)
-    const axis = a.yaw + (Math.abs(angleGap) > Math.PI / 2 ? angleGap - Math.sign(angleGap) * Math.PI : angleGap) / 2
+    const axis =
+      a.yaw + (Math.abs(angleGap) > Math.PI / 2 ? angleGap - Math.sign(angleGap) * Math.PI : angleGap) / 2
     const x = Math.cos(axis),
       z = Math.sin(axis)
     const side = dx * x + dz * z,
       along = dx * z - dz * x
-    const reach = 3.83 + Math.abs(Math.sin(angleGap)) * 2.32
-    const size = 8.22 - (reach - 3.83) * 0.72
-    const depth = Math.sqrt((side / reach) ** 2 + (along / size) ** 2)
+    const angleWidth = Math.abs(Math.sin(angleGap))
+    const reach = a.props.beam + b.props.beam + angleWidth * 2.27
+    const size = (a.props.length + b.props.length) * 0.5 - angleWidth * 1.7
+    // A rounded waterline keeps the forward sponsons solid in a glancing
+    // pass. Use its gradient for the impulse and penetration correction.
+    const u = side / reach,
+      v = along / size
+    const depth = Math.cbrt(Math.abs(u * u * u) + Math.abs(v * v * v))
     if (depth >= 1) return
-    const lateral = side / (reach * reach),
-      fore = along / (size * size)
+    // The deck tapers down at the bow and stern. During a jump the first
+    // point to overlap is seldom the canopy. Test the remaining waterline
+    // at this height, and separate by only that much on a glancing strike.
+    const flying = a.air || b.air
+    const contact = flying ? Math.sqrt(1 - (height / 1.85) ** 2) : 1
+    if (depth >= contact) {
+      this.contacts[a.id] &= ~bit
+      return
+    }
+    const lateral = (u * Math.abs(u)) / reach,
+      fore = (v * Math.abs(v)) / size
     const scale = Math.sqrt(lateral * lateral + fore * fore)
     const nx = scale ? (x * lateral + z * fore) / scale : x
     const nz = scale ? (z * lateral - x * fore) / scale : z
     const m = a.props.mass / (a.props.mass + b.props.mass)
-    const push = Math.min(1.12, (1 - depth) * (scale ? depth / scale : reach) * 0.8)
+    const push = Math.min(1.12, (contact - depth) * (scale ? (depth * depth) / scale : reach) * 0.8)
+    a.displaced = b.displaced = true
     a.x -= nx * push * (1 - m)
     a.z -= nz * push * (1 - m)
     b.x += nx * push * m
@@ -643,19 +638,39 @@ export class Race {
     for (const b of this.boats) savePose(b)
     if (this.time < 0) {
       if ((this.ticks - 1) % 120 === 0) this.emit('count', { n: Math.ceil(-this.time) })
-      for (const b of this.boats) this.float(b, STEP)
+      for (const b of this.boats) {
+        // Load the pump with the boat held at the start. No fuel or
+        // time is spent until green, even if the driver holds boost.
+        const rev = b.player
+          ? input.brake > 0.18
+            ? 0
+            : this.auto || input.boost
+              ? 1
+              : clamp(input.gas || 0)
+          : clamp(0.65 + this.level * 0.26 - b.reaction)
+        b.spool = damp(b.spool, rev, rev > b.spool ? 4.8 : 9, STEP)
+        this.float(b, STEP)
+      }
       return
     }
-    if (this.ticks === 361) this.emit('count', { n: 0 })
+    if (this.ticks === 361) {
+      for (const b of this.boats) b.launch = b.spool
+      this.emit('count', { n: 0 })
+    }
     for (const b of this.boats) {
       if (b.finish !== null) {
         this.coast(b, STEP)
         continue
       }
-      if (b.player || (this.ticks + b.id) % 2 === 0) crossWakes(b, this.boats, this.time, b.player ? STEP : STEP * 2)
-      this.move(b, b.player ? input : this.pilot(b), STEP)
+      if (b.player || (this.ticks + b.id) % 2 === 0)
+        crossWakes(b, this.boats, this.time, b.player ? STEP : STEP * 2)
+      this.move(b, b.player ? input : drivePilot(this, b), STEP)
     }
-    for (let j = 1; j < this.boats.length; j++) for (let i = 0; i < j; i++) this.collide(this.boats[i], this.boats[j])
+    for (let j = 1; j < this.boats.length; j++)
+      for (let i = 0; i < j; i++) this.collide(this.boats[i], this.boats[j])
+    // Resolve deck contact after hull separation so a shove cannot put
+    // the final position of either boat inside a ramp for a frame.
+    for (const b of this.boats) if (b.finish === null) this.settle(b, STEP)
     if (this.ticks % 4 === 1) for (const b of this.boats) leaveWake(b, this.time)
     this.order.sort((a, b) =>
       a.finish !== null || b.finish !== null ? (a.finish ?? Infinity) - (b.finish ?? Infinity) : b.d - a.d,
@@ -669,6 +684,15 @@ export class Race {
         this.announcedLead = true
         this.emit('lead')
       }
+    }
+    if (
+      this.player.previous.d < this.total - 220 &&
+      this.player.d >= this.total - 220 &&
+      !this.trial &&
+      !this.sprint
+    ) {
+      this.sprint = true
+      this.emit('sprint')
     }
     this.elapsed = this.time + STEP
     if (this.player.finish !== null) {

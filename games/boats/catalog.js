@@ -71,7 +71,11 @@ export function performanceOf(build) {
   const ratings = h.stats.map((s, i) => kits.reduce((n, k) => n + k.options[build[k.key]][2][i], s))
   return {
     ratings,
-    speed: 39 + 2.95 * ratings[0],
+    // Hull dimensions in metres, including the nozzles aft of the transom.
+    length: [9.25, 9.78, 9.07, 9.25][build.id],
+    keel: [0.59, 0.81, 0.55, 0.63][build.id],
+    beam: [1.94, 1.71, 2.39, 2.27][build.id],
+    speed: 47 + 2.08 * ratings[0],
     power: 7 + 1.77 * ratings[1],
     steering: 0.58 + 0.098 * ratings[2],
     grip: 2.4 + ratings[2] * 0.34,

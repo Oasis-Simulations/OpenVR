@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
-import { buildBoats, forLauncher, serveBoats } from '../scripts/boats.mjs'
+import { buildBoats, buildBoatsSite, serveBoats } from '../scripts/boats.mjs'
 import { STORE } from '../games/boats/catalog.js'
 
 const html = await buildBoats()
@@ -66,7 +66,8 @@ async function layout(p) {
       const id = el.dataset.action ?? el.dataset.hold ?? el.id
       if (b.left < -0.5 || b.top < -0.5 || b.bottom > innerHeight + 0.5 || b.right > innerWidth + 0.5)
         issues.push('Clipped ' + id)
-      if (!el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))) issues.push('Covered ' + id)
+      if (!el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)))
+        issues.push('Covered ' + id)
     }
     return issues
   })
@@ -85,25 +86,68 @@ async function layout(p) {
 async function jump(p, tap) {
   const remaining = await p.locator('.fuel b').evaluate((el) => parseInt(el.textContent))
   await tap()
-  await p.waitForFunction((litres) => parseInt(document.querySelector('.fuel b').textContent) <= litres - 14, remaining)
+  await p.waitForFunction(
+    (litres) => parseInt(document.querySelector('.fuel b').textContent) <= litres - 14,
+    remaining,
+  )
 }
 async function launcher() {
   const p = await browser.newPage()
   const hosted = url + 'wake-rush/'
-  await p.route(hosted, (r) => r.fulfill({ contentType: 'text/html', body: forLauncher(html) }))
+  const site = await buildBoatsSite()
+  assert.ok(site.html.length < html.length / 5, 'Hosted HTML should leave large assets outside the launch path')
+  const requests = []
+  p.on('pageerror', (error) => errors.push(error.message.slice(0, 180)))
+  await p.addInitScript(() => {
+    window.decoded = 0
+    const decode = AudioContext.prototype.decodeAudioData
+    AudioContext.prototype.decodeAudioData = async function (...args) {
+      const result = await decode.apply(this, args)
+      window.decoded++
+      return result
+    }
+  })
+  await p.route(hosted + 'assets/*', (r) => {
+    const file = r.request().url().slice(hosted.length)
+    requests.push(file)
+    const data = site.assets.get(file)
+    assert.ok(data, 'Missing hosted asset ' + file)
+    return r.fulfill({ contentType: file.endsWith('mp3') ? 'audio/mpeg' : 'image/webp', body: Buffer.from(data) })
+  })
+  await p.route(hosted, (r) => r.fulfill({ contentType: 'text/html', body: site.html }))
   await p.route(url, (r) => r.fulfill({ contentType: 'text/html', body: '<title>Simulations</title>' }))
   await p.goto(hosted)
   await phase(p, 'lobby')
   await p.waitForSelector('#load', { state: 'hidden' })
   const home = p.getByRole('link', { name: 'Back to simulations' })
   assert.equal(await home.getAttribute('href'), '/')
-  for (const [width, height] of [[1280, 720], [844, 390], [390, 844], [320, 568]]) {
+  for (const [width, height] of [
+    [1280, 720],
+    [844, 390],
+    [390, 844],
+    [320, 568],
+  ]) {
     await p.setViewportSize({ width, height })
     await layout(p)
     const logo = await home.boundingBox()
     const tools = await p.locator('.tools').boundingBox()
     assert.ok(logo.x + logo.width <= tools.x, 'Link overlaps the toolbar at ' + width)
   }
+  assert.ok(!requests.some((file) => file.endsWith('.mp3')), 'No audio downloads blocking the marina')
+  await p.setViewportSize({ width: 1152, height: 648 })
+  for (const track of [0, 1]) {
+    await press(p, 'arena:' + track)
+    await p.keyboard.down('KeyW')
+    await phase(p, 'race')
+    await p.waitForSelector('.coach.charged')
+    await p.waitForFunction((track) => window.decoded === 12 + track, track)
+    assert.equal(requests.filter((file) => file.endsWith('.mp3')).length, 12 + track)
+    await p.keyboard.up('KeyW')
+    await p.keyboard.press('Escape')
+    await press(p, 'home')
+    await phase(p, 'lobby')
+  }
+  assert.equal(requests.length, site.assets.size, 'Every hosted texture and recording requested once')
   await home.press('Enter')
   await p.waitForURL(url)
   assert.equal(await p.title(), 'Simulations')
@@ -334,8 +378,9 @@ async function chart() {
   await press(p, 'reverse')
   await press(p, 'saveCourse')
   assert.equal((await saved(p)).courses.length, 1)
-  await press(p, 'start')
   await p.keyboard.down('KeyW')
+  await phase(p, 'race')
+  await p.waitForSelector('.coach.charged')
   await p.waitForFunction(() => Number(document.querySelector('.speed').textContent) > 25)
   await p.keyboard.down('ArrowLeft')
   await frames(p, 9)
@@ -377,6 +422,7 @@ async function mobile() {
   }
   await action(p, 'start').tap()
   await p.waitForSelector('.touchPanel')
+  assert.match(await p.locator('.coach').textContent(), /yellow pedal/)
   await layout(p)
   const cdp = await p.context().newCDPSession(p)
   const buttons = async (ids, type = 'touchStart') => {
@@ -449,9 +495,9 @@ async function gamepad() {
   }
   await tap(5)
   assert.equal((await saved(p)).boat, 1)
-  await tap(9)
-  await phase(p, 'race')
   await set(7, 1)
+  await phase(p, 'race')
+  await p.waitForSelector('.coach.charged')
   await p.waitForFunction(() => Number(document.querySelector('.speed').textContent) > 24)
   await set(0, 1)
   await p.waitForSelector('.burn')
@@ -501,7 +547,8 @@ async function headset() {
   )
   const tick = () =>
     p.evaluate(async () => {
-      for (let i = 0; i < 4; i++) await new Promise((resolve) => window.session.requestAnimationFrame(() => resolve()))
+      for (let i = 0; i < 4; i++)
+        await new Promise((resolve) => window.session.requestAnimationFrame(() => resolve()))
     })
   const set = async (code, value, side = 'right') => {
     await p.evaluate(([k, v, h]) => window.device.controllers[h].updateButtonValue(k, v), [code, value, side])
@@ -520,16 +567,56 @@ async function headset() {
   await tick()
   await modal(p, 'pause')
   await p.waitForSelector('#ui', { state: 'hidden' })
+  const flick = async (x, y) => {
+    await stick(x, y)
+    await stick(0, 0)
+  }
+  // Back cancels edits and leaves the ready menu usable. Starting from
+  // setup commits exactly the choices shown on the in-headset panel.
+  await flick(0, 1)
   await tap('a-button')
-  await modal(p, '')
+  await flick(-1, 0)
+  await tap('b-button')
+  await modal(p, 'pause')
+  await tap('a-button')
+  await flick(1, 0)
+  await flick(0, 1)
+  await flick(1, 0)
+  await flick(0, 1)
+  await flick(1, 0)
+  // A single right trigger pull starts the race and charges the launch.
   await set('trigger', 1)
+  await modal(p, '')
+  await p.waitForSelector('.coach.charged', { state: 'attached' })
+  const config = await saved(p)
+  assert.deepEqual([config.difficulty, config.venue, config.boat], [2, 1, 1])
   await p.waitForFunction(() => Number(document.querySelector('.speed').textContent) > 43)
   await jump(p, () => tap('thumbstick', 'left'))
-  await set('squeeze', 1)
-  await p.waitForFunction(() => document.querySelector('.burn') !== null)
+  // No face button, no thumb movement away from the steering stick.
+  const burning = (on) => p.waitForFunction((expected) => !!document.querySelector('.burn') === expected, on)
   await stick(-0.27, 0)
+  await set('squeeze', 1, 'left')
+  await burning(true)
+  const remaining = parseInt(await p.locator('.fuel b').textContent())
+  await set('squeeze', 0.34, 'left')
+  await burning(true)
+  await p.waitForFunction((v) => parseInt(document.querySelector('.fuel b').textContent) < v, remaining)
+  assert.doesNotMatch(await p.locator('.callout').textContent(), /Back on course/)
+  await set('squeeze', 0, 'left')
+  await burning(false)
   await stick(0, 0)
+  await set('squeeze', 1)
+  await burning(true)
+  await set('trigger', 1, 'left')
+  await burning(false)
+  await set('trigger', 0, 'left')
+  await burning(true)
   await set('squeeze', 0)
+  await burning(false)
+  await set('a-button', 1)
+  await burning(true)
+  await set('a-button', 0)
+  await burning(false)
   await set('trigger', 0)
   await tap('x-button', 'left')
   await tap('y-button', 'left')
@@ -538,8 +625,12 @@ async function headset() {
   await stick(0, 1)
   await stick(0, 0)
   await tap('a-button')
-  await tap('b-button')
+  await stick(0, -1)
+  await stick(0, 0)
+  await set('a-button', 1)
   await modal(p, '')
+  await burning(false)
+  await set('a-button', 0)
   await p.evaluate(() => window.session.end())
   await p.waitForSelector('#ui', { state: 'visible' })
   await modal(p, 'pause')
@@ -547,7 +638,9 @@ async function headset() {
   await phase(p, 'lobby')
   await layout(p)
   await p.close()
-  console.log('Emulated Quest stereo race, throttle, boost, jump, stick, camera, recenter, pause and exit passed')
+  console.log(
+    'Emulated Quest stereo race, in-headset setup, trigger launch, both grips with steering, brake, jump, stick, camera, recenter, pause and exit passed',
+  )
 }
 
 try {
