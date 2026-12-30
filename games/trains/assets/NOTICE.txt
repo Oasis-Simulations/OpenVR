@@ -1,0 +1,22 @@
+Mainline train simulator, bundled artwork
+
+Skies, ground materials and plant scans
+  Poly Haven (polyhaven.com), CC0 1.0. Resized, repacked and baked into
+  sprites by scripts/trains-bake.mjs. Trunks, bark and leaf sprays of the
+  trees near the line were rebuilt from the same scans, and the palms were
+  modeled with their leaf pictures, by scripts/trains-trees.py.
+
+Close-up interior surfaces (finish-*.webp)
+  ambientCG (ambientcg.com), CC0 1.0. Repacked by scripts/trains-finish.py.
+
+Interior light (light-*.webp)
+  Original work for this project, computed with Blender Cycles by
+  scripts/trains-light.mjs.
+
+Fonts
+  Overpass, Copyright 2021 The Overpass Project Authors. SIL OFL 1.1.
+  B612 Mono, Copyright 2012 The B612 Project Authors. SIL OFL 1.1.
+
+Trains, cabs, liveries, names, stations, sounds and lines are original work
+made in code for this project. Real locomotives informed dimensions and
+performance. No railway or manufacturer has endorsed this game.

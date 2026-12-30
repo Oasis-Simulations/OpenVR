@@ -8,6 +8,10 @@ Bring a web app you control into WebXR. Start with a single panel, keep its real
 
 Run `npm ci` and `npm run dev`, then open [localhost:5173](http://localhost:5173/). Join Chef Lucia in the kitchen and cook five dishes from scratch on desktop, touch or in WebXR. Start with Caprese salad or choose another lesson in the recipe book. [Controls, techniques and headset setup](games/cooking/README.md)
 
+## Train Simulator
+
+Run `npm ci` and `npm run dev:trains`, then open [localhost:5173](http://localhost:5173/). Pick one of twelve trains, paint it, choose a line, and take the controls. Every cab has working levers, gauges and screens. You can walk back through the coaches while the train is moving. It runs on desktop, touch, gamepad and in WebXR. [Play it on Oasis VR](https://oasis-vr.vercel.app/train-simulator/) · [Trains, controls and headset setup](games/trains/README.md)
+
 ## Tops
 
 Run `npm ci` and `npm run dev:tops`, then open [localhost:5173](http://localhost:5173/). Choose your parts in the warehouse and pull the ripcord when the announcer calls “Rip!” A faster pull spins the top faster and gets it into the bowl sooner. Play against a CPU rival, pass the launcher to a friend or practice solo. [Controls, upgrades and headset setup](games/tops/README.md)

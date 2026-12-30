@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { basename } from 'node:path'
 import { build } from 'esbuild'
 import { strToU8, zipSync } from 'fflate'
 
@@ -13,22 +14,31 @@ const dist = root + 'dist/'
 // scripts, textures, fonts, audio and license notices inside the document.
 export function portableGame(folder, title, credits) {
   const source = root + 'games/' + folder + '/'
-  async function bundle(entry) {
+  async function bundle(entry, site) {
+    const loader = { '.webp': 'dataurl', '.woff2': 'dataurl', '.mp3': 'binary', '.bin': 'binary', '.svg': 'text' }
+    // The optional hosted edition can cache artwork and audio across
+    // visits. The default build still works from a single offline file.
+    if (site) loader['.mp3'] = loader['.webp'] = 'file'
     const { outputFiles } = await build({
       entryPoints: [source + entry],
       bundle: true,
       minify: true,
       write: false,
-      loader: { '.webp': 'dataurl', '.woff2': 'dataurl', '.mp3': 'binary', '.bin': 'binary', '.svg': 'text' },
+      loader,
+      ...(site && { outdir: dist, publicPath: site.base, assetNames: 'assets/[name]-[hash]' }),
       target: 'es2022',
       format: 'iife',
     })
-    return outputFiles[0].text
+    if (!site) return outputFiles[0].text
+    for (const file of outputFiles) {
+      if (basename(file.path) !== entry) site.assets.set('assets/' + basename(file.path), file.contents)
+    }
+    return outputFiles.find((file) => basename(file.path) === entry).text
   }
-  async function buildPage() {
+  async function buildPage(site) {
     const [js, css, template, ...notices] = await Promise.all([
-      bundle('main.js'),
-      bundle('game.css'),
+      bundle('main.js', site),
+      bundle('game.css', site),
       readFile(source + 'index.html', 'utf8'),
       ...credits.map((path) => readFile(source + path, 'utf8')),
       readFile(root + 'node_modules/three/LICENSE', 'utf8'),
