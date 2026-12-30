@@ -4,6 +4,12 @@ Walk into a coastal teaching kitchen and cook for Chef Lucia. The first lesson s
 
 **Hands-on cooking is on by default.** Hold the knife and swipe down through the tomato, or use a tracked controller to lift and lower the blade. To allow tap, E or trigger shortcuts for these techniques, switch off **Hands-on cooking** in Pause or Settings. Hints and clock speed are separate options.
 
+**Finding your way.** Press **A** in VR, tap the current step on a phone or press **Space** on a keyboard. You go straight to the next object with everything you’re carrying. During a timed wait, A and Space toggle fast-forward.
+
+**Cracking eggs.** Pick up the eggs and go to the bowl. The arrow shows one spot to aim for. The entire gold rim works, including the upper-right edge. In VR, lightly tap the egg down on the rim, then lift. On a screen, tap the rim or swipe down onto it. The shell opens over the center automatically. Repeat until the counter reads **3/3 eggs cracked**.
+
+**Putting things down.** Move the item over the worktop. A green outline shows where it will land. Release your grip or lift your finger there. On a screen, you can also tap an item, then tap its destination.
+
 ## Play
 
 [Play Cooking Simulator on Oasis VR](https://oasis-vr.vercel.app/cooking/). To leave the kitchen, open **Pause** and choose **Back to simulations**.
@@ -38,13 +44,13 @@ Open `http://localhost:5173/` in the headset browser. The [Android port forwardi
 | Left stick / right stick | Walk / snap turn in 30° steps |
 | A | Travel to the next item, or speed up a wait |
 | B / Y | Pause or go back / open the recipe book |
-| Grip, either hand | Reach for a handle or ingredient and hold it. Release over a destination. |
+| Grip, either hand | Reach for a handle or ingredient and hold it. Release on the green outline to place it. |
 | Grip and move | Pull or push a door or drawer. Rotate the wrist to turn a dial. |
 | Trigger | Select a menu item, operate a switch or aim at a distant object to move closer. With Hands-on cooking off, the trigger can also perform a single technique. |
 | X | Return the item in the left hand, or the right hand if the left is empty. |
 
 - **Handle the knife.** The virtual board steadies the ingredient. Lift the edge and lower it through each guide. Use a short rocking stroke for chives. Press the flat of the blade down on the peeled garlic for steak. Mince it with the edge for soup. Set the knife down on clear marble. Near an edge, it can turn to keep both blade and handle supported.
-- **Work with both hands.** Hold the bowl upright with one hand. Tap an egg at the rim, lift, and repeat. Put it down to wash your hands. Lower the whisk into the mixture and make broad sweeps. Tilt a bottle over the food, then right it before the next measure.
+- **Work with both hands.** Leave the bowl on the counter or hold it upright in your other hand as you crack the eggs. Set the bowl down to wash your hands. Lower the whisk into the mixture and make broad sweeps. Tilt a bottle over the food, then right it before the next measure.
 - **Use the skillet.** Catch the steak with the tongs, lift slightly and roll your wrist to turn it. For basting, dip the spoon in the butter at the edge of the skillet, then lift it over the steak. Insert the thermometer into the thickest part.
 - **Carry the meal.** Dip the ladle below the soup surface. Carry it level and tip it over the serving bowl. Tip over the pot to return the soup. Turn a dish with your wrist while keeping its rim level. Pouring into empty space or tipping the bowl too far spills soup and costs points. Haptics depend on the controller.
 
@@ -62,7 +68,8 @@ On supported phones, a short vibration confirms contact. A knife stroke feels st
 | Twist two fingers or drag a rim | Rotate a dish on the worktop, in your hand or at the serving counter. Twist while dragging to rotate an ingredient. Use Z and X or Shift + wheel with a mouse. |
 | Pick up a plate or bowl, then a tool | Keep the dish in the other hand. Use either held-item button to put that item down. |
 | Drag a handle or turn a dial | Pull or push doors and the drawer. Drag, twist or scroll over a knob to change the heat. Tap to cycle and Shift + E to reverse. When prompted to turn off, one guided tap shuts it off. |
-| Space / G | Find the next object or speed up a wait / open the station list. |
+| Tap the current step or press Space | Go straight to the next object. During a wait, use Space or **Speed up** to change the clock speed. |
+| G | Open the station list. |
 | 1–6 | Prep, Sink, Fridge, Stove, Oven, Serve |
 | Tab, R or B / T | Recipe book / timer |
 | Esc or P / H / M / F | Pause or go back / help / mute / fullscreen |

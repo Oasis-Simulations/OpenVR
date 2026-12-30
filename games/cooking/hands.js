@@ -1,10 +1,12 @@
 import { Quaternion, Vector3 } from 'three'
-import { COUNTER, seasonings, movable, wells, fridgeItems } from './layout.js'
+import { seasonings, movable } from './layout.js'
 import { produce } from './recipes.js'
-import { Blade, Sweep, Tilt, turnDelta, turnable, localPoint } from './motion.js'
+import { Sweep, Tilt, turnDelta, turnable, localPoint } from './motion.js'
+import { EggTap, EGG_HALF } from './eggs.js'
 import { knifeContacts } from './blade.js'
 import { SET, canLiftSteak, brothSurface } from './cooking.js'
-import { surfacePoint, flatSize } from './worktop.js'
+import { flatSize } from './worktop.js'
+import { counterPlan, transferPlan } from './placement.js'
 
 const half = Math.PI / 2
 const v = (...args) => new Vector3(...args)
@@ -21,7 +23,6 @@ export const toolTip = {
   probe: [0, 0.169, 0],
   towel: [0, 0.03, 0],
 }
-const anIngredient = (id) => wells.includes(id) || fridgeItems.includes(id)
 export const spoutHeight = {
   stock: 0.212,
   pepper: 0.234,
@@ -108,16 +109,6 @@ function covers(o, p, side) {
 function over(o, p, side = 0.027, vertical = 0.13) {
   return o && covers(o, p, side) && p.y >= o.y - o.h * 0.5 - 0.057 && p.y <= o.y + o.h * 0.5 + vertical
 }
-function onSurface(volumes, p) {
-  if (p.y > COUNTER + 0.265 || p.y < COUNTER - 0.072) return
-  const point = surfacePoint(p)
-  if (!point) return
-  for (const o of volumes.all()) {
-    if (o.y - o.h * 0.5 > COUNTER + 0.09) continue
-    if (covers(o, p, 0.025)) return
-  }
-  return point
-}
 function dialAngle(q1, q2) {
   const delta = one.copy(q1).invert().multiply(q2)
   return turnDelta(0, 2 * Math.atan2(delta.z, delta.w))
@@ -145,7 +136,7 @@ export function handActions(index, app, g, volumes, poses) {
     other = 1 - h
   const sweep = new Sweep(),
     tilt = new Tilt(),
-    blade = new Blade(),
+    egg = new EggTap(),
     knife = knifeContacts(g, volumes, pose),
     local = v(),
     inverse = new Quaternion()
@@ -170,7 +161,7 @@ export function handActions(index, app, g, volumes, poses) {
     gripControl = roll = null
     began = !!keepGrip && began
     flipped = false
-    blade.reset()
+    egg.reset()
     knife.reset()
     spillStart = null
     spoonFilled = false
@@ -251,7 +242,7 @@ export function handActions(index, app, g, volumes, poses) {
     if (handId === 'sheet' && g.open.oven && volumes.ovenMouth.distanceToPoint(pos) < 0.244) return 'oven'
     const guide = g.guide(),
       wanted = volumes.get(guide.target)
-    if (contacts.includes(guide.target) && guide.with === handId && over(wanted, pos, 0.028, 0.169))
+    if (contacts.includes(guide.target) && guide.with === handId && over(wanted, pos, 0.038, 0.24))
       return guide.target
     let best = null,
       d = Infinity
@@ -266,25 +257,41 @@ export function handActions(index, app, g, volumes, poses) {
     }
     return best
   }
+  function preview() {
+    const id = g.hands[h]
+    if (!id || !began || g.paused || pose.tracked === false) return
+    const point = toolTip[id] ? pose.tip : pose.position
+    const spot = destination(point, id)
+    const transfer = transferPlan(g, h, spot)
+    if (transfer) return transfer
+    if (spot === 'sink') return
+    // The forgiving zone just outside a vessel is for aiming food into it.
+    // It mustn't swallow a release on the clear counter beside the vessel.
+    if (spot && !toolTip[id] && !['board', 'prepMat'].includes(spot)) {
+      const vessel = volumes.get(spot)
+      if (!vessel || covers(vessel, point, 0)) return
+    }
+    let heading
+    if (flatSize[id]) {
+      const shaft =
+        id === 'knife' ? vec.set(0, 0, 1).applyQuaternion(pose.orientation) : vec.copy(pose.up).negate()
+      if (Math.hypot(shaft.x, shaft.z) > 0.2) heading = Math.atan2(shaft.x, shaft.z)
+    }
+    return counterPlan(g, volumes, h, pose.position, heading)
+  }
   function release(lost = false) {
     gripControl = null
     if (!began) return
+    const plan = !lost && preview()
     began = false
     const id = g.hands[h]
     if (!id) return
     const point = toolTip[id] ? pose.tip : pose.position
-    const spot = lost || g.paused ? null : destination(point, id)
-    // Letting go sets down a vessel or a solid. It never simulates
-    // cracking an egg, tipping a ladle, or pressing a control.
-    const transfer =
-      (anIngredient(id) && id !== 'eggs') ||
-      id === 'sheet' ||
-      id === 'plate' ||
-      id === 'pan' ||
-      id === 'pot' ||
-      (g.load[id] && id !== 'ladle') ||
-      id === 'towel'
-    if (spot && transfer) {
+    if (plan?.target === 'surface') {
+      g.placeLoose(h, plan.point, plan.yaw, volumes.blocked)
+      volumes.refresh()
+    } else if (plan) {
+      const spot = plan.target
       const inHand = spot === g.hands[other]
       if (inHand) relative(spot, point, touchPoint)
       trigger(spot, {
@@ -294,14 +301,7 @@ export function handActions(index, app, g, volumes, poses) {
       })
     }
     if (g.hands[h] === id) {
-      const p = !lost && !g.paused && (!spot || toolTip[id]) && onSurface(volumes, pose.position)
-      let heading
-      if (p && flatSize[id]) {
-        const shaft =
-          id === 'knife' ? vec.set(0, 0, 1).applyQuaternion(pose.orientation) : vec.copy(pose.up).negate()
-        if (Math.hypot(shaft.x, shaft.z) > 0.2) heading = Math.atan2(shaft.x, shaft.z)
-      }
-      if (!p || !g.placeLoose(h, p, heading)) g.putBack(h)
+      g.putBack(h)
       volumes.refresh()
     }
     reset()
@@ -357,9 +357,12 @@ export function handActions(index, app, g, volumes, poses) {
       return
     }
     if (touch === 'sink') touch = ''
-    if (id === 'eggs' && g.id === 'eggs' && relative('mix', p, local)) {
-      const hit = blade.sample(local, t, aim.set(0, 0.124, 0), 0, 0.122, 0.12)
-      if (hit) trigger('mix')
+    if (id === 'eggs' && g.id === 'eggs') {
+      aim.copy(p).addScaledVector(pose.up, EGG_HALF)
+      if (!relative('mix', aim, local)) return egg.reset()
+      const up = g.hands[other] === 'mix' ? aim.copy(pose.up).applyQuaternion(inverse).y : pose.up.y
+      const crackPoint = egg.sample(local, up, t)
+      if (crackPoint) trigger('mix', { crackPoint })
       return
     }
     const cupUp = id === 'ladle' ? vec.set(0, -0.342, 0.94).applyQuaternion(pose.orientation).y : pose.up.y
@@ -551,5 +554,5 @@ export function handActions(index, app, g, volumes, poses) {
       trigger(target)
     }
   }
-  return { reset, gripStart, release, dragControl, sample }
+  return { reset, gripStart, release, dragControl, sample, preview }
 }

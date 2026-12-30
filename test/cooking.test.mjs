@@ -19,9 +19,12 @@ import { Kitchen } from '../games/cooking/game.js'
 import { steakFinish } from '../games/cooking/cooking.js'
 import { controls } from '../games/cooking/controls.js'
 import { gestureFor } from '../games/cooking/technique.js'
+import { RIM_HEIGHT, RIM_RADIUS, rimPoint } from '../games/cooking/eggs.js'
+import { projectedLip, rimPin } from '../games/cooking/rim.js'
 import { HEAT, RECIPES, clockText } from '../games/cooking/recipes.js'
-import { mounts, stations, stationPose, walk, BOARD } from '../games/cooking/layout.js'
-import { targets, surfacePoint, cutPoint } from '../games/cooking/targets.js'
+import { mounts, stations, stationPose, walk, BOARD, COUNTER } from '../games/cooking/layout.js'
+import { targets, surfacePoint, cutPoint, positionOf } from '../games/cooking/targets.js'
+import { counterPlan, transferPlan, rayPlan } from '../games/cooking/placement.js'
 import { Blade, Sweep, Tilt, pointerMotion } from '../games/cooking/motion.js'
 import { buttonState, handActions, heldPose, poseGrip } from '../games/cooking/hands.js'
 
@@ -571,14 +574,120 @@ test('opening eggs counts one contact per lift even on successive quick taps', (
   const g = kitchen('eggs')
   until(g, (g) => g.hands[0] === 'eggs')
   const { sample, v } = tracked(g)
-  const center = v.get('mix').center
+  const center = v
+    .get('mix')
+    .center.clone()
+    .add(new Vector3(RIM_RADIUS, 0, 0))
   for (let i = 1; i <= 3; i++) {
-    sample(center.clone().add(new Vector3(0, 0.15, 0)))
+    sample(center.clone().add(new Vector3(0, 0.098, 0)))
     for (let j = 0; j < 3; j++) sample(center.clone().add(new Vector3(0, 0.061, 0)))
     assert.equal(g.cook.cracked, i)
+    assert.equal(g.notice, i + '/3 eggs cracked')
   }
   assert.equal(g.dirty, true)
   assert.equal(g.hands[0], null)
+})
+
+test('short taps work around the entire mixing bowl and report the actual shell contact', () => {
+  for (let j = 0; j < 16; j++) {
+    const g = kitchen('eggs')
+    until(g, (g) => g.guide().target === 'mix' && g.hands[0] === 'eggs')
+    const { sample } = tracked(g)
+    const contact = rimPoint((Math.PI * j) / 8)
+    const lip = new Vector3().copy(mounts.mix).add(contact)
+    const outside = new Vector3(contact.x, 0, contact.z).normalize().multiplyScalar(0.026)
+    sample(
+      lip
+        .clone()
+        .add(outside)
+        .add(new Vector3(0, 0.037, 0)),
+    )
+    sample(lip.clone().add(new Vector3(0, -0.012, 0)))
+    assert.equal(g.cook.cracked, 1, 'missed rim section ' + j)
+    const hit = g.events.find((e) => e.type === 'crack').crackPoint
+    assert.ok(new Vector3().copy(hit).distanceTo(contact) < 1e-6)
+  }
+})
+
+test('pointer targets follow the visible lip and keep the arrow upper right when the viewer walks around', () => {
+  for (const [w, h] of [
+    [360, 640],
+    [667, 375],
+    [1440, 900],
+  ]) {
+    const bowl = new Group()
+    bowl.position.copy(mounts.mix)
+    bowl.rotateY(1.34)
+    const center = bowl.position.clone().add(new Vector3(0, RIM_HEIGHT, 0))
+    const cam = new PerspectiveCamera(63, w / h, 0.02, 42)
+    const project = ({ center }) => {
+      const v = center.clone().project(cam)
+      const distance = cam.position.distanceTo(center)
+      return { x: ((1 + v.x) * w) / 2, y: ((1 - v.y) * h) / 2, distance, radius: (0.1 * h) / distance }
+    }
+    for (const side of [0, 1.6, 3.1, -1.2]) {
+      cam.position.copy(center).add(new Vector3(Math.sin(side), 0.75, Math.cos(side)))
+      cam.lookAt(center)
+      cam.updateMatrixWorld()
+      const arrow = project({ center: rimPin(bowl, cam) })
+      assert.ok(arrow.x > w / 2 && arrow.y < h / 2)
+      for (let i = 0; i < 32; i++) {
+        const edge = new Vector3()
+          .copy(rimPoint((i * Math.PI) / 16))
+          .applyQuaternion(bowl.quaternion)
+          .add(bowl.position)
+        const { x, y } = project({ center: edge })
+        for (const touch of [true, false]) {
+          assert.ok(projectedLip(bowl, project, x, y, touch, 2.17)?.tap)
+          assert.equal(projectedLip(bowl, project, x, y, touch, 0.8), undefined)
+        }
+      }
+      assert.ok(!projectedLip(bowl, project, w / 2, h / 2, false, 2.17)?.tap)
+    }
+  }
+})
+
+test('air, corners, side swipes, lost tracking, releasing and resting an egg do not crack it', () => {
+  const g = kitchen('eggs')
+  until(g, (g) => g.guide().target === 'mix' && g.hands[0] === 'eggs')
+  const { sample, hand } = tracked(g)
+  const at = (x, y, z = 0) => new Vector3().copy(mounts.mix).add(new Vector3(x, RIM_HEIGHT + y, z))
+  for (const [x, z] of [
+    [0, 0],
+    [0.118, 0.118],
+    [0.17, 0],
+  ]) {
+    sample(at(x, 0.1, z))
+    sample(at(x, 0, z))
+  }
+  sample(at(RIM_RADIUS, 0.04))
+  sample(at(RIM_RADIUS, 0.015))
+  hand.reset()
+  sample(at(RIM_RADIUS, 0))
+  sample(at(0, -0.002))
+  sample(at(RIM_RADIUS, -0.002))
+  for (let i = 0; i < 8; i++) sample(at(RIM_RADIUS, i % 2 ? 0.009 : 0))
+  assert.equal(g.use('mix', 0, { dropping: true }), false)
+  assert.equal(g.cook.cracked, 0)
+})
+
+test('egg contact follows the tilted lip in the other hand and ignores an inverted bowl', () => {
+  const g = kitchen('eggs')
+  until(g, (g) => g.guide().target === 'mix' && g.hands[0] === 'eggs')
+  assert.ok(g.grab('mix', 1))
+  const { sample, poses } = tracked(g)
+  const bowl = poses[1]
+  bowl.position.set(-0.33, 1.2, 0.1)
+  for (const tilt of [Math.PI, 0.53]) {
+    bowl.orientation.setFromAxisAngle(new Vector3(0, 0, 1), tilt)
+    for (const lift of [0.032, 0]) {
+      const tip = new Vector3(RIM_RADIUS, RIM_HEIGHT + lift, 0)
+        .applyQuaternion(bowl.orientation)
+        .add(bowl.position)
+      sample(tip, bowl.orientation)
+    }
+    assert.equal(g.cook.cracked, tilt === Math.PI ? 0 : 1)
+  }
 })
 
 test('releasing a mitt at the tray after extraction does not reinsert it', () => {
@@ -974,8 +1083,12 @@ test('a knife set down by the board rests fully on the marble and can be re-grip
   const { hand, v, sample } = tracked(g)
   hand.gripStart(v.get('knife').center.clone(), new Quaternion())
   sample(new Vector3(0.07, BOARD + 0.025, 0.475 - 0.094))
+  const landing = hand.preview()
+  assert.equal(landing.target, 'surface')
   hand.release()
   const item = g.items.knife
+  assert.deepEqual(item.loose, landing.point)
+  assert.equal(item.yaw, landing.yaw)
   assert.equal(g.hands[0], null)
   assert.equal(item.place, 'loose')
   assert.equal(item.yaw, Math.PI / 2)
@@ -992,6 +1105,101 @@ test('a knife set down by the board rests fully on the marble and can be re-grip
   hand.release(true)
   assert.equal(item.place, 'loose')
   assert.equal(item.yaw, Math.PI / 2)
+})
+test('a bowl released just beyond a counter edge settles on its predicted footprint, clear of other items', () => {
+  const g = kitchen('caprese')
+  const { v, hand, poses } = tracked(g)
+  hand.gripStart(v.get('mix').center.clone(), new Quaternion())
+  assert.equal(g.hands[0], 'mix')
+  const point = poses[0].position.set(-3.415, COUNTER + 0.31, 0)
+  const plan = hand.preview()
+  assert.equal(plan.target, 'surface')
+  assert.equal(plan.shape.round, true)
+  assert.ok(plan.point.x + plan.shape.w / 2 <= -3.49)
+  const aim = new Ray(point.clone().setY(1.5), new Vector3(0, -1, 0))
+  assert.deepEqual(rayPlan(g, v, 0, v.raycast(aim), 2.17), plan)
+  hand.release()
+  assert.equal(g.loc('mix'), 'loose')
+  assert.deepEqual(g.items.mix.loose, plan.point)
+  assert.equal(hand.preview(), undefined)
+  action(g, 'salt')
+  v.refresh()
+  const nextToBowl = counterPlan(g, v, 0, plan.point)
+  assert.ok(nextToBowl)
+  assert.ok(Math.hypot(nextToBowl.center.x - plan.center.x, nextToBowl.center.z - plan.center.z) >= 0.17)
+  assert.equal(rayPlan(g, v, 0, { id: 'surface', distance: 3.4, point: plan.point }, 2.17), undefined)
+  for (const p of [
+    { x: -1.1, z: 0.1 },
+    { x: -3.31, z: 0 },
+    { x: -3.8, z: 0, y: 1.6 },
+  ])
+    assert.equal(counterPlan(g, v, 0, { y: COUNTER, ...p }), undefined)
+})
+test('a release beside the plate fits the shaker on the ledge without seasoning the dish', () => {
+  const g = kitchen('caprese')
+  const { v, hand, poses } = tracked(g)
+  hand.gripStart(v.get('salt').center.clone(), new Quaternion())
+  assert.equal(g.hands[0], 'salt')
+  const plate = mounts.plate
+  poses[0].position.set(plate.x, COUNTER + 0.09, plate.z)
+  assert.equal(hand.preview(), undefined)
+  poses[0].position.z += plate.d / 2 + 0.02
+  const plan = hand.preview()
+  assert.equal(plan.target, 'surface')
+  assert.ok(plan.center.z - plan.shape.d / 2 > plate.z + plate.d / 2)
+  assert.ok(plan.center.z + plan.shape.d / 2 <= 0.52)
+  hand.release()
+  assert.equal(g.loc('salt'), 'loose')
+  assert.deepEqual(g.items.salt.loose, plan.point)
+  assert.equal(g.cook.salt, 0)
+})
+test('green slots match two-handed board and tray releases and never mutate the recipe while hovering', () => {
+  const g = kitchen('soup')
+  action(g, 'onion', 'board', 'garlic')
+  const first = transferPlan(g, 0, 'onion')
+  assert.equal(first.target, 'board')
+  assert.ok(g.grab('tomato', 1))
+  assert.ok(g.use('sink', 1))
+  assert.ok(g.use('board', 1, { dropping: true }))
+  const before = JSON.stringify(g)
+  const plan = transferPlan(g, 0, 'board')
+  assert.notDeepEqual(plan.center, first.center)
+  assert.equal(JSON.stringify(g), before)
+  assert.ok(g.use(plan.target, 0, { dropping: true }))
+  assert.deepEqual(positionOf(g, 'garlic'), plan.center)
+  action(g, 'lemon')
+  const tray = transferPlan(g, 0, 'prepMat')
+  assert.equal(tray.target, 'prepMat')
+  assert.ok(g.use(tray.target, 0, { dropping: true }))
+  assert.deepEqual(positionOf(g, 'lemon'), tray.center)
+  action(g, 'basil', 'prepMat', 'fridge', 'butter', 'prepMat', 'chives', 'prepMat', 'mozzarella')
+  assert.equal(transferPlan(g, 0, 'prepMat'), undefined)
+  assert.equal(transferPlan(g, 0, 'board'), undefined)
+})
+test('placement predictions obey hygiene, heat, vessel and tool rules in all five recipes', () => {
+  for (const recipe of RECIPES) {
+    const g = kitchen(recipe.id)
+    const seen = new Set()
+    for (let j = 0; j < 180 && !g.completed; j++) {
+      const { target, with: held } = g.guide()
+      if (held && g.hands[0] === held) {
+        const before = JSON.stringify(g)
+        const plan = transferPlan(g, 0, target)
+        assert.equal(JSON.stringify(g), before, recipe.id + ' / ' + target)
+        if (plan) seen.add(plan.target)
+        if (['knife', 'whisk', 'ladle', 'eggs', 'oil', 'spoon', 'probe', 'stock'].includes(held))
+          assert.equal(plan, undefined)
+        if (['steak', 'salmon', 'eggs'].includes(held) || g.dirty || g.load[held])
+          assert.equal(counterPlan(g, targets(g), 0, { x: -3.8, y: 1.02, z: 0 }), undefined)
+      }
+      next(g)
+    }
+    assert.equal(g.completed.score, 100)
+    assert.ok(seen.has('board') && seen.has('counter'), recipe.id + ' ' + [...seen])
+    if (recipe.id === 'soup') assert.ok(seen.has('pot') && seen.has('rearPot'))
+    if (recipe.id === 'steak') assert.ok(seen.has('rest') && seen.has('pan'))
+    if (recipe.id === 'salmon') assert.ok(seen.has('sheet') && seen.has('oven'))
+  }
 })
 test('loose tools follow the wrist in open space and cannot be laid across the sink or under the board', () => {
   const g = kitchen('caprese')

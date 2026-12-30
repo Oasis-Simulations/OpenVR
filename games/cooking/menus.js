@@ -119,11 +119,11 @@ const hints = [
   ],
   [
     'Travel',
-    'Use 1–6 or tap the station name to move. Space finds your next station. During a wait, Space speeds up the kitchen clock.',
+    'Tap the current step or press Space to go straight to what you need. You keep what you’re holding. During waits, Space speeds up time.',
   ],
   [
     'Pick up & place',
-    'Click or tap an item, then its destination. You can also drag between them. E uses the highlighted object. Q or a right click puts it back.',
+    'Tap an item, then tap where you want it. Or drag it and release on green. E uses the highlighted object. Q or a right click puts it back.',
   ],
   [
     'Knife & utensils',
@@ -149,11 +149,11 @@ const headsetHints = [
   ],
   [
     'Move & turn',
-    'Walk with the left stick. Flick the right stick to snap-turn. Press A to travel to the next object, or point at a distant object and pull the trigger.',
+    'Left stick to walk. Right stick to turn. Press A to go straight to what you need. During waits, A speeds up time.',
   ],
   [
     'Reach & grip',
-    'Hold Grip near an item to carry it. Release over a work surface to put it down. Return it with X. Either hand can use tools.',
+    'Hold Grip to carry an item. Release on green to set it down. Press X to put it back. Either hand can use tools.',
   ],
   [
     'Use a tool',

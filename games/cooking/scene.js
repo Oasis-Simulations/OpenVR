@@ -6,6 +6,7 @@ import { applyLighting } from './baked.js'
 import { makeRoom } from './room.js'
 import { fixtures } from './fixtures.js'
 import { plate, bowl, bottle, utensil, tray, skillet } from './equipment.js'
+import { RIM_HEIGHT, RIM_RADIUS } from './eggs.js'
 import { food } from './food.js'
 import { stations, mounts, movable, tools, seasonings, wells } from './layout.js'
 
@@ -82,7 +83,7 @@ export function makeModel(id, options = {}) {
     bottle(obj, id === 'stoveSalt' ? 'salt' : id === 'stoveOil' ? 'oil' : id, 0, 0, 0)
   else if (id === 'sheet') tray(obj, 0, 0, 0, 0.514, 0.369, metal(), true)
   else if (id === 'plate') plate(obj, 0, 0, 0, 0.157, options.deep)
-  else if (id === 'mix') bowl(obj, 0, 0, 0, 0.122, 0.127, 0x619e92)
+  else if (id === 'mix') bowl(obj, 0, 0, 0, RIM_RADIUS, RIM_HEIGHT, 0x619e92)
   else if (id === 'pot' || id === 'pan') skillet(obj, 0, 0, 0, id === 'pot', id === 'pot' ? 0 : -1.04)
   else obj.add(food(id, options))
   return batch(obj)

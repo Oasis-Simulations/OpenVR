@@ -224,7 +224,7 @@ export function guidance(g) {
       if (herbs) return herbs
       step = 1
       if (c.cracked < 3)
-        return use('eggs', 'mix', 'Tap an egg on the counter and open it into the bowl.', 'Crack egg', {
+        return use('eggs', 'mix', 'Tap the top rim of the bowl. Lift for the next egg.', 'Crack egg', {
           meter: [c.cracked, 3],
           gesture: 'crack',
         })

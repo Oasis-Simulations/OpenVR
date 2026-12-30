@@ -4,6 +4,7 @@ import { brothSurface } from './cooking.js'
 import { pointerMotion } from './motion.js'
 import { cutPoint, positionOf } from './targets.js'
 import { toolTip, spoutHeight } from './hands.js'
+import { projectedLip } from './rim.js'
 
 import { gestureFor } from './technique.js'
 
@@ -50,7 +51,7 @@ export function pointerWork(app, view, g, volumes, visuals, project, cast, targe
   function begin(a, hit) {
     const kind = gestureFor(g, hit.id)
     if (!kind || !hit.center || hit.id === 'board') return
-    const center = kind === 'cut' ? cutProjection(hit) : project(hit)
+    const center = kind === 'cut' ? cutProjection(hit) : kind === 'crack' ? hit.lip?.screen : project(hit)
     if (!center) return
     const cut = kind === 'cut' || kind === 'crack'
     const radius = Math.max(cut ? 24 : 19, center.radius)
@@ -58,6 +59,7 @@ export function pointerWork(app, view, g, volumes, visuals, project, cast, targe
     motion.sy = a.y
     motion.tool = g.hands[0]
     motion.target = hit.id
+    motion.lip = hit.lip
     motion.hold = a.drag
     motion.approach = a.lead === hit
     a.motion = motion
@@ -142,8 +144,9 @@ export function pointerWork(app, view, g, volumes, visuals, project, cast, targe
       accuracy = clamp(1 - Math.hypot(to.x - food.x, to.z - food.z) / 0.072, 0, 1)
       if (Math.abs(error) > spread * 0.99) m.valid = false
     } else if (kind === 'crack') {
-      to.y = base.y + 0.136 + 0.12 * (1 - depth)
-      to.x += 0.076
+      const bowl = view.items.mix
+      to.copy(m.lip.local).applyQuaternion(bowl.quaternion).add(bowl.position)
+      to.y += 0.065 * (1 - depth)
     } else if (kind === 'pour') {
       roll =
         depth *
@@ -184,10 +187,24 @@ export function pointerWork(app, view, g, volumes, visuals, project, cast, targe
     }
     if (!hit || !m.valid) return
     m.attempted = true
-    if (app.use(target, 0, { accuracy, physical: true, explicitPour: kind === 'pour' })) m.did++
+    if (
+      app.use(target, 0, {
+        accuracy,
+        physical: true,
+        explicitPour: kind === 'pour',
+        crackPoint: m.lip?.local,
+      })
+    )
+      m.did++
     // Keep the tool under the finger until release, even when the
     // measured portion is complete or the next ingredient becomes active.
     if (g.hands[0] !== tool) visuals.gestures[0] = null
   }
-  return { begin, track, leadIn }
+  function eggTarget(hit, x, y, touch, reach) {
+    if (g.hands[0] !== 'eggs' || g.id !== 'eggs') return hit
+    const lip = projectedLip(view.items.mix, project, x, y, touch, reach)
+    if (!lip || (hit && hit.id !== 'mix' && hit.distance < lip.screen.distance - 0.14)) return hit
+    return { ...targetVolume('mix'), distance: lip.screen.distance, lip }
+  }
+  return { begin, track, leadIn, eggTarget }
 }

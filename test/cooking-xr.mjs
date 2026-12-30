@@ -105,9 +105,24 @@ async function caprese({ move, btn, tap, travel, grip, release, requireState, p 
   await travel()
   await move(0.018, 1.05, -0.597)
   await requireState({ task: 'board', right: 'tomato', left: '' })
+  // Walk away with the tomato, turn once while holding the stick over,
+  // then use A to return to the exact next work area without dropping it.
+  await move(0.1, 1.35, -0.32)
+  const stick = (h, x, y) =>
+    p.evaluate(([h, x, y]) => window.device.controllers[h].updateAxes('thumbstick', x, y), [h, x, y])
+  await stick('left', 1, 0)
+  await p.waitForFunction(() => document.getElementById('kitchen').dataset.station === 'prep')
+  await stick('left', 0, 0)
+  await stick('right', 1, 0)
+  await requireState({ heading: '-30', right: 'tomato' })
+  await requireState({ heading: '-30', task: 'board' })
+  await stick('right', 0, 0)
   await travel()
+  await requireState({ heading: '0', station: 'prep', right: 'tomato' })
+  await move(-0.144, 1.032, -0.544)
+  await requireState({ placement: 'board' })
   await release(-0.144, 1.032, -0.544)
-  await requireState({ task: 'knife', right: '' })
+  await requireState({ task: 'knife', right: '', placement: '' })
   // Lift the blade edge between strokes. Never press the trigger to cut.
   async function slice(x, z) {
     await grip(0.2, 1.028, -0.477)
@@ -145,6 +160,8 @@ async function caprese({ move, btn, tap, travel, grip, release, requireState, p 
       [0.029, -0.497],
     ]) {
       await grip(x, 1.038, z)
+      await move(0.536, 1.186, -0.52)
+      await requireState({ placement: 'plate' })
       await release(0.536, 1.186, -0.52)
     }
     await requireState({ task: j === 3 ? 'basil' : 'tomato', left: 'plate' })
@@ -539,9 +556,62 @@ async function hot(driver, index) {
     await prep('chives', 0, [-0.069, -0.026, 0.005, 0.032, 0.056], true)
     await take('eggs')
     const [x, y, z] = await approach('mix')
-    for (let j = 0; j < 3; j++) {
-      await move(x, y + 0.244, z + 0.05)
-      await move(x, y + 0.136, z + 0.05)
+    // Record what reaches the device APIs. Keep Web Audio playing and
+    // forward pulses to IWER when the profile has an actuator.
+    await p.evaluate(() => {
+      window.eggPulses = []
+      window.eggSounds = []
+      const pad = Array.from(window.session.inputSources).find((s) => s.handedness === 'right').gamepad
+      const motor = pad.hapticActuators[0]
+      Object.defineProperty(pad, 'hapticActuators', {
+        value: [
+          {
+            pulse(strength, ms) {
+              if (strength === 0.5 && ms === 34) window.eggPulses.push(ms)
+              return motor?.pulse(strength, ms) ?? Promise.resolve(true)
+            },
+          },
+        ],
+      })
+      const start = AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        const result = start.apply(this, args)
+        if (args[1] === 8.19 || args[1] === 10.32) window.eggSounds.push(args[1])
+        return result
+      }
+    })
+    const feedback = () => p.evaluate(() => [window.eggPulses.length, window.eggSounds.slice()])
+    if (process.env.COOKING_CAPTURES)
+      await p.screenshot({ path: process.env.COOKING_CAPTURES + '/xr-egg-guide.png' })
+    // IWER positions the pointing ray, not the centre of the palm.
+    // Measure their offset and aim the *visible egg* at the lip.
+    const gripOffset = await p.evaluate(
+      () =>
+        new Promise((resolve) =>
+          window.session.requestAnimationFrame((_, frame) => {
+            const right = Array.from(window.session.inputSources).find((s) => s.handedness === 'right')
+            const { x, y, z } = frame.getPose(right.gripSpace, right.targetRaySpace).transform.position
+            resolve({ x, y, z })
+          }),
+        ),
+    )
+    const egg = (dx, height, dz) =>
+      move(x + dx - gripOffset.x, y + height + 0.01 - gripOffset.y, z + dz + 0.05 - gripOffset.z)
+    // A tap over the hollow center cannot hit the ceramic. Then use
+    // short taps on the upper right, far left, and near edge.
+    await egg(0, 0.16, 0)
+    await egg(0, 0.127, 0)
+    await requireState({ cracked: '0' })
+    assert.deepEqual(await feedback(), [0, []])
+    for (const [j, dx, dz] of [
+      [1, 0.086, -0.086],
+      [2, -0.122, 0],
+      [3, 0, 0.122],
+    ]) {
+      await egg(dx, 0.148, dz)
+      await egg(dx, 0.127, dz)
+      await requireState({ cracked: String(j) })
+      assert.deepEqual(await feedback(), [j, Array(j).fill([8.19, 8.19, 10.32]).flat()])
     }
     await put()
     await select('soap')

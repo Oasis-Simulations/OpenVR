@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { EGG_HALF, EGG_WIDTH } from './eggs.js'
 import {
   TAU,
   PI,
@@ -211,12 +212,12 @@ function eggs(p, n) {
   for (let i = 0; i < n; i++) {
     const g = new T.SphereGeometry(1, 18, 14)
     sculpt(g, (x, y, z) => [
-      x * 0.025 * (1 - 0.15 * y),
-      y * 0.032,
-      z * 0.025 * (1 - 0.15 * y),
+      x * EGG_WIDTH * (1 - 0.15 * y),
+      y * EGG_HALF,
+      z * EGG_WIDTH * (1 - 0.15 * y),
       color([0xf0ba80, 0xd98b50, 0xffdeb2][i % 3]),
     ])
-    mesh(p, g, paint(0xf7d6b2, 'rind'), (i - (n - 1) / 2) * 0.0495, 0.032, 0, [0.09 * i, 0, -0.11])
+    mesh(p, g, paint(0xf7d6b2, 'rind'), (i - (n - 1) / 2) * 0.0495, EGG_HALF, 0, [0.09 * i, 0, -0.11])
   }
 }
 function greens(p, kind, variant, cut) {

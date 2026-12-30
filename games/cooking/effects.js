@@ -16,6 +16,123 @@ import {
 import { mounts, clamp } from './layout.js'
 import { brothSurface } from './cooking.js'
 import { cutPoint } from './targets.js'
+import { RIM_RADIUS, RIM_HEIGHT, rimPoint } from './eggs.js'
+import { rimPin } from './rim.js'
+
+// A rounded footprint in metres. One reusable plane per hand, including
+// the translucent fill and the darker edge for light marble.
+export function landingGuide(root) {
+  const size = new T.Vector2()
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms: { size: { value: size }, radius: { value: 0 } },
+    vertexShader: `
+      varying vec2 p;
+      uniform vec2 size;
+      void main() {
+        p = position.xy * (size + 0.032);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 0.0, 1.0);
+      }`,
+    fragmentShader: `
+      varying vec2 p;
+      uniform vec2 size;
+      uniform float radius;
+      void main() {
+        vec2 q = abs(p) - 0.5 * size + radius;
+        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+        float aa = max(fwidth(d), 0.0005);
+        float edge = 1.0 - smoothstep(0.005, 0.005 + aa, abs(d));
+        float line = 1.0 - smoothstep(0.0025, 0.0025 + aa, abs(d));
+        vec3 green = mix(vec3(0.02, 0.78, 0.29), vec3(0.005, 0.14, 0.061), edge);
+        float alpha = max(0.25 * (1.0 - smoothstep(0.0, aa, d)), edge);
+        gl_FragColor = vec4(mix(green, vec3(0.2, 1.0, 0.36), line), alpha);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const pad = new T.Mesh(new T.PlaneGeometry(1, 1), mat)
+  root.add(pad)
+  pad.renderOrder = 5
+  return (plan, items) => {
+    pad.visible = !!plan
+    if (!plan) return
+    const { shape, center, vessel, yaw, lift } = plan
+    size.set(shape.w, shape.d)
+    mat.uniforms.radius.value = Math.min(shape.round ? 0.3 : 0.022, shape.w / 2, shape.d / 2)
+    if (vessel) {
+      pad.position.set(0, lift, 0).applyQuaternion(items[vessel].quaternion).add(items[vessel].position)
+      pad.quaternion.copy(items[vessel].quaternion)
+    } else {
+      pad.position.copy(center)
+      pad.position.y += 0.004
+      pad.rotation.set(0, yaw, 0)
+    }
+    pad.rotateX(-half)
+  }
+}
+
+function eggGuide(root) {
+  const guide = group(root)
+  const outline = group(guide)
+  const bright = (color, opacity = 1) =>
+    new T.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      toneMapped: false,
+      side: T.DoubleSide,
+    })
+  const glow = bright(0xffb000)
+  for (const [size, mat, order] of [
+    [0.014, glow, 4],
+    [0.006, bright(0xcd6405), 5],
+    [0.0045, bright(0xffcb24), 6],
+    [0.002, bright(0xfff6b0), 7],
+  ]) {
+    const layer = mesh(outline, new T.TorusGeometry(RIM_RADIUS, size, 8, 72), mat, 0, RIM_HEIGHT + 0.002, 0, [
+      half,
+      0,
+      0,
+    ])
+    layer.renderOrder = order
+  }
+  const arrow = group(guide)
+  const shape = new T.Shape()
+  shape.moveTo(0, 0)
+  for (const [x, y] of [
+    [-24, 25],
+    [-9, 25],
+    [-9, 51],
+    [9, 51],
+    [9, 25],
+    [24, 25],
+  ])
+    shape.lineTo(x, y)
+  shape.closePath()
+  const tip = new T.ShapeGeometry(shape)
+  for (const [scale, color, order] of [
+    [1.24, 0x663a0e, 8],
+    [1.13, 0xfff9d8, 9],
+    [1, 0xffb30f, 10],
+  ]) {
+    const m = mesh(arrow, tip, bright(color), 0, (1 - scale) * 0.025, 0)
+    m.scale.setScalar(scale * 0.001)
+    m.renderOrder = order
+  }
+  return (visible, bowl, camera, t) => {
+    guide.visible = visible
+    if (!visible) return
+    outline.position.copy(bowl.position)
+    outline.quaternion.copy(bowl.quaternion)
+    const pulse = 0.5 + 0.5 * Math.cos(t * 5)
+    glow.opacity = 0.14 + 0.2 * pulse
+    rimPin(bowl, camera, arrow.position)
+    arrow.position.y += 0.015 + pulse * 0.038
+    arrow.quaternion.setFromRotationMatrix(camera.matrixWorld)
+  }
+}
 
 function crackedEgg(root) {
   const assembly = group(root)
@@ -65,8 +182,11 @@ function crackedEgg(root) {
     if (!action) return
     const k = action.progress
     const f = clamp((k - 0.12) * 2.9, 0, 1)
-    assembly.position.copy(bowl.position)
-    assembly.position.y += 0.236 - 0.051 * Math.sin(Math.PI * k)
+    const contact = action.crackPoint ?? rimPoint(-Math.PI / 4)
+    const lift = 1 - (1 - Math.min(1, k / 0.32)) ** 2
+    assembly.position.set(contact.x * (1 - lift), RIM_HEIGHT + 0.025 + 0.072 * lift, contact.z * (1 - lift))
+    assembly.position.applyQuaternion(bowl.quaternion).add(bowl.position)
+    assembly.quaternion.copy(bowl.quaternion)
     for (let i = 0; i < 2; i++) {
       const side = i ? 1 : -1
       halves[i].position.x = side * f * 0.057
@@ -76,7 +196,7 @@ function crackedEgg(root) {
     crumb.visible = k > 0.14 && k < 0.33
     crumb.scale.setScalar(0.42 + k * 2)
     const drop = clamp((k - 0.22) / 0.47, 0, 1)
-    const dy = -0.124 * drop * drop
+    const dy = -0.169 * drop * drop
     const a = ((n - 1) * TAU) / 3
     yolk.visible = k > 0.19 && drop < 1
     yolk.position.set(Math.cos(a) * 0.039 * drop, dy, Math.sin(a) * 0.039 * drop)
@@ -196,6 +316,7 @@ function steam(root, id) {
 }
 export function effects(root, g) {
   const egg = crackedEgg(root)
+  const highlightEgg = eggGuide(root)
   const left = burner(root, 'pan'),
     right = burner(root, 'pot')
   const steamPan = steam(root, 'pan'),
@@ -236,7 +357,7 @@ export function effects(root, g) {
     const m = cylinder(dash, marker, 0, 0, k * 0.014, 0.0014, 0.008, 0.0014, 6, [half, 0, 0])
     m.renderOrder = 6
   }
-  function update(t, actions, volumes, items, gestures, grip) {
+  function update(t, actions, volumes, items, gestures, grip, camera) {
     const c = g.cook
     left(c.heat.left, t)
     right(c.heat.right, t)
@@ -280,6 +401,12 @@ export function effects(root, g) {
     )
     const guide = g.guide(),
       v = volumes.get(guide.target)
+    highlightEgg(
+      g.assist && !g.paused && g.held('eggs') && g.id === 'eggs',
+      items.mix,
+      camera,
+      g.motion ? t : 0,
+    )
     dash.visible = g.assist && guide.gesture === 'cut' && guide.with === 'knife' && !!v
     if (dash.visible) {
       const id = guide.target

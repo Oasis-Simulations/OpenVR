@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { rayPlan } from './placement.js'
 import { enterXR, supports } from '../../src/xr.ts'
 import { group, vec } from './geometry.js'
 import { clamp, walk, stationPose, nearestStation } from './layout.js'
@@ -82,6 +83,7 @@ export function createXR(app, view, g, volumes, visuals) {
     action,
     enter,
     rig: root,
+    heading: () => worldYaw,
     go(id, focus) {
       request = { id, focus }
     },
@@ -98,6 +100,7 @@ export function createXR(app, view, g, volumes, visuals) {
     unavailable = !ok
   })
   function resetInputs(release = false) {
+    visuals.placements.fill(null)
     for (const hand of hands) {
       if (release) hand.events.release(true)
       hand.events.reset()
@@ -320,12 +323,18 @@ export function createXR(app, view, g, volumes, visuals) {
     if (press.grip) events.dragControl(position, orientation)
     if (press.get('trigger') && hit?.id) {
       if (hit.distance > 1.98 && hit.id !== 'surface') app.go(hit.station, hit.id)
-      else if (hit.distance <= 1.98) app.use(hit.id, h, { point: volumes.relative(hit.id, hit.point) })
+      else if (hit.distance <= 1.98) {
+        const plan = rayPlan(g, volumes, h, hit, 1.98)
+        if (hit.id !== 'surface') app.use(hit.id, h, { point: volumes.relative(hit.id, hit.point) })
+        else if (plan)
+          app.use('surface', h, { point: plan.point, heading: plan.yaw, blocked: volumes.blocked })
+      }
     } else if (!press.trigger && !press.get('grip') && !press.released) events.sample(t)
     poseGrip(hand.pose, g.hands[h], position, orientation, h, g.items[g.hands[h]])
     return g.menu !== wasOpen
   }
   function frame(frame, dt, t) {
+    visuals.placements.fill(null)
     if (!frame || !session || session.visibilityState === 'hidden') return
     const space = renderer.xr.getReferenceSpace()
     if (!space) return
@@ -379,7 +388,13 @@ export function createXR(app, view, g, volumes, visuals) {
       if (execute(hand, t)) break
     }
     device.activeTarget = focus?.hit
-    ui.render(head, device.activeTarget, focus?.h || 0)
+    for (const hand of hands) {
+      if (!hand.seen || !g.hands[hand.h] || g.paused) continue
+      visuals.placements[hand.h] = hand.press.grip
+        ? hand.events.preview()
+        : rayPlan(g, volumes, hand.h, hand.hit, 1.98)
+    }
+    ui.render(head, device.activeTarget, focus?.h || 0, visuals.placements)
   }
   function action(e) {
     if (e.type === 'start') hands.forEach((h) => h.events.reset())
@@ -388,8 +403,11 @@ export function createXR(app, view, g, volumes, visuals) {
     if (['alarm', 'serve', 'progress', 'ready'].includes(e.type))
       hands.forEach((h) => vibrate(h.pad, 0.34, e.type === 'progress' ? 48 : 156))
     if (e.type === 'switch' || e.type === 'door') hands.forEach((h) => vibrate(h.pad, 0.17, 29))
-    if (e.hand !== undefined)
-      vibrate(hands[e.hand].pad, e.type === 'cut' ? 0.61 : 0.26, e.type === 'cut' ? 50 : 30)
+    if (e.hand !== undefined) {
+      const pad = hands[e.hand].pad
+      if (e.type === 'crack') vibrate(pad, 0.5, 34)
+      else vibrate(pad, e.type === 'cut' ? 0.61 : 0.26, e.type === 'cut' ? 50 : 30)
+    }
   }
   return device
 }

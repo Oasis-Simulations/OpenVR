@@ -2,7 +2,7 @@ import { Box3, Vector3, Ray } from 'three'
 import { mounts, wells, fridgeItems, BOARD, COUNTER, timerButtons } from './layout.js'
 
 import { canLoadOven } from './cooking.js'
-import { surfacePoint, flatSize } from './worktop.js'
+import { surfacePoint, flatSize, widths, depths, worktopObstacles } from './worktop.js'
 
 export { surfacePoint }
 
@@ -38,22 +38,6 @@ const baseCentered = [
   'rearPan',
 ]
 const hiddenPlaces = ['pan', 'pot', 'mix', 'sheet', 'plate']
-const widths = {
-  tomato: 0.126,
-  onion: 0.117,
-  garlic: 0.115,
-  basil: 0.16,
-  lemon: 0.139,
-  rosemary: 0.166,
-  eggs: 0.172,
-  asparagus: 0.251,
-  chives: 0.194,
-  butter: 0.095,
-  mozzarella: 0.116,
-  steak: 0.252,
-  salmon: 0.184,
-}
-const depths = { asparagus: 0.109, chives: 0.092, rosemary: 0.084, eggs: 0.105, steak: 0.163, garlic: 0.087 }
 const boardSlots = [
   [-0.164, 0.16],
   [0.008, 0.319],
@@ -197,6 +181,7 @@ export function targets(g) {
     ['spatula', 1.077, 1.179, -0.235, 0.117, 0.261, 0.133],
   ]
   const contact = []
+  let blocked
   function refresh() {
     volumes.clear()
     contact.length = 0
@@ -246,6 +231,7 @@ export function targets(g) {
         bounds: new Box3().setFromCenterAndSize(center, v(w, h, d)),
       })
     }
+    blocked = worktopObstacles(contact)
   }
   function raycast(ray, hand = 0, max = 5.4) {
     let answer,
@@ -286,7 +272,7 @@ export function targets(g) {
     if (held && ray.direction.y < -0.01) {
       const d = (COUNTER - ray.origin.y) / ray.direction.y
       if (d > 0.025 && d < best) {
-        const point = surfacePoint(ray.at(d, cursor))
+        const point = surfacePoint(ray.at(d, cursor), !answer && g.canRest(hand) ? 0.105 : 0)
         if (point) return { ...point, point, id: 'surface', distance: d }
       }
     }
@@ -326,6 +312,9 @@ export function targets(g) {
     relative,
     get: (id) => volumes.get(id),
     all: () => volumes.values(),
+    get blocked() {
+      return blocked
+    },
     ovenMouth,
   }
 }

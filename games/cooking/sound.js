@@ -50,7 +50,7 @@ export function kitchenAudio(g) {
     source.connect(name)
     return source
   }
-  function start(src, start, end, volume = 1, rate = 1, loop = false) {
+  function start(src, start, end, volume = 1, rate = 1, loop = false, delay = 0) {
     if (!src || !master) return null
     const node = ctx.createBufferSource(),
       gain = on(ctx.createGain(), master)
@@ -63,7 +63,7 @@ export function kitchenAudio(g) {
       node.loopStart = start
       node.loopEnd = end
       node.start(0, start)
-    } else node.start(0, start, Math.max(0.01, end - start))
+    } else node.start(ctx.currentTime + delay, start, Math.max(0.01, end - start))
     return {
       node,
       gain: gain.gain,
@@ -153,6 +153,11 @@ export function kitchenAudio(g) {
         play(7.51, 8.13, 1.29, 0.99 + Math.random() * 0.12)
         break
       case 'crack':
+        // Two close shell snaps, then the wet drop as the halves open.
+        play(8.19, 8.33, 1.42, 1.34)
+        start(buffer, 8.19, 8.37, 0.95, 1.78, false, 0.048)
+        start(buffer, 10.32, 10.63, 0.75, 1.36, false, 0.24)
+        break
       case 'flip':
         play(8.19, 8.67, 1.64, 1.17)
         break

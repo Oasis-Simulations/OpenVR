@@ -64,7 +64,7 @@ export const RECIPES = [
       ],
       [
         'Crack three eggs',
-        'Tap each egg against a flat surface and open it into the mixing bowl. Discard the shells. Wash your hands with soap and water.',
+        'Tap each egg on the top rim of the mixing bowl. The shell opens over the bowl. Lift for the next egg, then wash your hands with soap and water.',
       ],
       [
         'Beat with salt',

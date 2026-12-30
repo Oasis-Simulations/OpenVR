@@ -140,7 +140,7 @@ export class Kitchen {
     const inspecting = id === 'plate' && this.menu === 'inspect' && item?.place === 'pass'
     if (!item || (this.paused && !inspecting) || !Number.isFinite(angle)) return
     const yaw = turnDelta(0, item.yaw + angle)
-    if (item.place === 'loose' && !supportedRest(id, item.loose, yaw, false)) return
+    if (item.place === 'loose' && !supportedRest(id, item.loose, yaw, false, [], item.cuts)) return
     item.yaw = yaw
     // Asymmetric handles and cut portions rotate about a point offset
     // from the centre of the picking volume.
@@ -335,7 +335,7 @@ export class Kitchen {
     const item = this.items[id]
     item.place = place || item.from || 'home'
     if (['board', 'prepMat'].includes(item.place)) this.allocate(item, item.place)
-    if (!place && item.place === 'loose' && !supportedRest(id, item.loose, item.yaw, false)) {
+    if (!place && item.place === 'loose' && !supportedRest(id, item.loose, item.yaw, false, [], item.cuts)) {
       item.yaw = item.restYaw
     }
     if (item.withMitt) {
@@ -418,8 +418,8 @@ export class Kitchen {
       )
     return true
   }
-  placeLoose(hand, point, heading) {
-    if (this.dirty || this.washing || this.paused || !point) return false
+  canRest(hand) {
+    if (this.dirty || this.washing || this.paused || ruined(this.cook)) return false
     const id = this.hands[hand]
     if (
       !id ||
@@ -432,13 +432,18 @@ export class Kitchen {
       (id === 'sheet' && this.cook.degrees.sheet > 52)
     )
       return false
+    return true
+  }
+  placeLoose(hand, point, heading, blocked) {
+    if (!this.canRest(hand)) return false
+    const id = this.hands[hand]
     const item = this.items[id]
-    const rest = supportedRest(id, point, heading ?? item.yaw)
+    const rest = supportedRest(id, point, heading ?? item.yaw, true, blocked, item.cuts)
     if (!rest) return false
     item.loose = rest.point
     item.yaw = rest.yaw
     this.store(hand, 'loose')
-    this.emit('place', { id, hand })
+    this.emit('place', { id, hand, place: 'loose' })
     return true
   }
   place(hand, place, details = {}) {
@@ -609,14 +614,16 @@ export class Kitchen {
     this.feedback(amount + ' · ' + lower(id), 'good', 1.6)
     return true
   }
-  bowl(hand) {
+  bowl(hand, options = {}) {
     const id = this.hands[hand],
       c = this.cook
     if (this.id !== 'eggs') return this.feedback('The mixing bowl is used for the herb scramble.')
     if (id === 'eggs' && c.cracked < 3) {
+      if (options.dropping) return this.feedback('Hold the egg and tap the top rim of the bowl.')
       c.cracked++
       this.dirty = true
-      this.emit('crack', { id, hand, target: 'mix' })
+      this.emit('crack', { id, hand, target: 'mix', crackPoint: options.crackPoint })
+      this.feedback(c.cracked + '/3 eggs cracked', 'good', 1.1)
       if (c.cracked === 3) {
         this.store(hand, 'mix')
       }
@@ -1136,6 +1143,8 @@ export class Kitchen {
     // A direct pickup remains possible when another item is in the hand,
     // e.g. the finished plate while still holding the pepper mill.
     if (this.willPickUp(target, id, options)) return this.grab(target, hand)
+    if (target === 'surface' && id && point)
+      return this.placeLoose(hand, point, options.heading, options.blocked)
     if (target === 'plate' && (raw.includes(id) || id === 'eggs'))
       return this.feedback('Keep raw foods separate from the serving plate.', 'warn')
     if (options.dropping && id === 'knife') return false
@@ -1189,7 +1198,7 @@ export class Kitchen {
     if (target === 'mix' && id && ['eggs', 'whisk'].includes(id)) {
       if (!options.dropping && id === 'whisk' && c.whisk >= 5 && this.guide().target === 'mix')
         return this.grab('mix', hand)
-      return this.bowl(hand)
+      return this.bowl(hand, options)
     }
     if (target === 'pan') return this.skillet(hand)
     if (target === 'pot') return this.pot(hand)
@@ -1205,7 +1214,6 @@ export class Kitchen {
         return this.feedback('Set the food down or return the utensil first.')
       return this.grab(target, hand)
     }
-    if (target === 'surface' && id && point) return this.placeLoose(hand, point)
     return this.feedback(this.guide().text)
   }
 }

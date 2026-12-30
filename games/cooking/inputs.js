@@ -14,6 +14,8 @@ import { turnDelta, turnable, localPoint } from './motion.js'
 import { pointerWork } from './manipulation.js'
 import { gestureFor, instructions } from './technique.js'
 import { toolTip } from './hands.js'
+import { rimPin } from './rim.js'
+import { rayPlan, transferPlan } from './placement.js'
 
 const REACH = 2.17
 const now = () => performance.now() * 0.001
@@ -30,7 +32,7 @@ const pulse = {
   door: 16,
   switch: 7,
   cut: 23,
-  crack: 19,
+  crack: 34,
   stir: 6,
   scoop: 12,
   baste: 9,
@@ -58,6 +60,7 @@ const moves = [
 export function desktopInput(app, view, g, volumes, visuals) {
   const { pose, camera, renderer } = view
   const canvas = renderer.domElement
+  const ticket = document.getElementById('ticket')
   let hover = null,
     press = null,
     point = null,
@@ -70,7 +73,14 @@ export function desktopInput(app, view, g, volumes, visuals) {
   const keys = new Set()
   function project(o) {
     if (!o?.center) return
-    const center = o.pin ?? o.center
+    const landing = visuals.placements[0]
+    const slot = landing?.target === o.id && (o.id === 'board' || o.id === 'prepMat')
+    const center =
+      o.id === 'mix' && g.hands[0] === 'eggs'
+        ? rimPin(view.items.mix, camera)
+        : slot
+          ? direction.copy(landing.center)
+          : (o.pin ?? o.center)
     const v = xz.copy(center).project(camera)
     if (v.z >= 1 || v.z < 0) return
     const w = canvas.clientWidth,
@@ -79,7 +89,14 @@ export function desktopInput(app, view, g, volumes, visuals) {
       y = (1 - v.y) * h * 0.5
     const distance = center.distanceTo(camera.position)
     const radius = Math.abs((o.w * h) / (4 * Math.tan((camera.fov * Math.PI) / 360) * distance))
-    return { x, y, radius, distance, visible: x > 16 && x < w - 16 && y > 20 && y < h - 30 }
+    return {
+      x,
+      y,
+      radius,
+      distance,
+      landing: !!landing && landing.target === o.id,
+      visible: x > 16 && x < w - 16 && y > 20 && y < h - 30,
+    }
   }
   function cast(x, y) {
     pointer.set((2 * x) / canvas.clientWidth - 1, 1 - (2 * y) / canvas.clientHeight)
@@ -135,6 +152,7 @@ export function desktopInput(app, view, g, volumes, visuals) {
     if (g.paused) return
     if (press?.motion) return targetVolume(press.hit.id)
     if (press?.drag) return hover
+    if (hover?.id === 'surface' && visuals.placements[0]?.target === 'surface') return hover
     if (press?.moved) return
     if (hover && hover.id !== 'surface') return hover
     const guide = g.guide()
@@ -166,9 +184,10 @@ export function desktopInput(app, view, g, volumes, visuals) {
       const yaw = Math.atan2(-direction.x, -direction.z),
         pitch = Math.atan2(direction.y, Math.hypot(direction.x, direction.z))
       const yawDiff = Math.atan2(Math.sin(yaw - start.yaw), Math.cos(yaw - start.yaw))
-      const fit = Math.max(0.08, Math.min(0.44, camera.aspect * 0.285))
+      // Keep the whole working area in view on both sides of the target.
+      const fit = Math.max(0.035, Math.min(0.2, camera.aspect * 0.14))
       pose.yaw += yawDiff - clamp(yawDiff, -fit, fit)
-      pose.pitch += pitch - start.pitch - clamp(pitch - start.pitch, -0.19, 0.15)
+      pose.pitch += pitch - start.pitch - clamp(pitch - start.pitch, -0.14, 0.1)
     }
     bob = 0
     view.updateCamera()
@@ -192,6 +211,12 @@ export function desktopInput(app, view, g, volumes, visuals) {
   }
   function apply(hit, opts = {}) {
     if (!hit) return false
+    const plan = rayPlan(g, volumes, 0, hit, REACH)
+    if (hit.id === 'surface') {
+      if (!plan) return g.feedback('Use the clear counter or the highlighted destination.')
+      return app.use('surface', 0, { point: plan.point, heading: plan.yaw, blocked: volumes.blocked })
+    }
+    if (plan && (opts.dropping || !g.willPickUp(hit.id, plan.id, opts))) hit = { ...hit, id: plan.target }
     const { id } = hit
     const distance = hit.distance ?? hit.center.distanceTo(camera.position)
     if (distance > REACH && id !== 'surface') {
@@ -279,6 +304,7 @@ export function desktopInput(app, view, g, volumes, visuals) {
     }
     hover = point = null
     visuals.pointers[0].drag = null
+    visuals.placements[0] = null
     visuals.gestures[0] = null
     visuals.pull = null
     canvas.classList.remove('dragging')
@@ -391,7 +417,7 @@ export function desktopInput(app, view, g, volumes, visuals) {
       chooseTwist(press, pointAt(x, y))
       return
     }
-    const hit = ray(x, y, isTouch)
+    const hit = work.eggTarget(ray(x, y, isTouch), x, y, isTouch, REACH)
     const id = hit?.id
     const near = hit && hit.distance <= REACH
     const a = (press = {
@@ -414,7 +440,7 @@ export function desktopInput(app, view, g, volumes, visuals) {
       work.begin(a, hit)
       if (dial(id)) a.knob = { x, y }
       if (door(id) && !(id === 'oven' && g.held('sheet'))) a.door = { id, start: g.open[id] }
-      if (turnable(id) && g.loc(id) !== 'oven' && !a.motion) {
+      if (turnable(id) && g.loc(id) !== 'oven' && !a.motion && !(id === 'mix' && g.hands[0] === 'eggs')) {
         const p = project(hit)
         if (p && Math.hypot(x - p.x, y - p.y) > 0.49 * p.radius)
           a.rim = { id, p, angle: angle(p, a), start: pointAt(x, y) }
@@ -474,6 +500,7 @@ export function desktopInput(app, view, g, volumes, visuals) {
     a.x = x
     a.y = y
     const distance = Math.hypot(x - a.dx, y - a.dy)
+    if (a.motion?.kind === 'crack') a.motion.drift = Math.max(a.motion.drift || 0, distance)
     const id = a.hit?.id
     if (!a.moved) {
       if (distance < (a.touch ? 8 : 4)) return
@@ -529,6 +556,7 @@ export function desktopInput(app, view, g, volumes, visuals) {
     }
     if (a.drag) {
       setPointer(x, y, true)
+      hover = work.eggTarget(hover, x, y, a.touch, REACH)
       if (hover?.distance <= REACH && gestureFor(g, hover.id) && !a.twist) work.begin(a, hover)
       return
     }
@@ -561,6 +589,19 @@ export function desktopInput(app, view, g, volumes, visuals) {
       return
     }
     if (a.knob && a.tuned) return
+    // A fingertip commonly drifts several pixels on a tap. Allow that
+    // wobble, but never turn a completed swipe or a drag into a second egg.
+    if (
+      a.motion?.kind === 'crack' &&
+      !a.drag &&
+      !a.motion.attempted &&
+      a.motion.lip.tap &&
+      Math.max(a.motion.drift || 0, Math.hypot(e.clientX - a.dx, e.clientY - a.dy)) <= (a.touch ? 14 : 6) &&
+      g.hands[0] === 'eggs'
+    ) {
+      app.use('mix', 0, { physical: true, crackPoint: a.motion.lip.local })
+      return
+    }
     if (a.motion && (a.moved || a.motion.did || a.motion.attempted)) {
       if (!a.motion.attempted && g.assist) g.feedback(instructions[a.motion.kind])
       return
@@ -597,7 +638,8 @@ export function desktopInput(app, view, g, volumes, visuals) {
           'frontPot',
           'rearPot',
         ].includes(hit.id) ||
-        g.loc(hit.id) === 'board'
+        g.loc(hit.id) === 'board' ||
+        g.loc(hit.id) === 'prepMat'
       ) {
         if (gestureFor(g, hit.id, 0, { dropping: true })) return
         apply(hit, { dropping: true })
@@ -744,6 +786,7 @@ export function desktopInput(app, view, g, volumes, visuals) {
     })
   }
   function frame(dt) {
+    visuals.placements.fill(null)
     if (g.paused) return
     if (g.hands[1] === 'mix' && g.guide().with === 'mix' && !press) {
       g.putBack(0, true)
@@ -783,6 +826,15 @@ export function desktopInput(app, view, g, volumes, visuals) {
       camera.updateMatrixWorld()
     }
     if (point && !press?.motion) hover = ray(point.x, point.y)
+    if (g.hands[0] && !press?.motion && (!press?.moved || press.drag)) {
+      // On a touchscreen the finger may be up between pick and place.
+      // Leave the receiving slot lit until the user aims somewhere else.
+      const goal = !point && g.assist && g.guide()
+      visuals.placements[0] =
+        goal && goal.with === g.hands[0] && !needsFocus(goal)
+          ? transferPlan(g, 0, goal.target)
+          : rayPlan(g, volumes, 0, hover, REACH)
+    }
     canvas.style.cursor = press?.moved ? 'grabbing' : hover ? 'pointer' : 'grab'
   }
   function needsFocus(guide) {
@@ -790,6 +842,12 @@ export function desktopInput(app, view, g, volumes, visuals) {
       p = project(o)
     if (!p?.visible || p.distance > REACH) return true
     if (camera.aspect < 1.02 && (p.y < 139 || p.y > canvas.clientHeight - 96)) return true
+    // A reachable tool can be behind the lesson card in landscape.
+    // Offer a single jump to bring the tool clear of the card.
+    if (p.x < canvas.clientWidth * 0.65 && p.y < canvas.clientHeight * 0.65) {
+      const rect = ticket.getBoundingClientRect()
+      if (p.x < rect.right + 10 && p.y < rect.bottom + 10) return true
+    }
     return false
   }
   function highlight(id) {

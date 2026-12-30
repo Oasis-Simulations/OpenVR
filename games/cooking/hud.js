@@ -1,4 +1,4 @@
-import { stations, clamp } from './layout.js'
+import { stations, clamp, nameOf } from './layout.js'
 import { actionName, handTitle, stateText, targetTitle } from './controls.js'
 import { clockText } from './recipes.js'
 import { gestureFor } from './technique.js'
@@ -12,7 +12,7 @@ const gestures = {
   stir: 'Stir in circles',
   pour: 'Hold to pour',
   flip: 'Swipe up',
-  crack: 'Swipe down',
+  crack: 'Tap the rim',
   dip: 'Dip down',
 }
 function movement(g, gesture) {
@@ -30,6 +30,7 @@ export function hud(app, view, g) {
         <span class="stepHeading"><span id="step"></span><strong id="chapter"></strong></span>
         <span id="goal" aria-live="polite"></span>
         <span id="meter" hidden><span><span id="filled"></span></span><b></b></span>
+        <span id="travel">${i('pin', 15)}<strong id="destination"></strong><kbd>Space</kbd>${i('link', 17)}</span>
       </button>
     </section>
     <section id="actions">
@@ -55,7 +56,7 @@ export function hud(app, view, g) {
     </section>
     <div id="bindings"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Move</span><span>${i('mouse', 18)}Drag to look</span><span><kbd>E</kbd>Interact</span><span><kbd>Q</kbd>Put back</span></div>
     ${button('help', i('help', 20) + '<span>Controls</span>', 'Controls (H)', 'glass help')}
-    <div id="stick"><b></b></div>
+    <div id="stick" aria-label="Drag the stick to walk. Drag the view to look around."><b></b><span>Walk</span></div>
     </div>
     <div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true" aria-label="Kitchen menu"></section></div>`
 
@@ -221,13 +222,24 @@ export function hud(app, view, g) {
     )
     write('step', 'Step ' + (guide.step + 1) + '/' + count)
     write('chapter', guide.title)
-    write('goal', g.assist || g.cook.danger === 3 ? guide.text : g.recipe.chapters[guide.step][1])
+    const cracking = g.assist && guide.gesture === 'crack' && guide.target === 'mix'
+    write(
+      'goal',
+      cracking
+        ? 'Tap the gold rim or swipe down onto it.'
+        : g.assist || g.cook.danger === 3
+          ? guide.text
+          : g.recipe.chapters[guide.step][1],
+    )
     hide('meter', !guide.meter || !g.assist)
     if (guide.meter) {
       const [n, total] = guide.meter
       set('filled', 'width', Math.round(clamp(n / total, 0, 1) * 100) + '%')
-      const amount =
-        total <= 9 ? Math.floor(n) + ' / ' + total : Math.floor(clamp(n / total, 0, 1) * 100) + '%'
+      const amount = cracking
+        ? n + '/3 eggs cracked'
+        : total <= 9
+          ? Math.floor(n) + ' / ' + total
+          : Math.floor(clamp(n / total, 0, 1) * 100) + '%'
       if (values.amount !== amount) {
         ui.meter.lastChild.textContent = amount
         values.amount = amount
@@ -239,31 +251,39 @@ export function hud(app, view, g) {
     const focus = p.needsFocus(guide)
     const waiting = guide.wait
     const jump = g.assist && focus && !waiting
+    // Keep one travel button in the same place through the whole lesson.
+    const destination = !g.assist
+      ? 'Find next step'
+      : focus || app.currentStation() !== guide.station
+        ? 'Go to ' + stations[guide.station].name
+        : 'Focus on ' + nameOf(guide.target).toLowerCase()
+    write('destination', destination)
+    if (ui.travel.dataset.away !== String(jump)) ui.travel.dataset.away = String(jump)
+    if (ui.task.title !== destination) ui.task.title = destination
+    hide('travel', !!waiting)
     const gesture =
       !focus && guide.with && g.hands[0] === guide.with && (gestureFor(g, guide.target) || guide.gesture)
     const held = g.hands[0]
-    const label = jump
-      ? 'Go to ' + stations[guide.station].name
-      : waiting
-        ? g.hurry
-          ? 'Normal speed'
-          : 'Speed up'
-        : gesture
-          ? g.handsOn
-            ? movement(g, gesture)
-            : guide.verb
-          : ''
-    const action = jump ? 'hint' : waiting ? 'hurry' : 'interact'
+    const label = waiting
+      ? g.hurry
+        ? 'Normal speed'
+        : 'Speed up'
+      : gesture && !(g.handsOn && gesture === 'crack')
+        ? g.handsOn
+          ? movement(g, gesture)
+          : guide.verb
+        : ''
+    const action = waiting ? 'hurry' : 'interact'
     if (label) {
       put(
         'shortcut',
         button(
           action,
-          i(jump ? 'pin' : waiting ? 'fast' : guide.gesture === 'cut' ? 'knife' : 'hand', 18) +
+          i(waiting ? 'fast' : guide.gesture === 'cut' ? 'knife' : 'hand', 18) +
             '<span>' +
             label +
             '</span>' +
-            (jump || waiting ? '<kbd>Space</kbd>' : g.handsOn ? '' : '<kbd>E</kbd>'),
+            (waiting ? '<kbd>Space</kbd>' : g.handsOn ? '' : '<kbd>E</kbd>'),
           '',
           'glass',
         ),
@@ -321,6 +341,7 @@ export function hud(app, view, g) {
     const key = motion && !far ? '' : '<kbd>E</kbd>'
     put('tag', `<b>${targetTitle(g, id)}</b><span>${key}${verb}</span>`)
     ui.target.classList.toggle('suggested', id === guide.target && g.assist)
+    ui.target.classList.toggle('landing', aim.landing)
     const wide = ui.tag.offsetWidth
     // A tag above a burner knob can cover the food just as it begins
     // browning. Place it on the oven front whenever there is room.

@@ -28,7 +28,7 @@ import { cutPoint, positionOf } from './targets.js'
 import { food } from './food.js'
 import { digital } from './fixtures.js'
 import { browning, eggStage, fishStage, brothLevel, steakFaces } from './cooking.js'
-import { effects } from './effects.js'
+import { effects, landingGuide } from './effects.js'
 import { bowlSurface, drops, stirredContents } from './liquid.js'
 import { clockText } from './recipes.js'
 import { createChef } from './instructor.js'
@@ -84,6 +84,9 @@ export function presentation(view, g, volumes) {
   ]
   const grip = [null, null]
   const gestures = [null, null]
+  const placements = [null, null]
+  const guides = [landingGuide(root), landingGuide(root)]
+  const settling = new Map()
   const piles = { tomato: group(root), mozzarella: group(root) }
   for (const id of movable) {
     const m = mounts[id]
@@ -229,12 +232,27 @@ export function presentation(view, g, volumes) {
   }
   function action(e) {
     if (e.type === 'start') {
+      settling.clear()
       actions.fill(null)
       last.stage = undefined
       gestures.fill(null)
       for (const vessel of Object.values(flow)) vessel.reset()
     }
     if (e.type === 'spill') spill.splash(e.point)
+    if (
+      e.type === 'place' &&
+      g.motion &&
+      ['loose', 'board', 'prepMat', 'rear', 'pass', 'home'].includes(e.place)
+    ) {
+      const obj = items[e.id]
+      if (obj)
+        settling.set(e.id, {
+          t: 0,
+          from: obj.position.clone(),
+          orientation: obj.quaternion.clone(),
+          place: e.place,
+        })
+    }
     if (e.type === 'serve') {
       chef.approve()
       actions.fill(null)
@@ -250,6 +268,7 @@ export function presentation(view, g, volumes) {
     actions[e.hand] = {
       id,
       physical: e.physical,
+      crackPoint: e.crackPoint,
       hand: e.hand,
       type: e.type,
       target,
@@ -491,17 +510,52 @@ export function presentation(view, g, volumes) {
     controls.bell.scale.y = g.completed ? 1 - 0.19 * Math.sin(t * 15) ** 2 : 1
     turn.visible = false
     const m = volumes.get(hover)
-    if (m && m.id !== 'surface' && !noHold.includes(m.id) && m.w < 0.55 && m.id !== 'chef') {
+    const marked = (hover === 'mix' && g.held('eggs')) || placements.some((p) => p?.target === hover)
+    if (m && !marked && m.id !== 'surface' && !noHold.includes(m.id) && m.w < 0.55 && m.id !== 'chef') {
       turn.visible = true
       turn.position.set(m.x, m.y - m.h * 0.45 + 0.006, m.z)
       if (wells.includes(m.id) && g.loc(m.id) === 'home') turn.position.y = COUNTER + 0.02
       turn.scale.set(m.w * 7, 1, m.d * 7)
       strobe.opacity = 0.65 + 0.24 * Math.sin(t * 4)
     }
+    for (const [id, drop] of settling) {
+      if (g.loc(id) !== drop.place) {
+        settling.delete(id)
+        continue
+      }
+      const obj = items[id],
+        end = positionOf(g, id)
+      // Ease the last few centimetres to rest. A distant pointer drop
+      // should never sweep a knife through the rest of the kitchen.
+      if (!g.paused) drop.t = g.motion ? Math.min(drop.t + dt / 0.16, 1) : 1
+      const offset = temp.copy(drop.from).sub(end)
+      offset.y = clamp(offset.y, 0.028, 0.145)
+      offset.clampLength(0, 0.16)
+      obj.position.copy(end).addScaledVector(offset, (1 - drop.t) ** 2)
+      if (end.flat) {
+        // Roll the utensil flat before its handle meets the counter. Keep
+        // the fitted angle, even when it turned to fit a narrow ledge.
+        drop.rest ??= obj.quaternion.clone()
+        const k = Math.min(1, drop.t * 1.6)
+        obj.quaternion.slerpQuaternions(drop.orientation, drop.rest, 1 - (1 - k) ** 2)
+        obj.position.y += 0.045 * Math.sin(Math.PI * k)
+      }
+      if (drop.t >= 1) settling.delete(id)
+      renderer.shadowMap.needsUpdate = true
+    }
+    for (let h = 0; h < 2; h++) guides[h](g.paused ? null : placements[h], items)
     chef.update(t, dt, renderer.xr.isPresenting ? view.player.position : camera.position, g)
     settleBowl(items.plate, content.plate, c.plate.soup, g.held('plate'), dt)
     spill.update(dt)
-    return fx.update(t, actions, volumes, items, gestures, grip)
+    return fx.update(
+      t,
+      actions,
+      volumes,
+      items,
+      gestures,
+      grip,
+      renderer.xr.isPresenting ? renderer.xr.getCamera() : camera,
+    )
   }
   return {
     set pull(v) {
@@ -512,6 +566,7 @@ export function presentation(view, g, volumes) {
     pointers,
     grip,
     gestures,
+    placements,
     chef,
   }
 }

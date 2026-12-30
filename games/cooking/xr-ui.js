@@ -178,8 +178,8 @@ function menuPanel(panel, g, app, images) {
     case 'help':
       ;[
         ['Move', 'Left stick to walk. Right stick to snap-turn.'],
-        ['Travel', 'A takes you to the next object. B toggles this menu.'],
-        ['Pick up', 'Hold Grip, then release over the work surface. X returns tools.'],
+        ['Travel', 'Press A to go to the next step. During waits, A speeds up time.'],
+        ['Pick up', 'Hold Grip. Release on green to set down. X puts it back.'],
         [
           'Use',
           g.handsOn
@@ -324,7 +324,7 @@ function menuPanel(panel, g, app, images) {
 const up = vec(0, 1, 0)
 export function spatialUI(root, app, g, volumes) {
   const sheet = panel(root, 1000, 760, 1.16, 220),
-    ticket = panel(root, 700, 422, 0.58, 210)
+    ticket = panel(root, 700, 480, 0.58, 210)
   const voice = panel(root, 780, 166, 0.64, 208)
   const tag = panel(root, 600, 108, 0.275, 206)
   const marker = new T.Mesh(
@@ -365,7 +365,7 @@ export function spatialUI(root, app, g, volumes) {
     ticket.mesh.visible = !g.menu
     sheet.mesh.position.set(0, -0.075, -1.23).applyQuaternion(q).add(home)
     sheet.mesh.quaternion.copy(q)
-    ticket.mesh.position.set(-0.531, 0.09, -1.04).applyQuaternion(q).add(home)
+    ticket.mesh.position.set(-0.531, 0.066, -1.04).applyQuaternion(q).add(home)
     ticket.mesh.quaternion.copy(q)
     ticket.mesh.rotateY(0.453)
     voice.mesh.position.set(0.23, 0.321, -1.139).applyQuaternion(q).add(home)
@@ -373,7 +373,7 @@ export function spatialUI(root, app, g, volumes) {
     voice.mesh.rotateY(-0.2)
     voice.mesh.rotateX(0.272)
   }
-  function render(head, active, h) {
+  function render(head, active, h, placements) {
     marker.visible = tag.mesh.visible = voice.mesh.visible = false
     const next = g.guide()
     if (g.menu) {
@@ -400,7 +400,14 @@ export function spatialUI(root, app, g, volumes) {
       return
     }
     menuKey = ''
-    const advice = g.noteTime > 0 ? g.notice : g.assist ? next.text : g.recipe.chapters[next.step][1]
+    const cracking = g.assist && next.gesture === 'crack' && next.target === 'mix'
+    const advice = cracking
+      ? 'Tap down anywhere on the gold rim. Lift for the next egg.'
+      : g.noteTime > 0
+        ? g.notice
+        : g.assist
+          ? next.text
+          : g.recipe.chapters[next.step][1]
     const caption = g.caption && g.caption.until > performance.now() ? g.caption.text : ''
     if (caption) {
       voice.mesh.visible = true
@@ -417,6 +424,7 @@ export function spatialUI(root, app, g, volumes) {
     const meter = next.meter ? Math.round(clamp(next.meter[0] / next.meter[1], 0, 1) * 100) : 0
     const time = clockText(g.timer.remaining)
     const hands = [handTitle(g, 1), handTitle(g, 0)].filter(Boolean).join('   /   ')
+    const placing = placements.some(Boolean)
     const key = [
       g.id,
       next.step,
@@ -427,6 +435,7 @@ export function spatialUI(root, app, g, volumes) {
       heat,
       time,
       hands,
+      placing,
       g.hurry,
       g.assist,
       g.timer.done,
@@ -444,6 +453,7 @@ export function spatialUI(root, app, g, volumes) {
       const p = (next.step + (next.meter ? meter / 100 : 0.2)) / g.recipe.chapters.length
       background(26, 125, Math.max(9, p * 648), 7, orange, 3)
       text(next.step + 1 + '. ' + next.title, 28, 169, 30)
+      if (cracking) text(g.cook.cracked + '/3 eggs cracked', 674, 169, 24, orange, 820, 'right')
       const long = advice.length > 93
       lines(
         advice,
@@ -469,24 +479,37 @@ export function spatialUI(root, app, g, volumes) {
       button('pause', 'Menu · B', 24, 335, 170, 65)
       button('book', 'Recipes', 208, 335, 153, 65)
       button(
-        next.wait ? 'hurry' : g.assist ? 'hint' : 'stations',
+        next.wait ? 'hurry' : 'hint',
         next.wait
           ? g.hurry
-            ? 'Normal speed'
-            : 'Speed up'
+            ? 'A · Normal speed'
+            : 'A · Speed up'
           : g.assist
-            ? 'Find · ' + stations[next.station].name + '   A'
-            : 'Stations',
+            ? 'A · Go to ' + stations[next.station].name
+            : 'A · Next station',
         375,
         335,
         302,
         65,
         true,
       )
+      background(24, 420, 652, 2, '#e3dfd1', 1)
+      text('Left stick · Walk', 28, 449, 22, slate, 770)
+      text('Right stick · Turn', 250, 449, 22, slate, 770)
+      text(
+        placing ? 'Release on green' : hands ? 'X · Put back' : 'Grip · Pick up',
+        672,
+        449,
+        22,
+        green,
+        810,
+        'right',
+      )
       draw()
     }
     const target = active || (g.assist && volumes.get(next.target))
     if (!target || !target.center || target.id === 'surface') return
+    if ((cracking && target.id === 'mix') || placements.some((p) => p?.target === target.id)) return
     const hit = !!active,
       o = target
     anchor.copy(o.center)

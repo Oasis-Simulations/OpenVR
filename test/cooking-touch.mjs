@@ -15,6 +15,19 @@ function project(p, station, id, dx = 0, dy = 0, dz = 0) {
   return [(v.x + 1) * width * 0.5, (1 - v.y) * height * 0.5]
 }
 
+// Capture requests only. Motor strength and timing are device dependent.
+async function recordPulses(p) {
+  await p.evaluate(() => {
+    window.pulses = []
+    Object.defineProperty(navigator, 'vibrate', {
+      value: (ms) => {
+        window.pulses.push(ms)
+        return true
+      },
+    })
+  })
+}
+
 // Exercise the real browser's pointer capture, hit tests and gesture
 // routing. Dispatch through Chromium's touch input, never through game APIs.
 export async function touchMotions({ open, frame, state, dot }) {
@@ -121,8 +134,10 @@ export async function touchMotions({ open, frame, state, dot }) {
     await command('hint')
     await tap(await dot(p, 'sink'))
     await command('hint')
+    await check({ right: 'tomato', placement: 'board' })
+    await snap('green-board')
     await tap(await dot(p, 'board'))
-    await check({ task: 'knife' })
+    await check({ task: 'knife', placement: '' })
     const knife = await dot(p, 'knife')
     // A slightly shaky grab over the board must not swing the blade.
     await start(knife)
@@ -132,17 +147,7 @@ export async function touchMotions({ open, frame, state, dot }) {
     assert.equal(await p.locator('#meter b').textContent(), '0 / 3')
     const [x, y] = await dot(p, 'tomato')
     const before = (await state(p)).progress
-    // Capture vibration requests. Real motor strength and timing are
-    // device dependent, but only a successful contact should pulse.
-    await p.evaluate(() => {
-      window.pulses = []
-      Object.defineProperty(navigator, 'vibrate', {
-        value: (ms) => {
-          window.pulses.push(ms)
-          return true
-        },
-      })
-    })
+    await recordPulses(p)
     const pulses = () => p.evaluate(() => window.pulses)
     await tap([x + 136, y + 10])
     await start([x + 135, y])
@@ -320,6 +325,23 @@ export async function touchMotions({ open, frame, state, dot }) {
     assert.ok(await p.locator('#dialog.timer').evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
     await command('run')
     assert.ok((await p.locator('#clock').textContent()) !== '00:00')
+    await p.setViewportSize({ width: 390, height: 844 })
+    await travel('prep')
+    // Drag the knife to the narrow strip of marble in front of the
+    // board. It should lie down flat and still be reachable by touch.
+    const knifeHome = project(p, 'prep', 'knife')
+    const front = project(p, 'prep', 'board', 0.07, -0.044, 0.255)
+    await start(knifeHome)
+    await path(knifeHome, front)
+    await frame(p)
+    await check({ right: 'knife', placement: 'surface' })
+    await snap('knife-landing')
+    await release()
+    await check({ right: '', placement: '' })
+    await p.waitForTimeout(250)
+    await snap('knife-set-down')
+    await tap(front)
+    await check({ right: 'knife' })
     console.log(
       'Touch knife strokes, release handoff, two-finger turns, joystick isolation and appliance drags passed',
     )
@@ -392,6 +414,49 @@ export async function touchLessons({ open, frame, state, dot }) {
   const seen = new Set()
   const swipe = async (s, kind, r) => {
     const [x, y] = await dot(p, s.task)
+    if (kind === 'crack') {
+      const cracked = Number(s.cracked)
+      assert.match(s.goal, /gold rim/i)
+      assert.equal(await p.locator('#meter b').textContent(), cracked + '/3 eggs cracked')
+      const pulses = () => p.evaluate(() => window.pulses.filter((ms) => ms === 34).length)
+      const before = await pulses()
+      if (!cracked) {
+        await snap('eggs-rim')
+        await press(x, y)
+        await input('touchCancel')
+        await frame(p)
+        assert.equal((await state(p)).cracked, '0')
+        assert.equal(await pulses(), before)
+        await p.touchscreen.tap(x, y)
+      } else if (landscape) {
+        // Check the actual ceramic away from the arrow, from an oblique
+        // view where the bowl is at the far right of the screen.
+        await cmd('stations')
+        await cmd('go:prep')
+        const [sx, sy] =
+          cracked === 1
+            ? project(p, 'prep', 'mix', -0.122, 0.127)
+            : project(p, 'prep', 'mix', 0, 0.127, 0.122)
+        await press(sx, sy)
+        if (cracked === 1) await move(sx + 11, sy - 3)
+        else await move(sx, sy + 36)
+        await input('touchEnd')
+      } else {
+        // A short swipe and a one-sample approach from above the lip.
+        await press(x, y - (cracked === 2 ? 32 : 0))
+        await move(x, y + 17)
+        await input('touchEnd')
+      }
+      await frame(p)
+      assert.equal((await state(p)).cracked, String(cracked + 1))
+      assert.equal(await pulses(), before + 1)
+      if (!cracked) {
+        await snap('eggs-split')
+        await p.waitForTimeout(595)
+        await snap('eggs-one')
+      }
+      return
+    }
     const X = r * (s.task === 'mix' ? 0.57 : 0.48),
       Y = X * 0.43
     if (kind === 'stir') {
@@ -413,12 +478,7 @@ export async function touchLessons({ open, frame, state, dot }) {
           await p.waitForTimeout(215)
         } else await p.waitForTimeout(695)
       } else {
-        const dy =
-          kind === 'flip'
-            ? -Math.max(29, r * 0.83)
-            : kind === 'cut' || kind === 'crack'
-              ? 36
-              : Math.max(15, r * 0.49)
+        const dy = kind === 'flip' ? -Math.max(29, r * 0.83) : kind === 'cut' ? 36 : Math.max(15, r * 0.49)
         for (let i = 1; i <= 4; i++) await move(x, y + (dy * i) / 4)
       }
     }
@@ -431,6 +491,7 @@ export async function touchLessons({ open, frame, state, dot }) {
     await frame(p)
   }
   try {
+    await recordPulses(p)
     await cmd('pause')
     await cmd('toggle:handsOn')
     assert.equal((await state(p)).handsOn, 'false')
@@ -499,8 +560,8 @@ export async function touchLessons({ open, frame, state, dot }) {
           )
           continue
         }
-        if (s.shortcut === 'hint') {
-          await tap('#shortcut button')
+        if (s.away) {
+          await tap('#travel')
           continue
         }
         assert.equal(s.object, s.task, JSON.stringify(s))

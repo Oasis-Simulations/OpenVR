@@ -169,14 +169,19 @@ export function pointerMotion(kind, x, y, radius, t) {
       motion.sweep.reset()
       return false
     }
-    if (kind === 'cut' || kind === 'crack') {
-      const drop = clamp(radius * 0.58, 14, kind === 'cut' ? 26 : 32)
+    if (kind === 'crack') {
+      const drop = clamp(radius * 0.35, 10, 16)
+      motion.valid = Math.abs(px - x) <= Math.max(16, radius * 0.43) && py >= y - 78
+      motion.depth = clamp((py - motion.sy) / Math.max(drop, y - motion.sy), 0, 1)
+      return !motion.did && motion.valid && motion.depth === 1
+    } else if (kind === 'cut') {
+      const drop = clamp(radius * 0.58, 14, 26)
       // Sample the crossing, even on touch screens that report just one
       // movement for a fast cut. A horizontal entry below the food cannot
       // count as a downward crossing. Re-arm only above the last stroke.
       const top = Math.max(72, radius * 1.93)
       const crossed = motion.lifted && motion.sy <= y + radius * 1.12 && py - motion.sy >= drop
-      motion.valid = Math.abs(dx) < (kind === 'cut' ? 1 : 1.19) && py >= y - top && (dy < 1.98 || crossed)
+      motion.valid = Math.abs(dx) < 1 && py >= y - top && (dy < 1.98 || crossed)
       if (!motion.valid) {
         motion.lifted = false
         motion.sy = py

@@ -23,7 +23,7 @@ const state = (p) =>
       goal: el('goal').innerText,
       note: el('message').hidden ? '' : el('message').innerText,
       object: el('target').hidden ? '' : el('tag').dataset.object,
-      shortcut: el('shortcut').hidden ? '' : el('shortcut').firstElementChild.dataset.do,
+      away: el('travel').dataset.away === 'true',
       hurrying: el('shortcut').textContent.includes('Normal speed'),
     }
   })
@@ -184,7 +184,7 @@ async function desktop() {
         )
         continue
       }
-      if (s.shortcut === 'hint') {
+      if (s.away) {
         await key(p, 'Space')
         continue
       }
@@ -248,6 +248,39 @@ async function desktop() {
   await p.waitForSelector('#kitchen[data-ready]')
   await key(p, 'Tab')
   assert.match(await p.locator('.bookStats').innerText(), /Best/)
+  await button(p, 'select:1')
+  await button(p, 'start')
+  // Replay the egg step with real mouse motion. Position the cursor well
+  // above the lip first so that no approximate box hit can count as a tap.
+  for (let i = 0; i < 25; i++) {
+    const s = await state(p)
+    if (s.right === 'eggs' && s.task === 'mix') break
+    await key(p, s.away ? 'Space' : 'e')
+  }
+  assert.equal((await state(p)).right, 'eggs')
+  await key(p, 'Escape')
+  await button(p, 'toggle:handsOn')
+  await button(p, 'resume')
+  assert.equal((await state(p)).handsOn, 'true')
+  await key(p, 'Space')
+  const [ex, ey] = await dot(p, 'mix')
+  await p.mouse.click(ex, ey - 45)
+  await frame(p)
+  assert.equal((await state(p)).cracked, '0')
+  await p.mouse.click(ex, ey)
+  await frame(p)
+  assert.equal((await state(p)).cracked, '1')
+  await p.mouse.move(ex, ey - 45)
+  await p.mouse.down()
+  await p.mouse.move(ex, ey + 25, { steps: 6 })
+  await p.mouse.up()
+  await frame(p)
+  assert.equal((await state(p)).cracked, '2')
+  await p.mouse.click(ex, ey)
+  await frame(p)
+  assert.equal((await state(p)).task, 'soap')
+  assert.equal((await state(p)).cracked, '3')
+  console.log('Mouse taps, a downward swipe and a miss over the egg bowl passed')
   await p.close()
 }
 async function touch() {
@@ -265,7 +298,8 @@ async function touch() {
   }
   await tap('tomato')
   assert.equal((await state(p)).right, 'tomato')
-  await p.tap('#shortcut button')
+  assert.match(await p.locator('#travel').innerText(), /Go to Sink/)
+  await p.tap('#travel')
   await frame(p)
   await tap('sink')
   assert.equal((await state(p)).task, 'board')
