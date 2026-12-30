@@ -1,0 +1,32 @@
+Parkside • Asset credits
+
+Sky and lighting adapted from Park Parking, Poly Haven, CC0. The sun was
+measured, removed from the lighting probe and replaced by a lamp of the
+same energy.
+https://polyhaven.com/a/park_parking
+Court surface adapted from Asphalt 02, Poly Haven, CC0.
+https://polyhaven.com/a/asphalt_02
+Lawn detail adapted from Sparse Grass, Poly Haven, CC0.
+https://polyhaven.com/a/sparse_grass
+Tree bark adapted from Bark Brown 02, Poly Haven, CC0.
+https://polyhaven.com/a/bark_brown_02
+Leaves adapted from Leaf Set 024, ambientCG, CC0.
+https://ambientcg.com/view?id=LeafSet024
+
+Hand models from the WebXR Input Profiles generic-hand asset, MIT license.
+Copyright 2019 Amazon.com, Inc. or its affiliates.
+https://github.com/immersive-web/webxr-input-profiles
+
+Sound effects cut from CC0 recordings on Freesound.
+Ball bounces: kyles (453757) and fattirewhitey (381410).
+Rim: Anthousai (406490). Backboard: PerMagnusLindborg (324247).
+Net: Hann90 (518048). Chain: amsaenz03 (788259).
+Park ambience: fi2lcallpeace (783981).
+https://freesound.org/s/453757/  https://freesound.org/s/381410/
+https://freesound.org/s/406490/  https://freesound.org/s/324247/
+https://freesound.org/s/518048/  https://freesound.org/s/788259/
+https://freesound.org/s/783981/
+
+The court, hoop, net, balls, fence, trees, benches, rack and boards are
+built in code. Barlow and Barlow Condensed, SIL Open Font License.
+Three.js and fflate, MIT licenses. Full license texts follow.

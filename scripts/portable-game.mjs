@@ -19,7 +19,15 @@ export function portableGame(folder, title, credits) {
       bundle: true,
       minify: true,
       write: false,
-      loader: { '.webp': 'dataurl', '.woff2': 'dataurl', '.mp3': 'binary', '.bin': 'binary', '.svg': 'text' },
+      loader: {
+        '.webp': 'dataurl',
+        '.woff2': 'dataurl',
+        '.mp3': 'binary',
+        '.bin': 'binary',
+        '.hdr': 'binary',
+        '.glb': 'binary',
+        '.svg': 'text',
+      },
       target: 'es2022',
       format: 'iife',
     })
