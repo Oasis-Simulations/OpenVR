@@ -11,9 +11,11 @@ import {
   BOARD,
   timerButtons,
 } from './layout.js'
-import { group, shade, half, PI, vec, ball, mesh, batch } from './geometry.js'
+import { group, shade, half, PI, vec, mesh } from './geometry.js'
 import {
   itemModel,
+  dishStage,
+  steakInPan,
   makerMark,
   panContents,
   potContents,
@@ -25,13 +27,17 @@ import {
 } from './dishes.js'
 import { restPose } from './scene.js'
 import { cutPoint, positionOf } from './targets.js'
-import { food } from './food.js'
 import { digital } from './fixtures.js'
 import { browning, eggStage, fishStage, brothLevel, steakFaces } from './cooking.js'
 import { effects, landingGuide } from './effects.js'
 import { bowlSurface, drops, stirredContents } from './liquid.js'
 import { clockText } from './recipes.js'
 import { createChef } from './instructor.js'
+import { slicing } from './slicing.js'
+import { boardMarks } from './board-marks.js'
+import { restingSurfaces } from './resting-surfaces.js'
+import { utensilTraces } from './utensil-traces.js'
+import { liftPose } from './pointer-pose.js'
 
 const temp = vec(),
   q = new T.Quaternion()
@@ -73,7 +79,7 @@ export function presentation(view, g, volumes) {
     base = {},
     last = {},
     actions = [null, null]
-  const fx = effects(root, g)
+  const fx = effects(root, g, content)
   const settleBowl = bowlSurface(),
     spill = drops(root)
   const chef = createChef(root)
@@ -87,6 +93,7 @@ export function presentation(view, g, volumes) {
   const placements = [null, null]
   const guides = [landingGuide(root), landingGuide(root)]
   const settling = new Map()
+  const lifting = [null, null]
   const piles = { tomato: group(root), mozzarella: group(root) }
   for (const id of movable) {
     const m = mounts[id]
@@ -115,13 +122,17 @@ export function presentation(view, g, volumes) {
   }
   for (const id of ['pot', 'pan']) fixed[id] = content[id]
   makerMark(base.mix, 0.12, 0.128, 0xffedc9)
+  const updateTraces = utensilTraces(items, g)
+  const markEvent = boardMarks(root, g)
+  const rounds = slicing(g, base, content)
+  restingSurfaces(root)
   const flow = {
     pan: stirredContents(content.pan, 11),
     pot: stirredContents(content.pot, 3.4),
     mix: stirredContents(content.mix, 6),
   }
   const probeScreen = digital(base.probe, 0, -0.017, 0.014, 0.054, 0.029, [0, 0, half])
-  const steakPivot = group(items.pan, 0, 0.044, 0, -0.183)
+  const steakPivot = group(items.pan, 0, 0.038, 0, -0.183)
   const steakFace = group(steakPivot)
   const wrapped = base.mitt.clone()
   root.add(wrapped)
@@ -193,6 +204,7 @@ export function presentation(view, g, volumes) {
         if (extra.visible) {
           const { x, y, z } = positionOf(g, id, g.items[id].from)
           extra.position.set(x, y, z)
+          extra.rotation.y = g.items[id].restYaw ?? g.items[id].yaw
           setChild(extra, itemModel(g, id, true))
         }
       }
@@ -207,38 +219,93 @@ export function presentation(view, g, volumes) {
     setChild(fixed.pot, potContents(g))
     steakPivot.visible = g.loc('steak') === 'pan' && !c.plate.main && !g.load.tongs
     if (steakPivot.visible) {
-      const faces = steakFaces(c)
-      const portion = food('steak', { stage: Number(!!faces[0]) + Number(!!faces[1]), faces })
+      const portion = steakInPan(g)
       portion.position.y = -0.019
       setChild(steakFace, portion)
     }
-    const cleanFood = items.steak
-    if (cleanFood.visible && g.loc('steak') === 'rest' && g.cook.salt && !content.steak.children.length) {
-      const crystals = group(content.steak)
-      for (let i = 0; i < 31; i++)
-        ball(
-          crystals,
-          i % 3 ? 0xffffff : 0x361f14,
-          0.09 * Math.sin(i * 12),
-          0.038,
-          0.041 * Math.cos(i),
-          0.00175,
-          0.0011,
-          0.0019,
-          5,
-        )
-      batch(crystals)
-    } else if (!c.salt) content.steak.clear()
+  }
+  // Direct manipulation owns the grip until release. For the short trip
+  // back to a carrying pose, clear the rim first, then draw the hand back.
+  function lift(id, hand, from) {
+    if (!g.motion || renderer.xr.isPresenting || !from || g.hands[hand] !== id) return
+    if (from.position.distanceToSquared(camera.position) > 2.4 ** 2) return
+    const loaded = !!g.load[id]
+    const heavy = ['plate', 'mix', 'sheet', 'pot', 'pan'].includes(id)
+    lifting[hand] = {
+      id,
+      t: 0,
+      duration: loaded ? 0.24 : heavy ? 0.22 : 0.165,
+      clearance: loaded ? 0.11 : heavy ? 0.073 : 0.054,
+      from: from.position.clone(),
+      orientation: from.quaternion.clone(),
+      eye: camera.position.clone(),
+      look: camera.quaternion.clone(),
+    }
+  }
+  function carry(obj, h, dt) {
+    const move = lifting[h]
+    if (!move) return
+    // No lag on a drag, a new gesture, a station jump or a VR hand.
+    if (
+      !g.motion ||
+      grip[h] ||
+      gestures[h] ||
+      pointers[h].drag ||
+      g.hands[h] !== move.id ||
+      camera.position.distanceToSquared(move.eye) > 0.38 ** 2 ||
+      Math.abs(camera.quaternion.dot(move.look)) < 0.94
+    ) {
+      lifting[h] = null
+      return
+    }
+    if (!g.paused) move.t += dt / move.duration
+    if (move.t >= 1) {
+      lifting[h] = null
+      return
+    }
+    const t = move.t
+    const remaining = 1 - t * t * (3 - 2 * t)
+    obj.position.lerp(move.from, remaining)
+    obj.position.y += move.clearance * 6.75 * t * (1 - t) ** 2
+    obj.quaternion.slerp(move.orientation, remaining)
   }
   function action(e) {
+    rounds.action(e)
+    markEvent(e)
     if (e.type === 'start') {
       settling.clear()
+      lifting.fill(null)
+      spill.reset()
       actions.fill(null)
       last.stage = undefined
       gestures.fill(null)
       for (const vessel of Object.values(flow)) vessel.reset()
     }
-    if (e.type === 'spill') spill.splash(e.point)
+    if (e.type === 'grab') {
+      const source = items[e.id]
+      actions[e.hand] = null
+      if (source?.visible) lift(e.id, e.hand, source)
+      else if (wells.includes(e.id))
+        lift(e.id, e.hand, {
+          position: vec().copy(positionOf(g, e.id, 'home')),
+          quaternion: new T.Quaternion(),
+        })
+    }
+    if (e.type === 'scoop' && !e.physical && !renderer.xr.isPresenting && g.motion) {
+      // Assisted scoops start at the same depth and bank as a swipe.
+      const from = {
+        position: vec(),
+        quaternion: new T.Quaternion(),
+        tool: e.id,
+        target: e.target,
+        kind: 'dip',
+        depth: 1,
+      }
+      liftPose(from, g, vec(), view.pose.yaw, 0)
+      from.position.add(positionOf(g, e.target))
+      lift(e.id, e.hand, from)
+    }
+    if (e.type === 'spill') spill.splash(e.point, e.velocity)
     if (
       e.type === 'place' &&
       g.motion &&
@@ -263,7 +330,7 @@ export function presentation(view, g, volumes) {
     const id = e.type === 'cut' ? 'knife' : e.id || g.hands[e.hand]
     const target = e.target || actionsWithoutTarget[e.type] || g.guide().target
     let pos = volumes.get(target)?.center || items[target]?.position
-    if (e.type === 'cut' && e.id) pos = vec().copy(cutPoint(g, e.id, g.items[e.id].cuts - 1))
+    if (e.type === 'cut' && e.id) pos = vec().copy(e.cutPoint ?? cutPoint(g, e.id, g.items[e.id].cuts - 1))
     if (!pos) return
     actions[e.hand] = {
       id,
@@ -283,6 +350,9 @@ export function presentation(view, g, volumes) {
     const cut = id === 'knife'
     const tool = tools.includes(id)
     const thick = seasonings.includes(id) || id === 'towel'
+    // A phone stacks the held-item button above the action button.
+    // Keep small food visible and grabbable above both of them.
+    const portraitFood = camera.aspect < 1 && !heavy && !tool && !thick
     const k = mixing ? 0.76 : heavy ? 0.675 : tool ? 0.5 : thick ? 0.517 : 0.459
     const vf = k * Math.tan((camera.fov * PI) / 360)
     if (pivot.drag) temp.set(vf * camera.aspect * pivot.drag.x, vf * pivot.drag.y, -k)
@@ -297,15 +367,27 @@ export function presentation(view, g, volumes) {
       )
     } else
       temp.set(
-        (hand === 0 ? 1 : -1) * Math.min(heavy ? 0.239 : 0.276, camera.aspect * vf * 0.71) + pivot.x * 0.035,
-        -vf * (heavy ? 0.52 : thick ? 0.81 : tool ? 0.61 : 0.63),
+        (hand === 0 ? 1 : -1) *
+          Math.min(heavy ? 0.239 : 0.276, camera.aspect * vf * (portraitFood ? 0.63 : 0.71)) +
+          pivot.x * (portraitFood ? 0.02 : 0.035),
+        -vf * (heavy ? 0.52 : thick ? 0.81 : tool ? 0.61 : portraitFood ? 0.42 : 0.63),
         -k,
       )
     temp.applyQuaternion(camera.quaternion).add(camera.position)
+    // Draw the elbows back as the cook looks down. Preserve the point
+    // under the finger along the camera ray and keep a supported vessel
+    // clear of the board, including when walking up to the island.
+    if (heavy && temp.y < BOARD + 0.028) {
+      const ratio = (camera.position.y - BOARD - 0.028) / (camera.position.y - temp.y)
+      temp.lerp(camera.position, 1 - ratio)
+    }
     p.position.copy(temp)
     p.rotation.set(0, view.pose.yaw + g.items[id].yaw, 0, 'YXZ')
     if (cut) p.rotateY(0.41).rotateX(0.13)
-    else if (tool && !['mitt', 'towel'].includes(id)) p.rotateY(0.26).rotateX(g.load[id] ? -1.34 : -0.94)
+    else if (tool && !['mitt', 'towel'].includes(id)) {
+      p.rotateY(0.26).rotateX(g.load[id] ? -1.34 : -0.94)
+      if (id === 'tongs' && g.load.tongs) p.rotateY(half)
+    }
   }
   function perform(obj, id, to, kind, k, target) {
     const use = k === null ? 1 : clamp01(Math.min(k * 6, (1 - k) * 5))
@@ -320,9 +402,9 @@ export function presentation(view, g, volumes) {
       pt.z += 0.085
       yaw = 0
       a = -0.023
-    } else if (kind === 'stir' || kind === 'baste' || kind === 'scoop') {
+    } else if (kind === 'stir' || kind === 'baste') {
       pt.y += target === 'pot' ? 0.132 : 0.161
-      pt.x += kind === 'scoop' ? 0 : 0.067 * Math.cos(theta)
+      pt.x += 0.067 * Math.cos(theta)
       pt.z += 0.06 + 0.052 * Math.sin(theta)
       a = -2.74
       if (kind === 'baste') pt.y += 0.072 * Math.sin(f * PI)
@@ -363,7 +445,9 @@ export function presentation(view, g, volumes) {
     q.setFromEuler(new T.Euler(a, yaw, b, 'YXZ'))
     obj.quaternion.slerp(q, use)
   }
+  let grippedSteak = null
   function render(t, dt, hover) {
+    if (!g.load.tongs) grippedSteak = null
     const c = g.cook
     const cracked = c.cracked - (actions.some((a) => a?.type === 'crack' && a.progress < 0.69) ? 1 : 0)
     const stage = [
@@ -377,6 +461,7 @@ export function presentation(view, g, volumes) {
       fishStage(c),
       brothLevel(c),
       browning(c),
+      dishStage(g),
     ].join('/')
     if (stage !== last.stage) {
       volumes.refresh()
@@ -393,8 +478,9 @@ export function presentation(view, g, volumes) {
       last.stage = stage
       renderer.shadowMap.needsUpdate = true
     }
+    if (rounds.update(dt)) renderer.shadowMap.needsUpdate = true
     // Reset the transient poses even when another action interrupts a stroke.
-    steakPivot.position.y = 0.044
+    steakPivot.position.y = 0.038
     steakPivot.rotation.x = c.face * PI
     for (const id of movable) {
       const loc = g.loc(id)
@@ -432,8 +518,27 @@ export function presentation(view, g, volumes) {
           if (active && active.tool === id) {
             obj.position.copy(active.position)
             obj.quaternion.copy(active.quaternion)
-          } else if (motion && !motion.physical && motion.id === id && motion.progress < 1)
+          } else if (
+            motion &&
+            !motion.physical &&
+            motion.id === id &&
+            motion.progress < 1 &&
+            motion.type !== 'scoop'
+          )
             perform(obj, id, motion.to, motion.type, motion.progress, motion.target)
+        }
+        carry(obj, hand, dt)
+        if (id === 'tongs' && g.load.tongs) {
+          // The steak is pinched between the jaws. Capture the bank on
+          // pickup so a later wrist turn also turns the food. Pointer
+          // scoops begin with the jaws vertical, exactly as on a flip.
+          if (!hold) content.tongs.rotation.y = -half
+          else if (grippedSteak !== g.items.steak) {
+            const side = temp.set(1, 0, 0).applyQuaternion(hold.orientation).y
+            const face = temp.set(0, 0, 1).applyQuaternion(hold.orientation).y
+            content.tongs.rotation.y = Math.atan2(side, face)
+          }
+          grippedSteak = g.items.steak
         }
         if (g.items[id].withMitt) {
           wrapped.visible = true
@@ -456,17 +561,16 @@ export function presentation(view, g, volumes) {
       }
       const stirring = hold || active
       if (!g.paused && id && stirring?.stir) {
-        flow[stirring.stir].touch(stirring.stirX, stirring.stirZ)
+        flow[stirring.stir].touch(stirring.stirX, stirring.stirZ, stirring.immersion)
       } else if (!g.paused && !motion?.physical && motion?.type === 'stir') {
         const phase = motion.progress * PI * 2
         flow[motion.target]?.touch(0.63 * Math.cos(phase), 0.63 * Math.sin(phase))
       }
     }
-    if (!g.paused) {
-      flow.pan.step(dt)
-      flow.pot.step(dt)
-      flow.mix.step(dt)
-    }
+    const fluidDt = g.paused ? 0 : dt
+    flow.pan.step(fluidDt)
+    flow.pot.step(fluidDt)
+    flow.mix.step(fluidDt)
     for (const name of ['fridge', 'oven']) {
       const axis = name === 'fridge' ? 'y' : 'x',
         door = controls.doors[name]
@@ -555,8 +659,9 @@ export function presentation(view, g, volumes) {
     }
     for (let h = 0; h < 2; h++) guides[h](g.paused ? null : placements[h], items)
     chef.update(t, dt, renderer.xr.isPresenting ? view.player.position : camera.position, g)
-    settleBowl(items.plate, content.plate, c.plate.soup, g.held('plate'), dt)
-    spill.update(dt)
+    settleBowl(items.plate, content.plate, c.plate.soup, g.held('plate'), fluidDt)
+    spill.update(fluidDt)
+    updateTraces(fluidDt)
     return fx.update(
       t,
       actions,
@@ -573,6 +678,7 @@ export function presentation(view, g, volumes) {
     },
     render,
     action,
+    lift,
     pointers,
     grip,
     gestures,

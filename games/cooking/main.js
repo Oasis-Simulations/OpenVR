@@ -25,7 +25,7 @@ async function start() {
   const visuals = presentation(view, g, volumes)
   const sound = kitchenAudio(g)
   const app = controls(g, volumes, sound)
-  const status = hud(app, view, g)
+  const status = hud(app, view, g, visuals)
   app.input = desktopInput(app, view, g, volumes, visuals)
   app.vr = createXR(app, view, g, volumes, visuals)
   const review = plateReview(view, g, app)
@@ -51,6 +51,7 @@ async function start() {
       cracked: g.cook.cracked,
       placement: visuals.placements[0]?.target || '',
       leftPlacement: visuals.placements[1]?.target || '',
+      pace: g.hurry ? 48 : g.pace,
       damage: Math.round(g.cook.burn),
       danger: g.cook.danger,
       heat: [g.cook.heat.left, g.cook.heat.right, g.cook.dial].join(','),

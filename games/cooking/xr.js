@@ -1,14 +1,15 @@
+import { tactileEvent } from './haptics.js'
 import * as T from 'three'
 import { rayPlan } from './placement.js'
 import { enterXR, supports } from '../../src/xr.ts'
 import { group, vec } from './geometry.js'
-import { clamp, walk, stationPose, nearestStation } from './layout.js'
 import { glove } from './glove.js'
-import { handActions, heldPose, poseGrip, vibrate, buttonState } from './hands.js'
+import { handActions, heldPose, poseGrip, vibrate } from './hands.js'
+import { Controller, controllerSources, kitchenRig, resolveGrips, trackedTransform } from './xr-tracking.js'
 import { spatialUI } from './xr-ui.js'
 
-const up = vec(0, 1, 0)
-const deadzone = (x) => (Math.abs(x) < 0.17 ? 0 : (Math.sign(x) * (Math.abs(x) - 0.17)) / 0.83)
+const forward = vec(0, 0, -1)
+const rayLength = 4.1
 function laser(root, index) {
   const rig = group(root)
   const mat = new T.MeshBasicMaterial({
@@ -28,7 +29,7 @@ function laser(root, index) {
     if (!enabled) return
     const d = hit?.distance ?? 0.42
     rig.position.copy(ray.origin)
-    rig.quaternion.setFromUnitVectors(vec(0, 0, -1), ray.direction)
+    rig.quaternion.setFromUnitVectors(forward, ray.direction)
     line.scale.z = d
     line.position.z = -0.5 * d
     dot.position.z = -d
@@ -43,38 +44,22 @@ export function createXR(app, view, g, volumes, visuals) {
   const root = group(scene)
   root.visible = false
   const overlay = document.getElementById('hud')
-  const signals = new WeakMap()
-  const head = vec(),
-    direction = vec(),
-    offset = vec(),
-    next = vec()
-  const landing = vec()
-  let destination
-  const orientation = new T.Quaternion()
   const poses = [heldPose(), heldPose()]
-  const hands = poses.map((pose, h) => ({
-    h,
-    pose,
-    events: handActions(h, app, g, volumes, poses),
-    glove: glove(root, h),
-    pointer: laser(root, h),
-    position: vec(),
-    orientation: new T.Quaternion(),
-    ray: new T.Ray(),
-    pad: null,
-    last: null,
-    press: null,
-    seen: false,
-  }))
+  const hands = poses.map((pose, h) =>
+    Object.assign(new Controller(), {
+      h,
+      pose,
+      events: handActions(h, app, g, volumes, poses),
+      glove: glove(root, h),
+      pointer: laser(root, h),
+    }),
+  )
   let session,
     ui,
+    space,
+    rig = kitchenRig(player),
     opening = false,
-    request,
-    worldYaw = 0,
-    unavailable = false,
-    rigged = false,
-    turnReady = true,
-    blink = false
+    unavailable = false
   const device = {
     active: false,
     activeTarget: null,
@@ -83,37 +68,37 @@ export function createXR(app, view, g, volumes, visuals) {
     action,
     enter,
     rig: root,
-    heading: () => worldYaw,
+    heading: () => rig.heading(),
     go(id, focus) {
-      request = { id, focus }
+      rig.go(id, volumes.get(focus))
     },
     recenter() {
-      request = { id: nearestStation(head) }
+      rig.recenter()
     },
-    station: () =>
-      destination && Math.hypot(landing.x - head.x, landing.z - head.z) < 0.65
-        ? destination
-        : nearestStation(head),
+    station: () => rig.station(),
     exit: () => session?.end().catch(() => {}),
   }
   supports('immersive-vr').then((ok) => {
     unavailable = !ok
   })
+  function hide(hand) {
+    hand.glove.hand.visible = hand.pointer.rig.visible = hand.pose.tracked = false
+    hand.hit = hand.hover = visuals.grip[hand.h] = null
+  }
   function resetInputs(release = false) {
     visuals.placements.fill(null)
     for (const hand of hands) {
       if (release) hand.events.release(true)
       hand.events.reset()
-      hand.glove.hand.visible = false
-      hand.pointer.rig.visible = false
-      hand.last = hand.pad = null
-      hand.seen = hand.pose.tracked = false
-      visuals.grip[hand.h] = null
+      hand.bind(null)
+      hide(hand)
     }
     app.input.cancel()
     device.activeTarget = null
   }
   function end() {
+    space?.removeEventListener('reset', rig.originChanged)
+    space = null
     session = null
     device.active = false
     root.visible = false
@@ -135,7 +120,7 @@ export function createXR(app, view, g, volumes, visuals) {
     camera.near = 0.022
     camera.far = 42
     view.resize()
-    app.input.go(rigged ? device.station() : 'prep')
+    app.input.go(device.station())
     overlay.hidden = false
     if (!g.completed) app.open('pause')
   }
@@ -148,12 +133,13 @@ export function createXR(app, view, g, volumes, visuals) {
     opening = true
     const station = app.currentStation()
     try {
-      ui ??= spatialUI(root, app, g, volumes)
+      ui ??= spatialUI(root, app, g, volumes, visuals)
       const started = await enterXR(renderer)
       session = started
+      rig = kitchenRig(player)
+      rig.go(station)
       nextSession(started)
-      rigged = false
-      request = { id: station }
+      device.error = ''
       device.active = true
       root.visible = true
       overlay.hidden = true
@@ -173,133 +159,66 @@ export function createXR(app, view, g, volumes, visuals) {
   function nextSession(active) {
     active.addEventListener('end', end, { once: true })
     active.addEventListener('visibilitychange', () => {
-      if (active.visibilityState !== 'visible') {
+      if (active === session && active.visibilityState !== 'visible') {
         resetInputs(true)
         if (!g.menu) app.open('pause')
       }
     })
-    for (const type of ['selectstart', 'selectend', 'squeezestart', 'squeezeend']) {
-      active.addEventListener(type, (e) => {
-        const on = signals.get(e.inputSource) || {}
-        on[type.startsWith('select') ? 'trigger' : 'grip'] = type.endsWith('start')
-        signals.set(e.inputSource, on)
-      })
+    const input = (event) => {
+      if (active !== session || active.visibilityState !== 'visible') return
+      hands.find((hand) => hand.source === event.inputSource)?.event(event.type)
     }
+    for (const type of ['selectstart', 'select', 'selectend', 'squeezestart', 'squeeze', 'squeezeend'])
+      active.addEventListener(type, input)
   }
-  function moveTo(transform, localYaw) {
-    const { id, focus } = request
-    const s = stationPose(id, volumes.get(focus), true)
-    const { x, z } = s
-    destination = id
-    landing.set(x, 0, z)
-    player.rotation.set(0, s.yaw - localYaw, 0)
-    offset.copy(transform.position).applyQuaternion(player.quaternion)
-    const y = g.seated ? 1.477 - offset.y : clamp(offset.y, 1.32, 1.91) - offset.y
-    player.position.set(x - offset.x, y, z - offset.z)
-    if (!rigged || id === 'prep') turnReady = true
-    rigged = true
-    request = null
-    blink = true
-    for (const hand of hands) {
-      // Resolve a simultaneous release before invalidating the source
-      // pose. A teleport must never drop food at the destination.
-      if (hand.press?.released) hand.events.release(true)
-      hand.events.reset(hand.press?.grip)
-    }
-  }
-  function locomotion(dt, transform, localYaw) {
-    if (request) moveTo(transform, localYaw)
-    head.copy(transform.position).applyQuaternion(player.quaternion).add(player.position)
-    if (!g.paused) {
-      const left = hands[1].pad?.axes,
-        right = hands[0].pad?.axes
-      const x = deadzone(left?.[2] ?? left?.[0] ?? 0),
-        z = deadzone(left?.[3] ?? left?.[1] ?? 0)
-      const turn = right?.[2] ?? right?.[0] ?? 0
-      if (Math.abs(turn) < 0.29) turnReady = true
-      if (turnReady && Math.abs(turn) > 0.68) {
-        turnReady = false
-        const angle = (-Math.sign(turn) * Math.PI) / 6
-        player.position.sub(head).applyAxisAngle(up, angle).add(head)
-        player.rotation.y += angle
-        blink = true
-      }
-      if (x || z) {
-        const yaw = localYaw + player.rotation.y,
-          c = Math.cos(yaw),
-          s = Math.sin(yaw)
-        const speed = (Math.min(0.05, dt) * 1.29) / Math.max(1, Math.hypot(x, z))
-        next.copy(head)
-        walk(next, (x * c + z * s) * speed, (-x * s + z * c) * speed, 0.165)
-        player.position.add(offset.subVectors(next, head))
-        head.copy(next)
-      }
-    }
-    worldYaw = localYaw + player.rotation.y
-    player.updateMatrixWorld(true)
-  }
-  function buttons(source, hand) {
-    const pad = (hand.pad = source.gamepad),
-      b = pad?.buttons,
-      signal = signals.get(source)
-    const prev = hand.last
-    const triggerInput = buttonState(b?.[0]?.pressed, signal?.trigger, prev?.triggerInput)
-    const gripInput = buttonState(b?.[1]?.pressed, signal?.grip, prev?.gripInput)
-    const val = {
-      triggerInput,
-      gripInput,
-      trigger: triggerInput.down,
-      grip: gripInput.down,
-      a: !!b?.[4]?.pressed,
-      b: !!b?.[5]?.pressed,
-    }
-    hand.press = {
-      ...val,
-      get: (first) => !!prev && !prev[first] && val[first],
-      released: prev?.grip && !val.grip,
-    }
-    hand.last = val
-  }
-  function track(source, frame, space, hand) {
-    const aim = frame.getPose(source.targetRaySpace, space)
-    const grip = source.gripSpace ? frame.getPose(source.gripSpace, space) : aim
-    if (!aim || !grip) return
-    hand.seen = hand.pose.tracked = true
-    const { ray, h, position, orientation, press, pose } = hand
-    position.copy(grip.transform.position).applyQuaternion(player.quaternion).add(player.position)
-    // The grip origin is the palm. Native controllers give the pointing
-    // axis a separate orientation, often 45° away from the grip axis.
-    // Align the tool's long edge with that axis while retaining wrist roll.
-    orientation.copy(aim.transform.orientation).premultiply(player.quaternion)
-    ray.origin.copy(aim.transform.position).applyQuaternion(player.quaternion).add(player.position)
-    ray.direction.set(0, 0, -1).applyQuaternion(orientation)
-    poseGrip(pose, g.hands[h], position, orientation, h, g.items[g.hands[h]])
-    visuals.grip[h] = pose
+  function track(hand) {
+    const { ray, h, position, orientation, press, pose, aim } = hand
+    hand.project(player)
     const held = g.hands[h]
-    const gripShape = held === 'plate' && g.id === 'soup' ? 'bowl' : held
-    hand.glove.update(position, orientation, gripShape, press.grip, press.trigger)
-    if (g.hands[h] === 'mitt' || g.items[g.hands[h]]?.withMitt) hand.glove.hand.visible = false
-    const menuHit = ui.hit(ray)
-    let hit = menuHit || (!g.menu && volumes.raycast(ray, h, 4.1))
-    if (!menuHit && !g.paused) {
+    poseGrip(pose, held, position, orientation, h, g.items[held])
+    visuals.grip[h] = pose
+    if (!pose.tracked) {
+      hand.hit = hand.hover = null
+      hand.inReach = hand.pointer.rig.visible = false
+      return
+    }
+    const menuHit = aim && ui.hit(ray)
+    let hit = menuHit || (aim && !g.menu && volumes.raycast(ray, h, rayLength))
+    if (aim && !menuHit && !g.paused && !held && (!hit || hit.distance > 0.32)) {
       const nearby = volumes.near(position, 0.064)
-      if (nearby && (!hit || hit.distance > 0.32) && !g.hands[h])
-        hit = { ...nearby, distance: 0, point: nearby.center }
+      if (nearby) hit = { ...nearby, distance: 0, point: nearby.center }
     }
     hand.hit = hit
-    hand.pointer.aim(ray, hit, !!g.menu || !!menuHit || (!press.grip && hit?.distance !== 0))
-    const hover = hit?.action || hit?.id
+    // Match the spatial label's "Go closer" distance, even with the
+    // pointing arm extended. Keep the real ray length for the laser.
+    hand.inReach = hit?.id && (hit.distance === 0 || rig.head.distanceTo(hit.point) <= 1.9)
+    const pointing =
+      !!aim && (!!g.menu || !!menuHit || ((!press.grip || press.trigger) && hit?.distance !== 0))
+    hand.pointer.aim(ray, hit, pointing)
+    const hover = (pointing || hit?.distance === 0) && (hit?.action || hit?.id)
     if (g.haptics && hover && hover !== hand.hover && hover !== 'surface') vibrate(hand.pad, 0.066, 12)
     hand.hover = hover
+  }
+  function showHand(hand) {
+    const { h, pose, position, orientation, press } = hand
+    const held = g.hands[h]
+    if (pose.item !== g.items[held]) poseGrip(pose, held, position, orientation, h, g.items[held])
+    const gripShape = held === 'plate' && g.id === 'soup' ? 'bowl' : held
+    hand.glove.update(position, orientation, gripShape, press.grip, press.trigger, pose)
+    if (held === 'mitt' || g.items[held]?.withMitt || hand.source.skipRendering)
+      hand.glove.hand.visible = false
+    if (!held || g.paused) return
+    if (press.grip) visuals.placements[h] = hand.events.preview()
+    else if (hand.inReach) visuals.placements[h] = rayPlan(g, volumes, h, hand.hit, rayLength)
   }
   function execute(hand, t) {
     const { h, events, press, hit, position, orientation } = hand
     const wasOpen = g.menu
-    if (press.get('b')) {
+    if (press.b) {
       app.command(h === 1 && !wasOpen ? 'book' : 'back')
       return true
     }
-    if (press.get('a') && !wasOpen) {
+    if (press.a && !wasOpen) {
       if (h === 0) app.command(g.guide().wait ? 'hurry' : 'hint')
       else {
         const i = g.hands[1] ? 1 : 0
@@ -308,106 +227,88 @@ export function createXR(app, view, g, volumes, visuals) {
       }
       return true
     }
-    if (hit?.ui && press.get('trigger')) {
+    if (hit?.ui && press.select) {
       if (hit.action === 'recenter') {
         device.recenter()
         app.open('')
       } else if (hit.action) app.command(hit.action)
       return true
     }
-    if (g.menu) {
-      events.reset(press.grip)
-      return false
-    }
-    if (press.get('grip')) events.gripStart(position, orientation, hit?.ui ? null : hit)
+    if (g.menu || press.pending) return false
     if (press.grip) events.dragControl(position, orientation)
-    if (press.get('trigger') && hit?.id) {
-      if (hit.distance > 1.98 && hit.id !== 'surface') app.go(hit.station, hit.id)
-      else if (hit.distance <= 1.98) {
-        const plan = rayPlan(g, volumes, h, hit, 1.98)
-        if (hit.id !== 'surface') app.use(hit.id, h, { point: volumes.relative(hit.id, hit.point) })
-        else if (plan)
-          app.use('surface', h, { point: plan.point, heading: plan.yaw, blocked: volumes.blocked })
+    if (press.select && hit?.id) {
+      if (!hand.inReach) {
+        if (hit.id !== 'surface') app.go(hit.station, hit.id)
+      } else if (hit.id !== 'surface') {
+        app.use(hit.id, h, { point: volumes.relative(hit.id, hit.point) })
+      } else {
+        const plan = rayPlan(g, volumes, h, hit, rayLength)
+        if (plan) app.use('surface', h, { point: plan.point, heading: plan.yaw, blocked: volumes.blocked })
       }
-    } else if (!press.trigger && !press.get('grip') && !press.released) events.sample(t)
-    poseGrip(hand.pose, g.hands[h], position, orientation, h, g.items[g.hands[h]])
+    } else if (!press.trigger && !press.squeeze && !press.released) events.sample(t)
     return g.menu !== wasOpen
   }
   function frame(frame, dt, t) {
     visuals.placements.fill(null)
-    if (!frame || !session || session.visibilityState === 'hidden') return
-    const space = renderer.xr.getReferenceSpace()
-    if (!space) return
-    const viewer = frame.getViewerPose(space)
-    if (!viewer) return
-    const { transform } = viewer
-    direction.set(0, 0, -1).applyQuaternion(orientation.copy(transform.orientation))
-    const localYaw = Math.atan2(-direction.x, -direction.z)
-    for (const hand of hands) {
-      hand.seen = hand.pose.tracked = false
-      hand.source = null
-      hand.pad = null
-    }
-    let fallback = 0
-    for (const source of session.inputSources) {
-      const hand =
-        hands[source.handedness === 'left' ? 1 : source.handedness === 'right' ? 0 : fallback++ % 2]
-      if (hand.source) continue
-      hand.source = source
-      buttons(source, hand)
-    }
-    locomotion(dt, transform, localYaw)
-    ui.place(head, worldYaw, blink)
-    blink = false
-    for (const hand of hands) {
-      if (hand.source) track(hand.source, frame, space, hand)
-      if (!hand.seen) {
-        hand.glove.hand.visible = false
-        hand.pointer.rig.visible = false
-        if (hand.source && hand.press.released) hand.events.release(true)
-        hand.events.reset(hand.source && hand.press.grip)
-        visuals.grip[hand.h] = null
-        if (!hand.source) hand.last = null
-        if (!hand.source && g.hands[hand.h]) {
-          g.putBack(hand.h)
-          volumes.refresh()
-        }
+    device.activeTarget = null
+    if (!session || session.visibilityState !== 'visible') return
+    const current = renderer.xr.getReferenceSpace()
+    if (space !== current) {
+      if (space) {
+        space.removeEventListener('reset', rig.originChanged)
+        rig.originChanged()
       }
+      space = current
+      space?.addEventListener('reset', rig.originChanged)
     }
-    // Resolve both grips before a menu button can consume the frame.
-    for (const hand of hands) if (hand.seen && hand.press.released) hand.events.release(!!g.menu)
+    const viewerPose = space && frame?.getViewerPose(space)
+    const viewer = trackedTransform(viewerPose)
+    if (viewerPose?.emulatedPosition) rig.originChanged()
+    const sources = controllerSources(session.inputSources, hands)
+    for (const hand of hands) {
+      const source = sources[hand.h]
+      const disconnected = !source || (hand.source && source !== hand.source)
+      if (disconnected && g.hands[hand.h] && g.putBack(hand.h)) volumes.refresh()
+      if (source !== hand.source) {
+        hand.events.reset()
+        hand.bind(source)
+      }
+      if (source) hand.read(viewer ? frame : null, space)
+      if (!hand.seen) hide(hand)
+    }
+    if (!viewer) return resolveGrips(hands, true)
+    const jumped = rig.update(viewer, hands, dt, g.paused, g.seated)
+    ui.place(rig.head, rig.heading(), jumped)
+    // Both moving vessels and tools need current poses before either
+    // release can run. A jump or a lost grip cannot land at a new pose.
+    for (const hand of hands) {
+      if (!hand.seen) continue
+      hand.pose.tracked = !jumped && hand.continuous
+      track(hand)
+    }
+    resolveGrips(hands, jumped || g.paused)
     let focus
     for (const hand of hands) {
       if (!hand.seen) continue
-      if (
-        hand.hit?.id &&
-        hand.hit.id !== 'surface' &&
-        (!focus || hand.press.trigger || hand.hit.id === g.guide().target)
-      )
-        focus = hand
-      if (execute(hand, t)) break
+      const { hit, press } = hand
+      // Don't replace the active tool's guide with whatever its hidden
+      // laser happens to intersect across the room.
+      if (hit?.id && hit.id !== 'surface' && (!press.grip || press.trigger || press.select)) {
+        if (!focus || press.select || (!focus.press.select && hit.id === g.guide().target)) focus = hand
+      }
+      if (!jumped && hand.continuous && execute(hand, t)) break
     }
     device.activeTarget = focus?.hit
-    for (const hand of hands) {
-      if (!hand.seen || !g.hands[hand.h] || g.paused) continue
-      visuals.placements[hand.h] = hand.press.grip
-        ? hand.events.preview()
-        : rayPlan(g, volumes, hand.h, hand.hit, 1.98)
-    }
-    ui.render(head, device.activeTarget, focus?.h || 0, visuals.placements)
+    for (const hand of hands) if (hand.seen) showHand(hand)
+    ui.render(rig.head, device.activeTarget, focus?.h || 0, visuals.placements)
   }
   function action(e) {
     if (e.type === 'start') hands.forEach((h) => h.events.reset())
-    if (!g.haptics) return
-    if (e.type === 'warn') hands.forEach((h) => vibrate(h.pad, 0.52, 138))
-    if (['alarm', 'serve', 'progress', 'ready'].includes(e.type))
-      hands.forEach((h) => vibrate(h.pad, 0.34, e.type === 'progress' ? 48 : 156))
-    if (e.type === 'switch' || e.type === 'door') hands.forEach((h) => vibrate(h.pad, 0.17, 29))
-    if (e.hand !== undefined) {
-      const pad = hands[e.hand].pad
-      if (e.type === 'crack') vibrate(pad, 0.5, 34)
-      else vibrate(pad, e.type === 'cut' ? 0.61 : 0.26, e.type === 'cut' ? 50 : 30)
-    }
+    const response = tactileEvent(g, e)
+    if (!response) return
+    const pulse = (h) => vibrate(h.pad, response.strength, response.duration)
+    if (response.both) hands.forEach(pulse)
+    else if (hands[e.hand]) pulse(hands[e.hand])
   }
   return device
 }

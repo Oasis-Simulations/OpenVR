@@ -1,162 +1,301 @@
-import { group, ball, ring, tube, batch, paint, metal } from './geometry.js'
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CatmullRomCurve3,
+  Color,
+  DynamicDrawUsage,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  Quaternion,
+  Sphere,
+  Vector3,
+} from 'three'
+import { heldPose, poseGrip } from './hands.js'
+import { contactFrame, glovePose } from './glove-poses.js'
 
-const shafts = new Set(['knife', 'spatula', 'tongs', 'spoon', 'ladle', 'whisk', 'probe'])
-const rims = new Set(['plate', 'sheet', 'mix', 'bowl'])
-const fitted = new Map()
-
-function cuff(hand, glove, x, y, z, yaw) {
-  const wrist = group(hand, x, y, z, yaw)
-  ball(wrist, glove, 0, 0, 0, 0.035, 0.024, 0.033, 14)
-  ball(wrist, 0xfbf3df, 0, 0, 0.024, 0.042, 0.029, 0.035, 14)
-  ring(wrist, paint(0x154a4c, 'cloth'), 0, 0, 0.002, 0.035, 0.004, [0, 0, 0], 24).scale.y = 0.76
-  ring(wrist, metal(0xdba86c), 0, 0, 0.015, 0.039, 0.002, [0, 0, 0], 24).scale.y = 0.74
+const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.72 })
+const teal = 0x307672,
+  seam = 0x154a4c,
+  cream = 0xfbf3df
+// Distance from knuckles as a fraction of palm length, extra mm, half
+// breadth, thickness and colour. The rolled cuff shares the skin's mesh.
+const palm = [
+  [1, 39, 0, 0, 0xbfae93],
+  [1, 45, 38, 25, cream],
+  [1, 42, 41, 27, cream],
+  [1, 21, 40, 26, cream],
+  [1, 19, 41, 27, 0xdba86c],
+  [1, 16, 41, 27, 0xdba86c],
+  [1, 15, 40, 26, cream],
+  [1, 9, 38, 25, cream],
+  [1, 7, 35, 23, seam],
+  [1, 4, 38, 25, seam],
+  [1, 1, 37, 24, seam],
+  [1, -1, 34, 21, teal],
+  [0.82, 0, 34, 20, teal],
+  [0.52, 0, 38, 21, teal],
+  [0.23, 0, 42, 19, teal],
+  [0, 0, 41, 16, teal],
+  [0, -6, 38, 13, teal],
+  [0, -11, 30, 8, teal],
+  [0, -13, 0, 0, teal],
+]
+// The two small swells mark the interphalangeal joints. Taper the glove
+// towards a rounded, slightly flattened pad, including on the pointing hand.
+const digit = [
+  [0, -0.96, 0],
+  [0, -0.66, 0.82],
+  [0, 0, 1.08],
+  [0.13, 0, 1.02],
+  [0.25, 0, 0.96],
+  [0.38, 0, 0.95],
+  [0.47, 0, 0.99],
+  [0.51, 0, 0.97],
+  [0.55, 0, 0.91],
+  [0.64, 0, 0.9],
+  [0.73, 0, 0.92],
+  [0.78, 0, 0.88],
+  [0.87, 0, 0.85],
+  [1, 0, 0.84],
+  [1, 0.36, 0.76],
+  [1, 0.65, 0.55],
+  [1, 0.8, 0.31],
+  [1, 0.86, 0],
+]
+const radii = [11.1, 11.3, 10.6, 9.7, 13.8]
+function circle(sides) {
+  return Array.from({ length: sides }, (_, i) => {
+    const angle = (2 * Math.PI * i) / sides
+    return { x: Math.cos(angle), y: Math.sin(angle) }
+  })
 }
-function digit(hand, material, points, radius) {
-  tube(hand, material, points, radius, 10)
-  ball(hand, material, ...points.at(-1), radius, radius, radius, 11)
-}
+const palmRing = circle(24),
+  fingerRing = circle(12)
 
-// The controller's aim axis runs along each shaft. Keep the index at
-// the bolster and curl the fingertips beneath the handle, clear of the edge.
-function handleGrip(hand, glove) {
-  ball(hand, glove, 0.003, 0.03, 0.008, 0.036, 0.0215, 0.052, 20)
-  ball(hand, glove, -0.013, 0.023, 0.018, 0.023, 0.019, 0.036, 15)
-  cuff(hand, glove, 0.012, 0.034, 0.057, 0.22)
-  for (let i = 0; i < 4; i++) {
-    const z = -0.034 + i * 0.0205
-    const r = 0.0105 - Math.max(i - 1, 0) * 0.0007
-    ball(hand, glove, 0.015, 0.029, z, 0.0155, 0.016, r * 1.19, 12)
-    digit(
-      hand,
-      glove,
-      [
-        [0.011, 0.03, z],
-        [0.026, 0.022, z],
-        [0.028, 0.001, z],
-        [0.019, -0.012, z],
-        [0.002, -0.017, z - 0.002],
-        [-0.009, -0.012, z - 0.004],
-      ],
-      r,
-    )
-  }
-  digit(
-    hand,
-    glove,
-    [
-      [-0.014, 0.027, 0.015],
-      [-0.026, 0.021, -0.005],
-      [-0.027, 0.01, -0.031],
-      [-0.019, 0.004, -0.052],
-    ],
-    0.0135,
-  )
-}
-
-// Keep the thumb on the rim and fingers below it. Deeper vessels need
-// clearance for the curved wall, where a flat plate rests on the palm.
-function supportGrip(hand, glove, id) {
-  const deep = id === 'mix' || id === 'bowl'
-  const edge = id === 'sheet' ? 0.065 : id === 'mix' ? 0.027 : 0.044
-  const height = deep ? 0.095 : id === 'sheet' ? 0.038 : 0.046
-  const x = edge + 0.014
-  ball(hand, glove, x, 0.005, 0.009, 0.046, 0.022, 0.048, 18)
-  cuff(hand, glove, x + 0.038, 0.002, 0.05, 0.79)
-  for (let i = 0; i < 4; i++) {
-    const z = -0.027 + i * 0.0205
-    const tip = x - 0.105 + 0.005 * (i - 1) ** 2
-    digit(
-      hand,
-      glove,
-      [
-        [x, 0.004, z],
-        [x - 0.035, 0.008, z],
-        [tip + 0.018, 0.003, z],
-        [tip, 0.006, z - 0.001],
-      ],
-      0.0107 - 0.0005 * i,
-    )
-  }
-  digit(
-    hand,
-    glove,
-    [
-      [x + 0.016, 0.005, -0.013],
-      [x + 0.012, height * 0.73, -0.025],
-      [edge + 0.004, height + 0.011, -0.027],
-      [edge - (deep ? 0.009 : 0.026), height + 0.009, -0.021],
-    ],
-    0.013,
-  )
-}
-
-// Nitrile gloves with a rolled cuff. The knuckles fold onto a handle when
-// the grip closes and the index stays extended when pointing at a control.
-export function glove(root, index) {
-  const rig = group(root),
-    hand = group(rig),
-    palm = group(hand),
-    glove = paint(0x307672, 'matte')
-  const sign = index === 0 ? 1 : -1
-  ball(palm, glove, 0, 0, 0.004, 0.044, 0.026, 0.053, 18)
-  ball(palm, glove, -sign * 0.022, 0.003, 0.008, 0.026, 0.021, 0.041, 15)
-  ball(palm, glove, 0, 0, 0.053, 0.035, 0.02, 0.033, 14)
-  ball(palm, 0xfbf3df, 0, 0, 0.073, 0.042, 0.027, 0.029, 13)
-  ring(palm, paint(0x154a4c, 'cloth'), 0, 0, 0.053, 0.035, 0.005, [0, 0, 0], 24).scale.y = 0.73
-  ring(palm, metal(0xdba86c), 0, 0, 0.064, 0.037, 0.002, [0, 0, 0], 24).scale.y = 0.72
-  batch(palm)
-  const fingers = []
-  for (let i = 0; i < 4; i++) {
-    const f = group(hand, (i - 1.5) * 0.0194 * sign, 0, -0.029 + Math.max(0, i - 1) * 0.004)
-    const len = [0.032, 0.035, 0.033, 0.027][i]
-    ball(f, glove, 0, 0, -len * 0.5, 0.011, 0.012, len * 0.78, 10)
-    const tip = group(f, 0, 0, -len)
-    ball(tip, glove, 0, 0, -len * 0.45, 0.0097, 0.01, len * 0.76, 10)
-    fingers.push([f, tip])
-  }
-  const thumb = group(hand, -sign * 0.031, 0.005, 0.01)
-  ball(thumb, glove, 0, 0, -0.019, 0.015, 0.015, 0.039, 14)
-  // Batch the stable contact poses on first use. Share their
-  // geometry for either hand and mirror the whole grip for lefties.
-  const grips = new Map()
-  let active
-  function update(position, orientation, hold, grip, trigger) {
-    rig.visible = true
-    rig.position.copy(position)
-    rig.quaternion.copy(orientation)
-    const pose = shafts.has(hold) ? 'handle' : rims.has(hold) ? hold : ''
-    if (active) active.visible = false
-    hand.visible = !pose
-    if (pose) {
-      if (!grips.has(pose)) {
-        if (!fitted.has(pose)) {
-          const model = group()
-          if (pose === 'handle') handleGrip(model, glove)
-          else supportGrip(model, glove, pose)
-          fitted.set(pose, batch(model))
-        }
-        const model = fitted.get(pose).clone()
-        rig.add(model)
-        model.scale.x = sign
-        grips.set(pose, model)
+// Both hands share the topology and colours. Close each strip at a single
+// pole so normals remain smooth at the tips.
+function topology() {
+  const colors = [],
+    triangles = []
+  function strip(rows, sides) {
+    let previous
+    for (let i = 0; i < rows.length; i++) {
+      const start = colors.length / 3
+      const cap = i === 0 || i === rows.length - 1
+      const tint = new Color(rows[i][4] ?? teal)
+      for (let j = 0; j < (cap ? 1 : sides); j++) tint.toArray(colors, colors.length)
+      for (let j = 0; j < sides; j++) {
+        const k = (j + 1) % sides
+        if (i > 1) triangles.push(previous + j, previous + k, cap ? start : start + j)
+        if (!cap) triangles.push(i === 1 ? previous : previous + k, start + k, start + j)
       }
-      active = grips.get(pose)
-      active.visible = true
+      previous = start
+    }
+  }
+  strip(palm, palmRing.length)
+  for (let i = 0; i < radii.length; i++) strip(digit, fingerRing.length)
+  return {
+    index: new BufferAttribute(new Uint16Array(triangles), 1),
+    color: new BufferAttribute(new Float32Array(colors), 3),
+  }
+}
+const { index, color } = topology()
+const dynamic = () => new BufferAttribute(new Float32Array(color.count * 3), 3).setUsage(DynamicDrawUsage)
+const across = new Vector3(1, 0, 0),
+  underside = new Vector3(0, -1, 0)
+const center = new Vector3(),
+  u = new Vector3(),
+  v = new Vector3(),
+  tangent = new Vector3()
+const axis = new Vector3(),
+  curve = new CatmullRomCurve3()
+
+// Reuse the same indexed surface throughout the gesture. Only the position
+// and normal buffers change, and only while the fingers are moving.
+function surface() {
+  const geometry = new BufferGeometry()
+  const positions = dynamic()
+  geometry.setIndex(index)
+  geometry.setAttribute('color', color)
+  geometry.setAttribute('position', positions)
+  geometry.setAttribute('normal', dynamic())
+  geometry.boundingSphere = new Sphere(new Vector3(), 180)
+  const mesh = new Mesh(geometry, material)
+  mesh.receiveShadow = true
+  let cursor
+  function ring(sides, width, height) {
+    if (!width) {
+      positions.setXYZ(cursor++, center.x, center.y, center.z)
       return
     }
-    hand.position.set(0, 0, 0)
-    hand.rotation.set(0, 0, sign * 0.66)
-    if (hold) hand.translateY(-0.018)
-    const curl = hold || grip ? 1 : 0.22
-    for (let i = 0; i < 4; i++) {
-      const [f, tip] = fingers[i]
-      const bend = i === 0 && !hold && !trigger ? 0.065 : curl
-      f.rotation.x = -bend * (1.22 + i * 0.068)
-      f.rotation.y = (1.54 - i) * 0.066 * sign * (1 - bend)
-      tip.rotation.x = -1.19 * bend
+    for (const side of sides) {
+      const x = width * side.x,
+        y = height * side.y
+      positions.setXYZ(
+        cursor++,
+        center.x + u.x * x + v.x * y,
+        center.y + u.y * x + v.y * y,
+        center.z + u.z * x + v.z * y,
+      )
     }
-    thumb.rotation.y = sign * (0.55 - 0.91 * curl)
-    thumb.rotation.x = -0.146 - 0.46 * curl
   }
-  return { hand: rig, update }
+  function fit(length, fingers) {
+    cursor = 0
+    axis.copy(fingers[3][0]).normalize()
+    v.copy(underside)
+    for (const [t, z, width, height] of palm) {
+      center.set(0, 0, t * length + z)
+      u.lerpVectors(across, axis, 1 - t).normalize()
+      ring(palmRing, width, height)
+    }
+    for (let i = 0; i < 5; i++) {
+      curve.points = fingers[i]
+      const r = radii[i]
+      u.copy(across)
+      for (const [t, cap, scale] of digit) {
+        // Average the bend over a knuckle. A point tangent here can turn
+        // faster than the inside of the pad and fold its surface over.
+        curve.getPoint(Math.max(0, t - 0.12), center)
+        curve
+          .getPoint(Math.min(1, t + 0.12), tangent)
+          .sub(center)
+          .normalize()
+        curve.getPoint(t, center).addScaledVector(tangent, r * cap)
+        // Parallel transport keeps each ring perpendicular to the bone,
+        // even where the fingertip turns back underneath the handle.
+        v.crossVectors(tangent, u)
+        if (v.lengthSq() < 1e-6) v.crossVectors(tangent, underside)
+        v.normalize()
+        u.crossVectors(v, tangent)
+        const radius = r * scale * (i === 4 ? 1 + 0.27 * (1 - t) ** 3 : 1)
+        ring(fingerRing, radius, radius * 0.95)
+      }
+    }
+    positions.needsUpdate = true
+    geometry.computeVertexNormals()
+  }
+  return { mesh, fit }
+}
+
+// Blend bends at the joints. A curled fingertip points almost exactly
+// backwards, so a straight lerp of its positions would collapse the bone.
+const fromAxis = new Vector3(),
+  toAxis = new Vector3(),
+  direction = new Vector3()
+const fromBend = new Quaternion(),
+  toBend = new Quaternion()
+function articulate(points, from, to, t) {
+  points[0].lerpVectors(from[0], to[0], t)
+  direction.set(0, 0, -1)
+  fromAxis.copy(direction)
+  toAxis.copy(direction)
+  for (let i = 1; i < points.length; i++) {
+    u.subVectors(from[i], from[i - 1])
+    v.subVectors(to[i], to[i - 1])
+    const length = u.length() * (1 - t) + v.length() * t
+    fromBend.setFromUnitVectors(fromAxis, u.normalize())
+    toBend.setFromUnitVectors(toAxis, v.normalize())
+    direction.applyQuaternion(fromBend.slerp(toBend, t))
+    points[i].copy(points[i - 1]).addScaledVector(direction, length)
+    fromAxis.copy(u)
+    toAxis.copy(v)
+  }
+}
+
+const zero = new Vector3(),
+  identity = new Quaternion()
+const joints = () => radii.map(() => Array.from({ length: 5 }, () => new Vector3()))
+export function glove(root, index) {
+  const hand = new Group(),
+    frame = new Group()
+  const sign = index === 0 ? 1 : -1
+  const { mesh, fit } = surface()
+  root?.add(hand)
+  hand.add(frame)
+  frame.add(mesh)
+  frame.scale.set(sign * 0.001, 0.001, 0.001)
+  hand.visible = false
+
+  const fallback = heldPose(),
+    inverse = new Quaternion()
+  const current = joints(),
+    start = joints()
+  const origin = new Vector3(),
+    rotation = new Quaternion()
+  const oldFrame = new Vector3(),
+    oldRotation = new Quaternion()
+  let target, began, duration, length, oldLength, moving, openThumb
+  function update(position, orientation, hold, grip, trigger, pose) {
+    const next = glovePose(hold, grip, trigger, pose?.item?.cuts)
+    const snap = !hand.visible || !target
+    hand.visible = true
+    hand.position.copy(position)
+    hand.quaternion.copy(orientation)
+    if (hold) {
+      if (!pose) {
+        pose = fallback
+        poseGrip(pose, hold === 'bowl' ? 'plate' : hold, position, orientation, index)
+      }
+      inverse.copy(pose.orientation).invert()
+      frame.position.subVectors(position, pose.position).applyQuaternion(inverse)
+      contactFrame(next.key, frame.position, frame.quaternion, sign)
+      inverse.copy(orientation).invert()
+      frame.position
+        .applyQuaternion(pose.orientation)
+        .add(pose.position)
+        .sub(position)
+        .applyQuaternion(inverse)
+      frame.quaternion.premultiply(pose.orientation).premultiply(inverse)
+    }
+    if (target === next && !moving) return
+    const now = performance.now()
+    if (snap || target !== next) {
+      began = now
+      duration = snap ? 0 : hold ? 75 : 135
+      openThumb = !hold && (grip || target?.squeezed)
+      target = next
+      oldFrame.copy(frame.position)
+      oldRotation.copy(frame.quaternion)
+      const attach = snap || hold
+      origin.copy(attach ? next.position : mesh.position)
+      rotation.copy(attach ? next.rotation : mesh.quaternion)
+      oldLength = attach ? next.length : length
+      for (let i = 0; i < 5; i++) {
+        // The prop is already in place on pickup. Bring the pads in from
+        // just outside the grasp, never sweep a pointing finger through it.
+        const opposite = next.fingers[i === 4 ? 0 : 4][4]
+        const opening = axis.subVectors(next.fingers[i][4], opposite).setLength(7)
+        for (let j = 0; j < 5; j++) {
+          start[i][j].copy(attach ? next.fingers[i][j] : current[i][j])
+          if (hold) start[i][j].addScaledVector(opening, j / 4)
+        }
+      }
+    }
+    const time = duration ? Math.min(1, (now - began) / duration) : 1
+    const t = time * time * (3 - 2 * time)
+    moving = time < 1
+    if (!hold) {
+      frame.position.lerpVectors(oldFrame, zero, t)
+      frame.quaternion.slerpQuaternions(oldRotation, identity, t)
+    }
+    mesh.position.lerpVectors(origin, next.position, t)
+    mesh.quaternion.slerpQuaternions(rotation, next.rotation, t)
+    length = oldLength + (next.length - oldLength) * t
+    for (let i = 0; i < 5; i++) {
+      if (moving && !hold) articulate(current[i], start[i], next.fingers[i], t)
+      else for (let j = 0; j < 5; j++) current[i][j].lerpVectors(start[i][j], next.fingers[i][j], t)
+    }
+    if (moving && openThumb) {
+      // Clear the index as it unfolds from underneath the thumb.
+      const thumb = current[4]
+      for (let j = 1; j < 5; j++)
+        thumb[j]
+          .sub(thumb[0])
+          .applyAxisAngle(across, -1.2 * t * (1 - t))
+          .add(thumb[0])
+    }
+    fit(length, current)
+  }
+  return { hand, update }
 }

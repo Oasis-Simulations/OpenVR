@@ -86,7 +86,7 @@ async function desktop() {
   assert.ok((await p.locator('.safety').innerText()).includes('145°F'))
   await key(p, 'Escape')
   await key(p, 't')
-  for (const label of ['4× speed', 'Real time', '12× speed']) {
+  for (const label of ['4× speed', 'Real time', '12× speed', 'Guided pace']) {
     await button(p, 'pace')
     assert.equal(await p.locator('.clockSpeed button').innerText(), label)
   }

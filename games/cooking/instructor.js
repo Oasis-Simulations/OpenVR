@@ -1,3 +1,5 @@
+import { indexSurface } from './indexed.js'
+import { MathUtils } from 'three'
 import {
   group,
   ball,
@@ -12,8 +14,9 @@ import {
   batch,
   sign,
   lettering,
+  randomStream,
 } from './geometry.js'
-import { clamp } from './layout.js'
+import { clamp, mounts } from './layout.js'
 
 const skin = 0xc27b50,
   hair = 0x3a201b,
@@ -133,14 +136,19 @@ function face(head) {
     ])
   }
   batch(staticFace)
-  const eyes = []
+  // Batch by moving part instead of by side. Both eyes blink together,
+  // and both irises can lead the head without adding a draw call.
+  const eyes = group(head, 0, 0.002, 0.105)
+  const whites = group(eyes),
+    pupils = group(eyes)
   for (const s of [-1, 1]) {
-    const eye = group(head, 0.046 * s, 0.002, 0.105, [0, 0.311 * s, 0])
+    const eye = group(whites, 0.046 * s, 0, 0, [0, 0.311 * s, 0])
+    const iris = group(pupils, 0.046 * s, 0, 0, [0, 0.311 * s, 0])
     ball(eye, 0x51291a, 0, 0.002, 0, 0.025, 0.021, 0.009, 19)
     ball(eye, 0xfff2e5, 0, 0, 0.0008, 0.024, 0.018, 0.011, 18)
-    ball(eye, 0x5c311d, -0.003 * s, 0.001, 0.009, 0.013, 0.016, 0.006, 17)
-    ball(eye, 0x281710, -0.003 * s, 0.001, 0.013, 0.009, 0.011, 0.004, 15)
-    ball(eye, 0xfff9e2, -0.003 * s - 0.003, 0.007, 0.017, 0.0039, 0.0039, 0.002, 9)
+    ball(iris, 0x5c311d, -0.003 * s, 0.001, 0.009, 0.013, 0.016, 0.006, 17)
+    ball(iris, 0x281710, -0.003 * s, 0.001, 0.013, 0.009, 0.011, 0.004, 15)
+    ball(iris, 0xfff9e2, -0.003 * s - 0.003, 0.007, 0.017, 0.0039, 0.0039, 0.002, 9)
     tube(
       eye,
       0x291211,
@@ -152,9 +160,10 @@ function face(head) {
       0.0021,
       6,
     )
-    eyes.push(batch(eye))
   }
-  return eyes
+  batch(whites)
+  batch(pupils)
+  return { eyes, pupils }
 }
 function arm(p, s) {
   const g = group(p, 0.211 * s, 0.373, 0.006, [0, 0, 0.19 * s])
@@ -176,6 +185,11 @@ function arm(p, s) {
   batch(elbow)
   return { upper: g, elbow }
 }
+
+function pulse(t, start, peak, release, end) {
+  return MathUtils.smoothstep(t, start, peak) - MathUtils.smoothstep(t, release, end)
+}
+
 export function createChef(root) {
   const body = group(root, 4.166, 1.025, 0.448, -half)
   const clothes = group(body)
@@ -259,34 +273,99 @@ export function createChef(root) {
   )
   batch(clothes)
   const head = group(body, 0, 0.636, 0.023)
-  const eyes = face(head)
+  const { eyes, pupils } = face(head)
   const left = arm(body, 1),
     right = arm(body, -1)
-  let happy = 0
+  // The instructor is assembled after the room's static indexing pass.
+  body.traverse((part) => {
+    if (part.isMesh) indexSurface(part.geometry)
+  })
+  const random = randomStream(419)
+  const eyeX = body.position.x - head.position.z
+  const eyeY = body.position.y + head.position.y
+  const plateYaw = Math.atan2(mounts.counter.z - body.position.z, eyeX - mounts.counter.x)
+  const inspection = 1.24
+  let cook, motion, blink, pitch, elapsed, replyAt
+  let pending = false
+
+  // Start with both hands clear of the marble, even on the first frame.
+  right.elbow.rotation.set(-1.52, 0.32, 0.3)
+  function offer(lift, turn) {
+    const shoulder = 0.16 + 0.052 * lift,
+      palm = -0.32 + 1.08 * turn
+    if (left.upper.rotation.z === shoulder && left.elbow.rotation.y === palm) return
+    left.upper.rotation.z = shoulder
+    left.elbow.rotation.set(-1.5 - 0.15 * lift, palm, -0.24 - 0.06 * lift)
+  }
+  function rest() {
+    pitch = 0.06
+    head.rotation.set(pitch, 0, 0, 'YXZ')
+    eyes.scale.y = 1
+    pupils.position.set(0, 0, 0)
+    offer(0, 0)
+    blink = -2.5 - random()
+    elapsed = 0
+    replyAt = Infinity
+  }
+  rest()
+
   function update(t, dt, player, g) {
-    const dx = body.position.x - player.x,
+    // A restart replaces cook even when the same recipe is selected again.
+    if (cook !== g.cook || motion !== g.motion) {
+      const resuming = cook === g.cook && motion === false
+      cook = g.cook
+      motion = g.motion
+      rest()
+      if (resuming && g.loc('plate') === 'pass') elapsed = inspection
+      if (resuming || !g.completed) pending = false
+    }
+    // The result screen keeps running. Pausing or inspecting a photo does not.
+    if (motion === false || (g.paused && g.menu !== 'result') || !(dt > 0)) return
+
+    // Inspect once on arrival. A quick bell waits for eye contact, while a
+    // late bell gets a fresh glance. Only a successful serve earns a reply.
+    if (g.loc('plate') === 'pass' && g.canServe && !g.completed?.failed) {
+      if (pending && g.completed && replyAt === Infinity) {
+        if (elapsed > 3) elapsed = 0
+        replyAt = Math.max(inspection, elapsed + 0.15)
+      }
+      elapsed += dt
+    } else {
+      elapsed = 0
+      replyAt = Infinity
+    }
+    pending = false
+    const glance = pulse(elapsed, 0.04, 0.17, 0.72, 0.88)
+    const reply = elapsed - replyAt
+    const stars = g.completed?.stars ?? 0
+    const nod = 0.045 * stars * pulse(reply, 0.04, 0.24, 0.29, 0.63)
+    const tilt = (stars >= 2 ? -0.035 : 0.07) * pulse(reply, 0, 0.32, 0.61, 1.04)
+    const gesture = Math.max(0, (stars - 1) * 0.5)
+    offer(gesture * pulse(reply, 0.1, 0.48, 0.74, 1.24), gesture * pulse(reply, 0.17, 0.58, 0.81, 1.18))
+
+    // The desktop camera supplies eye height. In XR the player is a floor
+    // offset, so use a seated or standing sight line instead of looking down.
+    const dx = eyeX - player.x,
       dz = player.z - body.position.z
-    head.rotation.y = clamp(Math.atan2(dz, dx), -0.68, 0.68)
-    const blink = Math.max(0, (Math.sin(t * 1.33) - 0.986) / 0.014)
-    for (const eye of eyes) eye.scale.y = 1 - blink * 0.95
-    const nod = happy > 0 || g.loc('plate') === 'pass'
-    head.rotation.x = 0.06 + 0.043 * Math.sin(t * 1.34) + (nod ? 0.21 + 0.07 * Math.sin(t * 7) : 0)
-    head.rotation.z = 0.026 * Math.sin(t * 1.51)
-    head.position.y = 0.636 + 0.004 * Math.sin(t * 2)
-    const wave = happy > 0 || (dx < 2.1 && Math.abs(dz) < 1.31 && t % 11 < 2.67)
-    const damp = 1 - Math.exp(-6 * dt)
-    left.upper.rotation.z += ((wave ? 1.27 : 0.14) - left.upper.rotation.z) * damp
-    left.elbow.rotation.x += ((wave ? -0.56 : -1.425) - left.elbow.rotation.x) * damp
-    left.elbow.rotation.z +=
-      ((wave ? 1.466 + 0.264 * Math.sin(t * 12) : -0.24) - left.elbow.rotation.z) * damp
-    right.elbow.rotation.z = 0.32 + 0.061 * Math.sin(t * 2)
-    right.elbow.rotation.x = -1.46 + 0.028 * Math.sin(t * 2.28)
-    happy = Math.max(0, happy - dt)
+    const height = player.y > 1 ? player.y : g.seated ? 1.477 : 1.55
+    const yaw = MathUtils.lerp(clamp(Math.atan2(dz, dx), -0.62, 0.62), plateYaw, glance)
+    const playerPitch = clamp(Math.atan2(eyeY - height, Math.hypot(dx, dz)), -0.16, 0.2)
+    const down = MathUtils.lerp(playerPitch, 0.34, glance)
+    const follow = 1 - Math.exp(-9 * dt)
+    const turn = (clamp(yaw, -0.48, 0.48) - head.rotation.y) * follow
+    pitch += (down - pitch) * follow
+    head.rotation.set(pitch + nod, head.rotation.y + clamp(turn, -2 * dt, 2 * dt), tilt)
+    pupils.position.x = clamp((yaw - head.rotation.y) * 0.016, -0.0036, 0.0036)
+    pupils.position.y = clamp((pitch + nod - down - 0.22 * glance) * 0.013, -0.0028, 0.001)
+
+    blink += dt
+    if (blink > 0.2) blink -= 3 + 2.6 * random()
+    eyes.scale.y = 1 - 0.93 * pulse(blink, 0, 0.067, 0.095, 0.2)
   }
   return {
     update,
     approve() {
-      happy = 2
+      pending = true
     },
     body,
   }

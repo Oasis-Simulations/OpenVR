@@ -1,3 +1,4 @@
+import { pourProgress } from './measures.js'
 import { stations, clamp, nameOf } from './layout.js'
 import { actionName, handTitle, stateText, targetTitle } from './controls.js'
 import { clockText } from './recipes.js'
@@ -19,7 +20,7 @@ function movement(g, gesture) {
   if (gesture === 'stir' && g.hands[0] === 'spatula') return 'Sweep across'
   return gestures[gesture]
 }
-export function hud(app, view, g) {
+export function hud(app, view, g, visuals) {
   const el = document.getElementById('hud')
   el.innerHTML = `<div id="blink"></div><div id="gameHud">
     <div class="edgeLight"></div>
@@ -159,7 +160,7 @@ export function hud(app, view, g) {
       app.selected,
       app.section,
       g.timerEdit,
-      g.clockRate,
+      g.paceLabel,
       g.sound,
       g.voice,
       g.motion,
@@ -231,15 +232,19 @@ export function hud(app, view, g) {
           ? guide.text
           : g.recipe.chapters[guide.step][1],
     )
-    hide('meter', !guide.meter || !g.assist)
-    if (guide.meter) {
-      const [n, total] = guide.meter
+    const pour = pourProgress(g, guide, visuals)
+    const meter = pour ? [pour.percent, 100] : guide.meter
+    hide('meter', !meter || !g.assist)
+    if (meter) {
+      const [n, total] = meter
       set('filled', 'width', Math.round(clamp(n / total, 0, 1) * 100) + '%')
-      const amount = cracking
-        ? n + '/3 eggs cracked'
-        : total <= 9
-          ? Math.floor(n) + ' / ' + total
-          : Math.floor(clamp(n / total, 0, 1) * 100) + '%'
+      const amount =
+        pour?.dose ||
+        (cracking
+          ? n + '/3 eggs cracked'
+          : total <= 9 && !guide.wait
+            ? Math.floor(n) + ' / ' + total
+            : Math.floor(clamp(n / total, 0, 1) * 100) + '%')
       if (values.amount !== amount) {
         ui.meter.lastChild.textContent = amount
         values.amount = amount
@@ -362,6 +367,8 @@ export function hud(app, view, g) {
     if (g.menu) return
     ticket(guide)
     write('clock', clockText(g.timer.remaining))
+    const pace = (g.hurry ? 48 : g.pace) + '×'
+    if (ui.clock.parentElement.dataset.pace !== pace) ui.clock.parentElement.dataset.pace = pace
     ui.clock.parentElement.classList.toggle('ringing', g.timer.done)
     ui.clock.parentElement.classList.toggle('running', g.timer.running)
     if (g.sound !== values.sound) {

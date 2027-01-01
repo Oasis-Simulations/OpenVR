@@ -1,7 +1,8 @@
+import { pourProgress } from './measures.js'
 import * as T from 'three'
 import { vec, canvasTexture } from './geometry.js'
 import { stationOrder, stations, clamp } from './layout.js'
-import { RECIPES, clockText, safetyPages, clockLabel } from './recipes.js'
+import { RECIPES, clockText, safetyPages } from './recipes.js'
 import { actionName, targetTitle, handTitle, stateText, toggleOptions } from './controls.js'
 import { art, ingredientRow } from './menus.js'
 
@@ -207,8 +208,8 @@ function menuPanel(panel, g, app, images) {
         text(hint, 53, y + 45, 22, slate, 610, 'left', 'Manrope', 634)
         button('toggle:' + id, g[id] ? 'On' : 'Off', 716, y, 223, 62, g[id])
       })
-      text('Kitchen clock', 53, 661, 30)
-      button('pace', clockLabel(g.clockRate), 716, 635, 223, 70)
+      text(g.guidedClock ? 'Clock · 12×, 4× for quick actions' : 'Kitchen clock', 53, 661, 30)
+      button('pace', g.paceLabel, 716, 635, 223, 70)
       break
     case 'book': {
       RECIPES.forEach(({ id, title }, j) => {
@@ -265,8 +266,8 @@ function menuPanel(panel, g, app, images) {
       break
     }
     case 'timer':
-      text('Kitchen clock', 52, 211, 28, slate)
-      button('pace', clockLabel(g.clockRate), 693, 174, 253, 73)
+      text(g.guidedClock ? 'Clock · 12×, 4× for quick actions' : 'Kitchen clock', 52, 211, 28, slate)
+      button('pace', g.paceLabel, 693, 174, 253, 73)
       text(clockText(g.timerEdit), 500, 326, 98, green, 820, 'center')
       ;[
         [-60, '−1 minute'],
@@ -322,7 +323,7 @@ function menuPanel(panel, g, app, images) {
   panel.draw()
 }
 const up = vec(0, 1, 0)
-export function spatialUI(root, app, g, volumes) {
+export function spatialUI(root, app, g, volumes, visuals) {
   const sheet = panel(root, 1000, 760, 1.16, 220),
     ticket = panel(root, 700, 480, 0.58, 210)
   const voice = panel(root, 780, 166, 0.64, 208)
@@ -382,7 +383,7 @@ export function spatialUI(root, app, g, volumes) {
         app.selected,
         app.section,
         g.timerEdit,
-        g.clockRate,
+        g.paceLabel,
         g.sound,
         g.voice,
         g.assist,
@@ -421,8 +422,10 @@ export function spatialUI(root, app, g, volumes) {
       }
     }
     const heat = stateText(g)
+    const pour = pourProgress(g, next, visuals)
     const meter = next.meter ? Math.round(clamp(next.meter[0] / next.meter[1], 0, 1) * 100) : 0
     const time = clockText(g.timer.remaining)
+    const pace = g.hurry ? 48 : g.pace
     const hands = [handTitle(g, 1), handTitle(g, 0)].filter(Boolean).join('   /   ')
     const placing = placements.some(Boolean)
     const key = [
@@ -433,7 +436,10 @@ export function spatialUI(root, app, g, volumes) {
       advice,
       meter,
       heat,
+      pour?.percent,
+      pour?.dose,
       time,
+      pace,
       hands,
       placing,
       g.hurry,
@@ -446,13 +452,18 @@ export function spatialUI(root, app, g, volumes) {
       const { clear, image, button, text, lines, background, draw } = ticket
       clear(paper)
       image(images[g.id], 24, 20, 95)
-      text('LESSON ' + (g.index + 1) + ' / 5', 144, 41, 21, orange, 840)
+      text('LESSON ' + (g.index + 1) + ' / 5     ·     ' + pace + '×', 144, 41, 21, orange, 840)
       text(g.recipe.title, 143, 83, 40, green, 720, 'left', 'Fraunces', 403)
       button('timer', time, 549, 26, 132, 72, g.timer.running)
       background(26, 125, 648, 7, '#e2ddcf', 3)
       const p = (next.step + (next.meter ? meter / 100 : 0.2)) / g.recipe.chapters.length
       background(26, 125, Math.max(9, p * 648), 7, orange, 3)
       text(next.step + 1 + '. ' + next.title, 28, 169, 30)
+      if (pour) {
+        text(pour.dose, 674, 169, 24, orange, 820, 'right')
+        background(448, 164, 105, 9, '#e2ddcf', 4)
+        if (pour.percent) background(448, 164, 1.05 * pour.percent, 9, orange, 4)
+      }
       if (cracking) text(g.cook.cracked + '/3 eggs cracked', 674, 169, 24, orange, 820, 'right')
       const long = advice.length > 93
       lines(

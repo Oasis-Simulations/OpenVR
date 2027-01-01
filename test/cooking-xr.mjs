@@ -576,7 +576,11 @@ async function hot(driver, index) {
       const start = AudioBufferSourceNode.prototype.start
       AudioBufferSourceNode.prototype.start = function (...args) {
         const result = start.apply(this, args)
-        if (args[1] === 8.19 || args[1] === 10.32) window.eggSounds.push(args[1])
+        // Two grain bursts in the shell, followed by the recorded
+        // fracture and the egg dropping into the bowl.
+        if (args[1] === 0 && Math.abs(this.buffer.duration - 0.097) < 0.00005) window.eggSounds.push('shell')
+        if (args[1] === 8.135) window.eggSounds.push('crack')
+        if (args[1] === 10.373) window.eggSounds.push('splash')
         return result
       }
     })
@@ -611,7 +615,7 @@ async function hot(driver, index) {
       await egg(dx, 0.148, dz)
       await egg(dx, 0.127, dz)
       await requireState({ cracked: String(j) })
-      assert.deepEqual(await feedback(), [j, Array(j).fill([8.19, 8.19, 10.32]).flat()])
+      assert.deepEqual(await feedback(), [j, Array(j).fill(['shell', 'shell', 'crack', 'splash']).flat()])
     }
     await put()
     await select('soap')
@@ -619,8 +623,10 @@ async function hot(driver, index) {
     await season('salt', 'mix')
     await take('whisk')
     await stir('mix', 'whisk', 5)
-    await put()
     await turn('left')
+    await requireState({ task: 'sink' })
+    await rinse()
+    await put()
     await add('butter', 'pan')
     await wait()
     await take('mix')
@@ -634,6 +640,8 @@ async function hot(driver, index) {
     await sweeps('pan', 'spatula', 5)
     await wait()
     await turn('left')
+    await requireState({ task: 'sink' })
+    await rinse()
     await dip('pan', 0.222)
     await place('plate')
     await add('chives', 'plate', 0)

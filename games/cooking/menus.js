@@ -5,7 +5,7 @@ import steak from './assets/steak.webp'
 import salmon from './assets/salmon.webp'
 import lucia from './assets/lucia.webp'
 import { icon as i } from './icons.js'
-import { RECIPES, clockText, clockLabel, safetyPages } from './recipes.js'
+import { RECIPES, clockText, safetyPages } from './recipes.js'
 import { stationOrder, stations, homeOf } from './layout.js'
 import { toggleOptions } from './controls.js'
 
@@ -84,7 +84,7 @@ function timer(g) {
   const [m, s] = clockText(g.timerEdit).split(':')
   const preset = g.timerPreset()
   const choices = Array.from(new Set([60, 180, 300, preset, 720])).sort((a, b) => a - b)
-  return `${close()}<h2>${i('timer', 25)} Kitchen timer</h2><div class="clockSpeed"><span>Kitchen clock</span>${button('pace', clockLabel(g.clockRate) + i('reset', 15), 'Cycle kitchen clock speed')}</div><p>Menus pause the timer and cooking.</p>
+  return `${close()}<h2>${i('timer', 25)} Kitchen timer</h2><div class="clockSpeed"><span>Kitchen clock</span>${button('pace', g.paceLabel + i('reset', 15), 'Cycle kitchen clock speed')}</div><p>${g.guidedClock ? '12× for waits, 4× for quick actions. ' : ''}Menus pause the timer and cooking.</p>
     <div class="timeControls">${pair(m, 'Minutes', 60)}<b>:</b>${pair(s, 'Seconds', 1)}</div>
     <div class="presets">${choices.map((n) => button('preset:' + n, clockText(n), '', g.timerEdit === n ? 'chosen' : '')).join('')}</div>
     <footer>${active || g.timer.done ? button('clear', 'Clear', '', 'ghost') : ''}${active ? button('toggleTime', running ? 'Pause' : 'Resume', '', 'ghost') : ''}${button('run', i('play', 16) + (active ? 'Set timer' : 'Start timer'), '', 'primary')}</footer>`
@@ -135,7 +135,7 @@ const hints = [
   ],
   [
     'Heat & time',
-    'Drag or twist a dial for finer control. Tap to cycle, or tap once when told to turn off. T opens the timer and clock speed. An alarm reminds you to check the food. The heat stays on.',
+    'Tap a highlighted dial to set the suggested heat. Drag or twist for manual control. T opens the timer and clock speed. An alarm reminds you to check the food. The heat stays on.',
   ],
   [
     'Recipe & settings',
@@ -174,7 +174,7 @@ function help(app, vr = false) {
   <footer>${button(vr ? 'help' : 'vrHelp', i(vr ? 'mouse' : 'vr') + (vr ? 'Desktop & touch' : 'VR controls'), '', 'ghost')}${button('back', 'Got it' + i('check', 17), '', 'primary')}</footer>`
 }
 function settings(g) {
-  return `${close()}<h2>${i('settings', 24)} Settings</h2><div class="clockSpeed"><span>Kitchen clock</span>${button('pace', clockLabel(g.clockRate) + i('reset', 15), 'Cycle kitchen clock speed')}</div><div class="settingsList">${toggleOptions.map(([id, title, text]) => button('toggle:' + id, `<span><b>${title}</b><small>${text}</small></span><span role="switch" aria-checked="${g[id]}" class="switch ${g[id] ? 'on' : ''}"></span>`)).join('')}</div><footer>${document.fullscreenEnabled ? button('full', i('fullscreen', 17) + (document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen'), '', 'ghost') : ''}${button('back', 'Done', '', 'primary')}</footer>`
+  return `${close()}<h2>${i('settings', 24)} Settings</h2><div class="clockSpeed"><span>Kitchen clock</span>${button('pace', g.paceLabel + i('reset', 15), 'Cycle kitchen clock speed')}</div><div class="settingsList">${toggleOptions.map(([id, title, text]) => button('toggle:' + id, `<span><b>${title}</b><small>${text}</small></span><span role="switch" aria-checked="${g[id]}" class="switch ${g[id] ? 'on' : ''}"></span>`)).join('')}</div><footer>${document.fullscreenEnabled ? button('full', i('fullscreen', 17) + (document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen'), '', 'ghost') : ''}${button('back', 'Done', '', 'primary')}</footer>`
 }
 function pause(g) {
   const home =

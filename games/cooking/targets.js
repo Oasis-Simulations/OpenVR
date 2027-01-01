@@ -2,7 +2,17 @@ import { Box3, Vector3, Ray } from 'three'
 import { mounts, wells, fridgeItems, BOARD, COUNTER, timerButtons } from './layout.js'
 
 import { canLoadOven } from './cooking.js'
-import { surfacePoint, flatSize, widths, depths, worktopObstacles } from './worktop.js'
+import {
+  surfacePoint,
+  flatSize,
+  footprint,
+  footprintCenter,
+  widths,
+  depths,
+  worktopObstacles,
+  boardSlots,
+  slotPoint,
+} from './worktop.js'
 
 export { surfacePoint }
 
@@ -38,20 +48,10 @@ const baseCentered = [
   'rearPan',
 ]
 const hiddenPlaces = ['pan', 'pot', 'mix', 'sheet', 'plate']
-const boardSlots = [
-  [-0.164, 0.16],
-  [0.008, 0.319],
-  [-0.201, 0.351],
-]
-const prepSlots = [
-  [1.273, 0.058],
-  [1.447, 0.068],
-  [1.259, 0.245],
-  [1.467, 0.232],
-]
 // Offsets along the still-uncut portion, in metres from the board slot.
 // Share this point between the knife, its visual guide and the accuracy test.
-const cutPlanes = {
+export const roundEnd = (id) => (id === 'lemon' ? 0.065 : id === 'tomato' ? 0.051 : 0.049)
+export const cutPlanes = {
   tomato: [-0.022, 0.023, 0.044],
   mozzarella: [-0.022, 0.023, 0.044],
   lemon: [-0.031, 0.024, 0.045],
@@ -78,14 +78,7 @@ export function positionOf(g, id, override) {
   if (!m) return
   const item = g.items[id],
     place = override ?? item?.place
-  if (place === 'board') {
-    const [x, z] = boardSlots[item.slot] || boardSlots[0]
-    return { x, y: BOARD + 0.002, z }
-  }
-  if (place === 'prepMat') {
-    const [x, z] = prepSlots[item.slot] || prepSlots[0]
-    return { x, y: COUNTER + 0.018, z }
-  }
+  if (place === 'board' || place === 'prepMat') return slotPoint(g, id, place)
   if (place === 'rest') return { x: mounts.rest.x, y: COUNTER + 0.023, z: mounts.rest.z }
   if (place === 'oven') return { x: 1.65, y: 0.988, z: -2.684 }
   if (place === 'rear') return { x: m.x, y: m.y, z: -3.015 }
@@ -108,22 +101,18 @@ function dims(g, id) {
     d = depths[id] || Math.min(d, 0.157)
     if (id === 'mix' || id === 'plate' || id === 'sheet') d = m.d
     if (widths[id]) h = 0.092
-    if (item.cuts && ['tomato', 'mozzarella', 'lemon'].includes(id)) {
-      w = 0.226
-      d = 0.126
-      x -= 0.017 * Math.cos(item.yaw)
-      z += 0.017 * Math.sin(item.yaw)
-      if (g.chopped(id)) h = 0.061
+    // A cut or partially plated portion can be off-centre. Keep a
+    // generous minimum width for a single clove or a thin handle.
+    const shape = footprint(id, item.cuts, g)
+    if (shape) {
+      const mid = footprintCenter({ x, y, z }, item.yaw, shape)
+      x = mid.x
+      z = mid.z
+      w = Math.max(flat ? 0.087 : item.cuts ? 0.105 : w, shape.w)
+      d = Math.max(flat ? 0 : item.cuts ? 0.093 : d, shape.d)
     }
-    if (flat) {
-      const [width, tip, handle] = flatSize[id]
-      const offset = (handle - tip) / 2
-      x += offset * Math.sin(item.yaw)
-      z += offset * Math.cos(item.yaw)
-      w = Math.max(0.087, width * 2)
-      d = tip + handle
-      h = 0.064
-    }
+    if (item.cuts && g.chopped(id) && ['tomato', 'mozzarella', 'lemon'].includes(id)) h = 0.061
+    if (flat) h = 0.064
     centered = flat
   }
   if (id === 'fridge' && g.open.fridge) {
@@ -189,6 +178,7 @@ export function targets(g) {
       const loc = g.loc(id)
       if (g.held(id) || hiddenPlaces.includes(loc)) continue
       if (fridgeItems.includes(id) && loc === 'home' && !g.open.fridge) continue
+      if (id === 'sheetStand' && !g.held('sheet')) continue
       if (id === 'probe' && loc === 'home' && !g.open.drawer) continue
       if (id.endsWith('Handle') && g.held(id.slice(0, 3))) continue
       if ((id.startsWith('front') || id.startsWith('rear')) && !g.held(id.slice(-3).toLowerCase())) continue
@@ -231,7 +221,7 @@ export function targets(g) {
         bounds: new Box3().setFromCenterAndSize(center, v(w, h, d)),
       })
     }
-    blocked = worktopObstacles(contact)
+    blocked = worktopObstacles(contact, g)
   }
   function raycast(ray, hand = 0, max = 5.4) {
     let answer,

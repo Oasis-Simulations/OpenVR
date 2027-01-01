@@ -555,9 +555,14 @@ export async function touchLessons({ open, frame, state, dot }) {
           await cmd('return')
           const knob = project(p, 'stove', 'left')
           await snap('eggs-fresh')
-          await p.touchscreen.tap(...knob)
+          // Tapping an active cooking prompt now sets the recommended
+          // heat. Deliberately turn past it to exercise a genuine burn.
+          await press(...knob)
+          await move(knob[0] + 25, knob[1])
           await frame(p)
-          await p.touchscreen.tap(...knob)
+          assert.equal((await state(p)).heat, '2,0,0')
+          await move(knob[0] + 50, knob[1])
+          await input('touchEnd')
           await frame(p)
           assert.equal((await state(p)).heat, '3,0,0')
           for (const [damage, label] of [

@@ -1,7 +1,7 @@
 import { Kitchen, SAVE_KEY, prettyName } from './game.js'
-import { OVEN_SETTINGS, HEAT, RECIPES, clockText } from './recipes.js'
-import { nameOf, seasonings, movable, clamp, stations, timerButtons } from './layout.js'
-import { cookingStatus } from './cooking.js'
+import { OVEN_SETTINGS, HEAT, RECIPES, clockText, cutCount, produce } from './recipes.js'
+import { burnerOf, fridgeItems, movable, clamp, stations, timerButtons, wells } from './layout.js'
+import { canLoadOven, cookingStatus, READY, ruined } from './cooking.js'
 import { gestureFor, instructions, trackedInstructions } from './technique.js'
 
 export function loadGame() {
@@ -9,7 +9,7 @@ export function loadGame() {
   try {
     save = JSON.parse(localStorage.getItem(SAVE_KEY))
   } catch {}
-  return new Kitchen(save)
+  return new Kitchen({ guidedClock: true, ...save })
 }
 export function saveGame(g) {
   try {
@@ -27,11 +27,115 @@ export const toggleOptions = [
   ['haptics', 'Vibration', 'Feel contact on supported phones and controllers'],
   ['seated', 'Seated VR', 'Raise the virtual viewpoint to counter height'],
 ]
+
+// The desktop HUD supplies pointer directions for gestures. The spatial
+// label needs the tracked movement, or the single action a trigger performs.
+function techniqueName(g, id, held, kind) {
+  const move = g.handsOn
+  switch (kind) {
+    case 'cut':
+      if (id === 'garlic' && g.id === 'steak') return move ? 'Press flat' : 'Crush'
+      return move ? 'Slice down' : 'Cut'
+    case 'crack':
+      return move ? 'Tap the rim' : 'Crack egg'
+    case 'pour':
+      if (held === 'salt' || held === 'stoveSalt') return move ? 'Tilt to sprinkle' : 'Sprinkle'
+      if (held === 'pepper') return move ? 'Tilt to grind' : 'Grind'
+      return move ? 'Tilt to pour' : 'Pour'
+    case 'flip':
+      return move ? 'Twist to flip' : 'Flip'
+    case 'dip':
+      if (held === 'ladle') return move ? 'Dip to scoop' : 'Scoop'
+      return move ? 'Dip to lift' : 'Lift'
+    case 'probe':
+      return move ? 'Insert tip' : 'Check temperature'
+    case 'baste':
+      return 'Dip and baste'
+    case 'stir':
+      if (held === 'whisk') return move ? 'Whisk in circles' : 'Whisk'
+      if (held === 'spatula') return move ? 'Sweep to fold' : 'Fold'
+      if (id === 'pan' && g.id === 'steak') return 'Baste'
+      return move ? 'Stir in circles' : 'Stir'
+  }
+}
+
+function washName(g, id, held) {
+  if (id !== 'soap' && (['eggs', 'steak', 'salmon'].includes(held) || g.load[held] === 'raw'))
+    return 'Do not wash'
+  if (g.load[held]) return 'Set food down'
+  if (!held || g.dirty || (id === 'soap' && !g.dirtyTool(held)))
+    return g.hands.some((tool) => g.load[tool]) ? 'Set food down' : 'Wash hands'
+  if (produce.includes(held)) return 'Rinse'
+  if (['whisk', 'spatula', 'probe', 'tongs'].includes(held)) return 'Wash tool'
+  return 'Run water'
+}
+
+function pickupName(g, id, held) {
+  if (g.load[held] || (['eggs', 'steak', 'salmon'].includes(id) && g.hands.some((tool) => g.load[tool])))
+    return 'Set food down'
+  const place = g.loc(id)
+  if (place === 'home' && fridgeItems.includes(id) && !g.open.fridge) return 'Open fridge'
+  if (id === 'probe' && place === 'home' && !g.open.drawer) return 'Open drawer'
+  if (id === 'plate' && place === 'pass' && g.canServe) return 'Ring bell'
+  if (id === 'sheet' && (place === 'oven' || (g.cook.degrees.sheet > 52 && held !== 'mitt')))
+    return 'Use mitt'
+  if (held && (g.dirty || ['steak', 'salmon', 'eggs'].includes(held))) return 'Put back first'
+  return 'Pick up'
+}
+
 export function actionName(g, id, hand = 0, guide = g.guide()) {
-  const held = g.hands[hand]
-  if (guide.target === id && (!guide.with || guide.with === held)) return guide.verb
+  const held = g.hands[hand],
+    c = g.cook,
+    location = g.loc(id)
+  const guided = guide.target === id && (!guide.with || guide.with === held)
+  if (guide.discard && (guided || (id === 'sheet' && g.id === 'salmon'))) return 'Discard batch'
+  const knob = id === 'left' || id === 'right' || id === 'dial'
+  const setting = id === 'dial' ? c.dial : c.heat[id]
+  if (knob && setting && (ruined(c) || ((g.dirty || g.washing) && c.danger >= 2))) return 'Turn off'
+  if (g.washing) return 'Washing'
+  if (id === 'sink' || id === 'tap' || id === 'soap') return washName(g, id, held)
+  if (id === 'chef') return 'Ask for help'
+  if (
+    g.dirty &&
+    id !== 'towel' &&
+    !(held === 'towel' && (id === 'sheet' || id === 'rest' || location === 'rest')) &&
+    !(g.id === 'eggs' && held === 'eggs' && id === 'mix' && c.cracked < 3)
+  )
+    return 'Wash hands first'
+  if (knob) {
+    if (!setting && id !== 'dial' && g.loc(id === 'left' ? 'pan' : 'pot') !== 'home') return 'Set down first'
+    if (g.assist && guided && guide.setting !== undefined) {
+      if (guide.setting === 0) return 'Turn off'
+      const level = id === 'dial' ? OVEN_SETTINGS[guide.setting] + '°C' : HEAT[guide.setting].toLowerCase()
+      return 'Set to ' + level
+    }
+    return setting === (id === 'dial' ? OVEN_SETTINGS : HEAT).length - 1 ? 'Turn off' : 'Turn dial'
+  }
+  // A completed vessel can be picked up even while holding its seasoning.
+  // Use the same intent and hand as the ray, before naming a tool action.
+  if (g.willPickUp(id, held)) return pickupName(g, id, held)
+  const kind = gestureFor(g, id, hand)
+  if (kind) return techniqueName(g, id, held, kind)
+  if (id === held) return 'Put back'
+  if (id === 'panHandle' || id === 'potHandle') {
+    if (g.load[held]) return 'Set food down'
+    const vessel = id.slice(0, 3)
+    if (c.heat[burnerOf(vessel)]) return 'Turn off first'
+    if (c.degrees[vessel] > 52 && held !== 'mitt') return 'Use mitt'
+    return 'Lift'
+  }
+  if (guided && !guide.pickup && !guide.wait) return guide.verb
+  if (
+    id === 'oven' &&
+    held === 'sheet' &&
+    g.open.oven &&
+    g.id === 'salmon' &&
+    canLoadOven(c) &&
+    !c.plate.main &&
+    c.check < READY
+  )
+    return 'Insert tray'
   if (id === 'fridge' || id === 'oven' || id === 'drawer') return g.open[id] ? 'Close' : 'Open'
-  if (id === 'panHandle' || id === 'potHandle') return 'Lift'
   if (id.startsWith('front') || id.startsWith('rear')) return 'Set down'
   if (id === 'timer' || id === 'ovenTimer') return 'Set timer'
   if (timerButtons.includes(id)) {
@@ -40,22 +144,54 @@ export function actionName(g, id, hand = 0, guide = g.guide()) {
     if (g.timer.running) return 'Pause'
     return g.timer.remaining ? 'Resume' : 'Start ' + clockText(g.timer.duration || g.timerPreset())
   }
-  if (id === 'left' || id === 'right' || id === 'dial') return 'Turn dial'
-  if (id === 'sink' || id === 'tap' || id === 'soap') return held ? 'Wash' : 'Wash hands'
-  if (id === 'bell') return 'Serve'
-  if (id === 'chef') return 'Ask for help'
-  if (id === 'counter') return 'Serve dish'
-  if (id === 'surface' || id === 'prepMat') return 'Set down'
-  if (id === 'board' || (g.loc(id) === 'board' && held === 'knife' && !g.chopped(id)))
-    return held === 'knife' ? 'Cut' : held ? 'Place' : 'Inspect'
-  if (['plate', 'pan', 'pot', 'sheet', 'rest', 'mix', 'steak'].includes(id) && held) {
-    if (seasonings.includes(held))
-      return held.toLowerCase().includes('salt') ? 'Sprinkle' : held === 'pepper' ? 'Grind' : 'Pour'
-    if (['spoon', 'whisk', 'ladle', 'probe', 'tongs', 'spatula', 'mitt', 'towel'].includes(held))
-      return 'Use ' + nameOf(held).toLowerCase()
-    return 'Place'
+  if (id === 'bell') return g.canServe ? 'Serve' : 'Check recipe'
+  if (id === 'counter') return g.held('plate') ? 'Place' : 'Bring dish'
+  if (id === 'surface' || id === 'sheetStand') return 'Set down'
+  // The board, trays and plate accept specific tools and ingredients.
+  // Unrelated tools can still be swapped for a movable vessel.
+  if (id === 'prepMat') {
+    if (['steak', 'salmon', 'eggs'].includes(held)) return 'Keep separate'
+    return fridgeItems.includes(held) || wells.includes(held) ? 'Set down' : 'Inspect'
   }
-  if (movable.includes(id)) return 'Pick up'
+  if (id === 'board') {
+    if (cutCount[held]) return g.items[held].clean ? 'Place' : 'Rinse first'
+    if (held) return 'Inspect'
+    return Object.values(g.items).some((item) => item.place === 'board') ? 'Pick up' : 'Inspect'
+  }
+  if (location === 'board' && guide.target === 'board' && guide.with === held) return 'Place'
+  if (id === 'rest' || location === 'rest') {
+    if (held === 'towel') return 'Pat dry'
+    if (held === 'steak') return 'Place'
+    return g.load[held] === 'raw' ? 'Set down' : 'Inspect'
+  }
+  if (id === 'sheet') {
+    if (location === 'oven') return held === 'mitt' ? 'Remove tray' : 'Use mitt'
+    if (held === 'towel') return 'Pat dry'
+    if (held === 'mitt') {
+      if (c.plate.main || g.load.spatula === 'salmon') return 'Empty tray'
+      if (c.check >= READY) return 'Use spatula'
+      if (c.core >= READY) return 'Use probe'
+      return g.open.oven ? 'Return tray' : 'Open door'
+    }
+    if (['lemon', 'asparagus', 'salmon'].includes(held)) return 'Place'
+    if (held === 'probe' || held === 'spatula') return 'Inspect'
+  }
+  if (id === 'plate') {
+    if (['steak', 'salmon', 'eggs'].includes(held) || g.load[held] === 'raw') return 'Keep separate'
+    if (g.load[held]) return 'Plate'
+    if (held === 'tomato' || held === 'mozzarella') return 'Arrange'
+    if (held === 'chives' || held === 'basil') return 'Place'
+  }
+  if (id === 'mix' && held === 'whisk') return 'Whisk'
+  if (id === 'pan' && g.load[held] === 'raw') return 'Lay down'
+  if (g.load[held]) return 'Set food down'
+  if (id === 'pan' || id === 'pot') {
+    const ingredients =
+      id === 'pan' ? ['butter', 'garlic', 'rosemary'] : ['onion', 'garlic', 'tomato', 'basil']
+    if (ingredients.includes(held)) return 'Place'
+    return guided && guide.wait ? guide.verb : 'Inspect'
+  }
+  if (movable.includes(id)) return pickupName(g, id, held)
   return 'Inspect'
 }
 export function targetTitle(g, id) {
@@ -66,7 +202,12 @@ export function targetTitle(g, id) {
   if (id === 'dial') return 'Oven · ' + (g.cook.dial ? OVEN_SETTINGS[g.cook.dial] + '°C' : 'Off')
   if (id === 'plate' && g.cook.plate.main) return g.recipe.title
   if (id === 'tomato' && g.id === 'soup') return 'Tomatoes'
-  if (g.chopped(id) && g.loc(id) === 'board' && g.id === 'caprese')
+  if (
+    (id === 'tomato' || id === 'mozzarella') &&
+    g.chopped(id) &&
+    g.loc(id) === 'board' &&
+    g.id === 'caprese'
+  )
     return id === 'tomato' ? 'Tomato slices' : 'Mozzarella slices'
   return prettyName(g, id)
 }
@@ -100,10 +241,15 @@ export function stateText(g) {
   return heat.join('   /   ')
 }
 export function controls(g, volumes, sound) {
+  // Both Escape and the controller's Back button unwind one screen at a
+  // time. Returning to the book must also preserve its current recipe/page.
+  const parents = []
   const app = {
     section: 0,
     selected: 0,
-    prev: '',
+    get prev() {
+      return parents.at(-1) || ''
+    },
     vr: null,
     input: null,
     currentStation: () => (app.vr?.active ? app.vr.station() : app.input.station()),
@@ -116,6 +262,7 @@ export function controls(g, volumes, sound) {
     },
     go(id, focus) {
       if (!stations[id]) return
+      parents.length = 0
       g.menu = ''
       if (app.vr?.active) app.vr.go(id, focus)
       else app.input.go(id, focus)
@@ -154,12 +301,17 @@ export function controls(g, volumes, sound) {
     },
     open(screen) {
       if (!screen && g.completed) screen = 'result'
-      if (screen === 'book') {
+      if (!screen || !g.menu || screen === 'pause' || screen === 'result') parents.length = 0
+      else if (screen !== g.menu) {
+        // Switching between desktop and VR help can revisit a parent.
+        const index = parents.indexOf(screen)
+        if (index < 0) parents.push(g.menu)
+        else parents.length = index
+      }
+      if (screen === 'book' && g.menu !== 'book') {
         app.selected = g.index
         app.section = 0
       }
-      app.prev = g.menu === 'pause' ? 'pause' : ''
-      if (g.completed) app.prev = 'result'
       g.menu = screen
       g.hurry = false
       app.input?.cancel()
@@ -167,15 +319,12 @@ export function controls(g, volumes, sound) {
     back() {
       if (g.menu === 'result') return
       if (!g.menu) return app.open('pause')
-      if (g.menu === 'pause') app.prev = ''
-      g.menu = app.prev || (g.completed ? 'result' : '')
-      app.prev = ''
+      g.menu = parents.pop() || (g.completed ? 'result' : '')
     },
     start(index) {
       g.start(index)
       app.photo = null
       volumes.refresh()
-      app.prev = ''
       app.go('prep')
       if (g.index === 0) {
         g.heard.add(0)
@@ -189,7 +338,6 @@ export function controls(g, volumes, sound) {
       if (!['interact', 'toggle', 'go', 'hurry'].includes(action)) g.emit('click')
       switch (action) {
         case 'resume':
-          app.prev = ''
           app.open('')
           break
         case 'back':
@@ -250,11 +398,16 @@ export function controls(g, volumes, sound) {
           g.putBack(n || 0)
           volumes.refresh()
           break
-        case 'timer':
-          app.prev = ''
+        case 'timer': {
+          // XR also opens the timer from Pause. Let the kitchen check
+          // whether the timer is usable without losing that parent on failure.
+          const previous = g.menu
           g.menu = ''
-          app.use('timer')
+          const opened = app.use('timer')
+          g.menu = previous
+          if (opened) app.open('timer')
           break
+        }
         case 'pace':
           g.cycleClock()
           saveGame(g)

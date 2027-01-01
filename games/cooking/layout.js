@@ -12,28 +12,120 @@ export const stations = {
 }
 export const stationOrder = Object.keys(stations)
 export const counterBounds = [-1.74, 1.74, -0.56, 0.55]
-const obstacles = [
-  counterBounds,
-  [-4.21, 4.21, -3.45, -2.33],
-  [-4.21, -3.49, -3.45, 3.45],
-  [3.16, 4.21, -3.45, 3.45],
-  [-4.21, 4.21, 2.76, 3.45],
-]
 export const clamp = (n, a, b) => Math.min(b, Math.max(a, n))
+
+// Room-scale tracking can put the starting point inside the island. Recover
+// along the shortest way out before sweeping the requested step.
+function clearIsland(pos, r) {
+  const [l, h, b, f] = counterBounds
+  const ox = pos.x - clamp(pos.x, l, h),
+    oz = pos.z - clamp(pos.z, b, f)
+  const distance = Math.hypot(ox, oz)
+  if (distance >= r) return
+  if (distance > 0) {
+    pos.x += ox * (r / distance - 1)
+    pos.z += oz * (r / distance - 1)
+  } else {
+    const nearest = Math.min(pos.x - l, h - pos.x, pos.z - b, f - pos.z)
+    if (nearest === pos.x - l) pos.x = l - r
+    else if (nearest === h - pos.x) pos.x = h + r
+    else if (nearest === pos.z - b) pos.z = b - r
+    else pos.z = f + r
+  }
+}
+
+// Sweep the player's centre into the expanded box. In a corner square
+// the first contact is on the quarter-circle, possibly mid-step.
+function islandContact(x, z, ux, uz, r) {
+  const [l, h, b, f] = counterBounds
+  const entry = Math.max(
+    0,
+    ux ? ((ux > 0 ? l - r : h + r) - x) / ux : 0,
+    uz ? ((uz > 0 ? b - r : f + r) - z) / uz : 0,
+  )
+  const px = x + entry * ux,
+    pz = z + entry * uz
+  const ox = px - clamp(px, l, h),
+    oz = pz - clamp(pz, b, f)
+  const approach = -(ox * ux + oz * uz)
+  if (approach <= 0) return Infinity
+  if (!ox || !oz) return entry
+  const offset = ox * uz - oz * ux
+  if (Math.abs(offset) >= r) return Infinity
+  return entry + Math.max(0, approach - Math.sqrt(r * r - offset * offset))
+}
+
+// For a unit input u projected onto the changing tangent, q = normal · u
+// obeys dq/distance = (1 - q²) / r. Thus atanh(q) advances by distance / r.
+// Use the cross product to retain precision even for near head-on contact.
+function arcProgress(nx, nz, ux, uz) {
+  return Math.asinh((nx * ux + nz * uz) / Math.abs(nx * uz - nz * ux))
+}
+
+function slideIsland(pos, ux, uz, remaining, r) {
+  const [l, h, b, f] = counterBounds
+  // (cx, cz) is the point on the counter and (nx, nz) its outward normal.
+  let cx = clamp(pos.x, l, h),
+    cz = clamp(pos.z, b, f)
+  let nx = (pos.x - cx) / r,
+    nz = (pos.z - cz) / r
+  // A glancing step can round a corner, follow one face and round its far end.
+  while (remaining > 0) {
+    const tangent = nx * uz - nz * ux
+    if (Math.abs(tangent) < 1e-12) break
+    if (!nx) {
+      const slide = Math.min(remaining, ((ux > 0 ? h : l) - cx) / ux)
+      cx += ux * slide
+      remaining -= slide
+    } else if (!nz) {
+      const slide = Math.min(remaining, ((uz > 0 ? f : b) - cz) / uz)
+      cz += uz * slide
+      remaining -= slide
+    }
+    if (!remaining) break
+
+    // At q = 0 we leave on the tangent and spend the rest in free space.
+    const start = arcProgress(nx, nz, ux, uz)
+    const end = Math.min(0, start + remaining / r)
+    const dot = Math.tanh(end),
+      cross = Math.sign(tangent) / Math.cosh(end)
+    const ex = dot * ux + cross * uz,
+      ez = dot * uz - cross * ux
+    if (nx * ex >= 0 && nz * ez >= 0) {
+      const free = Math.max(0, remaining + start * r)
+      pos.x = cx + r * ex + free * ux
+      pos.z = cz + r * ez + free * uz
+      return
+    }
+    // The arc ended against a flat face before the input became tangent.
+    nx = nx * ex < 0 ? 0 : Math.sign(nx)
+    nz = nz * ez < 0 ? 0 : Math.sign(nz)
+    remaining -= r * (arcProgress(nx, nz, ux, uz) - start)
+  }
+  pos.x = cx + r * nx
+  pos.z = cz + r * nz
+}
+
 export function walk(pos, dx, dz, r = 0.195) {
-  let x = clamp(pos.x + dx, -3.42, 3.12),
-    z = clamp(pos.z + dz, -2.28, 2.72)
-  for (const [l, h, b, f] of obstacles) {
-    const ox = x - clamp(x, l, h),
-      oz = z - clamp(z, b, f)
-    const distance = Math.hypot(ox, oz)
-    if (distance < r && distance > 0) {
-      x += ox * (r / distance - 1)
-      z += oz * (r / distance - 1)
+  clearIsland(pos, r)
+  const length = Math.hypot(dx, dz)
+  if (length) {
+    const ux = dx / length,
+      uz = dz / length
+    const hit = r > 0 ? islandContact(pos.x, pos.z, ux, uz, r) : Infinity
+    if (hit < length) {
+      pos.x += ux * hit
+      pos.z += uz * hit
+      slideIsland(pos, ux, uz, length - hit, r)
+    } else {
+      pos.x += dx
+      pos.z += dz
     }
   }
-  pos.x = x
-  pos.z = z
+  // The perimeter counters span the room. Clamp after the sweep so a long
+  // diagonal step still approaches the island along the requested heading.
+  pos.x = clamp(pos.x, Math.max(-3.42, -3.49 + r), Math.min(3.12, 3.16 - r))
+  pos.z = clamp(pos.z, Math.max(-2.28, -2.33 + r), Math.min(2.72, 2.76 - r))
 }
 export function nearestStation({ x, z }) {
   return stationOrder.reduce((best, id) => {
@@ -70,8 +162,11 @@ export function stationPose(id, goal, xr = false) {
         yaw = Math.PI
       }
     } else if (id === 'stove') x = clamp(aim(x, goal.x), -1.74, 1.05)
-    else if (id === 'oven') x = clamp(aim(x, goal.x), 1.56, 2.84)
-    else if (id === 'pass') z = clamp(aim(z, goal.z), 0.25, 1.17)
+    else if (id === 'oven') {
+      // Approach a loose tool to the right of the oven squarely, so the
+      // temperature dial cannot sit between the eye and a low handle.
+      x = goal.x > 2.3 && goal.y < 1.1 ? clamp(goal.x, 2.53, 2.84) : clamp(aim(x, goal.x), 1.56, 2.84)
+    } else if (id === 'pass') z = clamp(aim(z, goal.z), 0.25, 1.17)
   }
   return { ...s, x, z, yaw }
 }
@@ -145,6 +240,7 @@ export const mounts = {
   ovenPlay: O(2.173, 0.874, -2.321, 0.046, 0.054, 0.04, 'Oven timer'),
   ovenPlus: O(2.224, 0.874, -2.321, 0.046, 0.054, 0.04, 'Oven timer'),
   mitt: O(2.491, 1.32, -2.991, 0.163, 0.308, 0.12, 'Oven mitt'),
+  sheetStand: O(2.716, COUNTER, -2.689, 0.522, 0.028, 0.376, 'Tray rest'),
   sheet: O(2.716, COUNTER, -2.689, 0.522, 0.073, 0.376, 'Baking tray'),
   counter: at('pass', 3.42, 1.045, 0.441, 0.445, 0.105, 0.622, 'Serving counter'),
   bell: at('pass', 3.35, 1.047, 0.949, 0.167, 0.167, 0.167, 'Service bell'),

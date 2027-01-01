@@ -398,7 +398,16 @@ kbd {
   padding: 0 14px;
 }
 #actions .time svg:last-child {
-  opacity: 0.8;
+  display: none;
+}
+#actions .time::after {
+  content: attr(data-pace);
+  font-size: 0.73em;
+  font-weight: 800;
+  color: var(--amber);
+}
+#actions .time.ringing::after {
+  color: inherit;
 }
 #actions .time.running svg:first-child {
   color: var(--amber);
@@ -1461,7 +1470,7 @@ kbd {
     padding: 0 11px;
     font-size: 14px;
   }
-  #actions .time svg:last-child {
+  #actions .time svg:first-child {
     display: none;
   }
   #actions .vr,

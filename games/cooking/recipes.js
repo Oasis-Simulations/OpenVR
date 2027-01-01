@@ -15,30 +15,30 @@ export const RECIPES = [
     ingredients: [
       ['tomato', '1 ripe tomato · 160 g'],
       ['mozzarella', '100 g fresh mozzarella'],
-      ['basil', '6 basil leaves'],
-      ['oil', '1 tbsp extra virgin olive oil'],
-      ['salt', '1 pinch sea salt'],
+      ['basil', '6 fresh basil leaves'],
+      ['oil', '1 tbsp extra-virgin olive oil'],
+      ['salt', '1 pinch flaky sea salt'],
     ],
     chapters: [
       [
         'Prepare the tomato',
-        'Take a ripe tomato from the prep rail. Rinse it under running water, pat dry and remove the stem. Slice it into even rounds about 6 mm thick.',
+        'Rinse and dry a ripe tomato from the prep rail. Remove the stem. Curl your fingertips back and cut rounds about 6 mm thick.',
       ],
       [
         'Slice the mozzarella',
-        'Drain the cheese and blot it dry. Match your slices to the tomato. Use a sharp knife and gentle strokes.',
+        'Drain and blot the mozzarella. Draw a sharp knife gently through it to match the 6 mm tomato slices.',
       ],
       [
         'Arrange the slices',
-        'Overlap the red and white rounds on a clean plate. Alternate them so every bite has both tomato and cheese.',
+        'On a clean plate, alternate four tomato and four mozzarella rounds. Overlap them slightly so each bite has both.',
       ],
       [
         'Add fresh basil',
-        'Rinse the basil, pat dry and scatter the leaves over the slices just before serving.',
+        'Rinse and dry the basil. Tear large leaves by hand and scatter the basil over the slices.',
       ],
       [
         'Dress the salad',
-        'Drizzle with 15 ml of extra virgin olive oil. Finish with a pinch of flaky salt. Salt draws out the tomato juice, so serve promptly.',
+        'Drizzle with 1 tbsp (15 ml) of oil. Add a pinch of flaky sea salt just before serving. Salt draws juice from the tomato.',
       ],
       ['Serve the salad', 'Take the plate to the serving counter and ring the bell for Chef Lucia.'],
     ],
@@ -52,35 +52,35 @@ export const RECIPES = [
     skill: 'Whisking & gentle heat',
     color: '#e2a236',
     ingredients: [
-      ['chives', '1 tbsp fresh chives'],
-      ['eggs', '3 large eggs'],
-      ['salt', '1 pinch salt'],
+      ['chives', '1 tbsp chopped chives'],
+      ['eggs', '3 large eggs, shells intact'],
+      ['salt', '1 pinch sea salt'],
       ['butter', '1 tbsp unsalted butter · 14 g'],
     ],
     chapters: [
       [
         'Chop the chives',
-        'Rinse and dry the chives. Gather the stems in a tight bundle and slice crosswise into thin rings. Keep them away from raw eggs.',
+        'Rinse and dry the chives. Bundle the stems and cut across them into thin rings. Set 1 tbsp aside, away from raw egg.',
       ],
       [
         'Crack three eggs',
-        'Tap each egg on the top rim of the mixing bowl. The shell opens over the bowl. Lift for the next egg, then wash your hands with soap and water.',
+        'In the game, tap each egg on the bowl rim and lift. After all three, wash your hands with soap and water for 20 seconds.',
       ],
       [
         'Beat with salt',
-        'Add a pinch of salt. Whisk briskly until the yolks and whites blend into a uniform yellow with no white streaks.',
+        'Add a pinch of salt. Whisk until evenly yellow with no white streaks, then wash the whisk in hot, soapy water.',
       ],
       [
         'Melt the butter',
-        'Turn the skillet burner to low. Add butter and let it foam gently without browning.',
+        'Warm a small nonstick skillet (20 cm) on low. Melt 1 tbsp butter to coat the bottom. It should foam gently and stay pale.',
       ],
       [
         'Fold over low heat',
-        'Pour the eggs into the skillet. Sweep the spatula across the bottom, folding the curds for about 2–4 minutes until set with no runny egg.',
+        'Pour in the eggs. As each layer sets, sweep the spatula across the bottom and fold inward. Cook 2–4 minutes until firm with no liquid egg.',
       ],
       [
         'Plate and garnish',
-        'Switch off the burner. Lift the curds out with the spatula and sprinkle the chopped chives on top.',
+        'Turn off the burner. Wash the spatula in hot, soapy water before using it to lift the eggs onto a clean plate. Sprinkle with chives.',
       ],
       ['Serve warm', 'Bring the plate to the counter and ring the service bell.'],
     ],
@@ -94,46 +94,46 @@ export const RECIPES = [
     skill: 'Sautéing & simmering',
     color: '#be402c',
     ingredients: [
-      ['onion', '½ peeled red onion · 60 g'],
+      ['onion', '½ red onion, peeled · 60 g'],
       ['garlic', '1 peeled garlic clove'],
-      ['tomato', '2 ripe tomatoes · 320 g'],
-      ['stoveOil', '1 tbsp olive oil'],
-      ['stoveSalt', '1 pinch salt'],
+      ['tomato', '2 ripe tomatoes · 320 g total'],
+      ['stoveOil', '1 tbsp olive oil · 15 ml'],
+      ['stoveSalt', '1 pinch sea salt'],
       ['stock', '250 ml vegetable stock'],
-      ['basil', '6 basil leaves'],
+      ['basil', '6 fresh basil leaves'],
     ],
     chapters: [
       [
         'Prepare the vegetables',
-        'Dice the onion on its flat side. Mince the garlic. Wash and chop the tomatoes into rough chunks, keeping the juices. Keep the three piles separate.',
+        'Dice the onion flat side down. Mince the garlic. Rinse and chop both tomatoes into 1 cm pieces, saving the juice. Keep the piles separate.',
       ],
       [
         'Soften the onion',
-        'Heat olive oil in the pot over medium heat. Add onion and a pinch of salt. Stir for 4–5 minutes until translucent. Avoid brown edges.',
+        'Warm 1 tbsp oil in the pot over medium heat. Add onion and a pinch of salt. Stir often for 4–5 minutes until soft and translucent.',
       ],
       [
         'Cook the garlic',
-        'Stir the minced garlic through the onion for about 30 seconds. As soon as it smells fragrant, add the juicy tomatoes.',
+        'Stir the garlic into the soft onion for about 30 seconds, just until fragrant. Keep it moving so it stays pale.',
       ],
       [
         'Add the tomatoes',
-        'Add both tomatoes and stir, pressing a few pieces with the spoon. Cook until their juices pool, about 3 minutes.',
+        'Add the chopped tomatoes and juice. Stir and crush a few chunks with the spoon. Cook until juices pool, about 3 minutes.',
       ],
       [
         'Bring to a boil',
-        'Pour in 250 ml of vegetable stock. Raise the heat until large bubbles break across the surface.',
+        'Pour in 250 ml of stock. Turn to high and watch for large bubbles breaking continuously across the surface.',
       ],
       [
         'Simmer gently',
-        'Turn down to low and simmer uncovered for about 12 minutes, stirring occasionally. The broth should thicken, with chunks still visible.',
+        'Turn to low. Simmer uncovered for 12 minutes with small, steady bubbles. Sweep the bottom every few minutes as the tomato chunks soften.',
       ],
       [
         'Finish off heat',
-        'Switch off the burner. Use dry mitts to move the pot to a cool burner. Rinse and tear in the basil. Stir once more to release its aroma.',
+        'Switch off the heat. Use dry mitts to move the pot to a cool rear burner. Rinse and dry the basil, then tear it into the soup and stir.',
       ],
       [
         'Ladle into a bowl',
-        'Dip the ladle into the soup. Hold it level as you move to the bowl and pour into the center. Serve two ladles.',
+        'Dip the ladle below the surface. Carry it level and tip it gently into the center of the bowl. Serve two ladlefuls.',
       ],
       ['Serve the soup', 'Set the bowl on the serving counter and ring the bell.'],
     ],
@@ -148,45 +148,45 @@ export const RECIPES = [
     color: '#9a5038',
     ingredients: [
       ['steak', '1 boneless strip steak · 340 g'],
-      ['stoveSalt', '½ tsp kosher salt'],
+      ['stoveSalt', '½ tsp sea salt'],
       ['pepper', '¼ tsp black pepper'],
-      ['searOil', '1 tbsp sunflower oil'],
+      ['searOil', '1 tbsp refined sunflower oil'],
       ['butter', '2 tbsp butter · 28 g'],
       ['garlic', '2 peeled garlic cloves'],
-      ['rosemary', '1 sprig rosemary'],
+      ['rosemary', '1 fresh rosemary sprig'],
     ],
     chapters: [
       [
         'Prepare the aromatics',
-        'Crush the peeled garlic with the flat of the knife. Rinse and thoroughly dry the rosemary so it won’t spatter. Set them aside.',
+        'Crush both cloves with the flat of the knife, edge facing away. Rinse and dry the rosemary well to limit spatter.',
       ],
       [
         'Dry and season',
-        'Place the steak on its own raw meat tray. Pat both sides dry with a disposable towel. Wash your hands, then season both sides with salt and pepper.',
+        'Set a steak about 2.5 cm thick on the raw meat tray. Blot both sides dry with a paper towel. Wash your hands, then salt and pepper both sides.',
       ],
       [
         'Heat the skillet',
-        'Set the skillet to high. Add sunflower oil and wait until it shimmers. A hot pan and a dry surface help form a crust.',
+        'Heat 1 tbsp sunflower oil in a heavy skillet on high. A dry steak browns well once the oil shimmers. Avoid letting it smoke.',
       ],
       [
         'Sear both sides',
-        'Lower the steak away from you with tongs. Sear each face for about 1–2 minutes. Turn with tongs to build an even brown crust.',
+        'Use tongs to lay the steak in the pan away from you. Sear about 1–2 minutes per side, turning for an even brown crust.',
       ],
       [
         'Butter baste',
-        'Lower the heat. Add the butter, crushed garlic and rosemary. Spoon the foaming butter over the steak, especially the thicker areas.',
+        'Turn to low. Let the pan cool slightly, then add butter, garlic and rosemary. Spoon foaming butter over pale spots at least three times.',
       ],
       [
         'Check the center',
-        'Probe the thickest part from the side, clear of the skillet. Verify at least 63°C / 145°F before removing the steak. Clean the probe after each use.',
+        'Probe sideways into the thickest part, away from fat and the pan. Cook to at least 63°C / 145°F before removing. Wash the probe between checks.',
       ],
       [
         'Rest on a clean plate',
-        'Turn off the burner. Clean the tongs before lifting the steak to a clean plate. Rest at least 3 minutes before cutting or serving.',
+        'Turn off the burner. Wash the probe and tongs. Lift the steak with the tongs onto a clean plate. Rest at least 3 minutes before cutting.',
       ],
       [
         'Serve the steak',
-        'Present the rested steak at the counter and ring the bell. Slice across the grain when eating.',
+        'Bring the plate to the counter and ring the bell. Slice across the muscle fibers for a more tender bite.',
       ],
     ],
   },
@@ -200,40 +200,40 @@ export const RECIPES = [
     color: '#e68753',
     ingredients: [
       ['asparagus', '5 medium asparagus spears'],
-      ['lemon', '1 lemon'],
-      ['salmon', '1 pin-boned salmon fillet · 170 g'],
-      ['oil', '1 tbsp olive oil'],
+      ['lemon', '1 small lemon'],
+      ['salmon', '170 g skin-on salmon fillet'],
+      ['oil', '1 tbsp olive oil · 15 ml'],
       ['salt', '1 pinch sea salt'],
-      ['pepper', '¼ tsp pepper'],
+      ['pepper', '¼ tsp black pepper'],
     ],
     chapters: [
       [
         'Preheat the oven',
-        'Set the oven to 200°C / 392°F. Let it preheat with the door closed while you prepare the asparagus and lemon.',
+        'Preheat to 200°C / 392°F with the door closed. Use a rimmed baking tray lined with baking paper.',
       ],
       [
         'Trim the asparagus',
-        'Wash and dry the spears. Line them up on the board and cut off the pale, woody ends. Spread the spears on one side of the baking tray.',
+        'Rinse and dry the spears. Line up the stalks and trim off the tough, woody ends. Spread them in a single layer on one side of the tray.',
       ],
       [
         'Slice the lemon',
-        'Rinse the lemon before you slice through the rind. Cut thin rounds on the clean produce board.',
+        'Rinse and dry the lemon before cutting through the rind. Slice four thin rounds on the clean board and remove any seeds.',
       ],
       [
         'Prepare the salmon',
-        'Use a boneless fillet. Pat it dry on the lined tray with a disposable towel, skin side down. Wash your hands, season the fish and vegetables, then add the lemon.',
+        'Lay the boneless fillet skin side down. Blot with a paper towel. Wash your hands. Season fish and spears with oil, salt and pepper. Top fish with lemon.',
       ],
       [
         'Bake on the middle rack',
-        'Slide the tray onto the middle rack, close the door and set a 12 minute timer. A thicker fillet can take longer. Check early.',
+        'Slide the tray onto the middle rack and close the door. Set a 12-minute timer for fish about 2.5 cm thick. Check thinner pieces early.',
       ],
       [
         'Check for doneness',
-        'Open the oven and use a dry mitt to pull out the tray. Probe the thickest part. Return to the oven if below 63°C / 145°F. Clean the probe after use.',
+        'Use dry mitts to take out the tray. Probe the center of the thickest part. Below 63°C / 145°F, bake longer and recheck with a clean probe.',
       ],
       [
         'Transfer to the plate',
-        'Turn off the oven. Use the spatula to move the fish, lemon and asparagus to a clean plate.',
+        'Turn off the oven and wash the probe. Look for opaque flakes and crisp-tender spears. Lift everything onto a clean plate with the spatula.',
       ],
       ['Serve the salmon', 'Set the plate on the counter and ring the service bell.'],
     ],
@@ -242,18 +242,18 @@ export const RECIPES = [
 export const produce = ['tomato', 'lemon', 'basil', 'rosemary', 'asparagus', 'chives']
 export const cutCount = { tomato: 3, mozzarella: 3, onion: 4, garlic: 3, asparagus: 1, lemon: 3, chives: 5 }
 export const safeStart =
-  'Start with clean tools and hands. Wash hands with soap and water for 20 seconds. Rinse produce under running water without soap and dry it. Never rinse raw eggs, meat or fish.'
+  'Scrub hands with soap and water for at least 20 seconds before cooking and after handling raw meat, fish or eggs. Never rinse these foods. Rinse produce under running water without soap and dry it.'
 export const safeEnd =
-  'Keep raw meat, fish and eggs separate from ready-to-eat food. Wash tools, boards and counters with hot soapy water after raw contact. Refrigerate perishables within 2 hours, or 1 hour above 32°C / 90°F.'
+  'Keep raw meat, fish and eggs away from ready-to-eat food. Wash tools, boards and counters with hot, soapy water. Refrigerate perishables within 2 hours, or 1 hour above 32°C / 90°F.'
 export const safeHeat =
-  'Cook whole steaks to at least 63°C / 145°F before resting for at least 3 minutes. Cook fish to 63°C / 145°F. Scrambled eggs should be firm, with no runny egg. For egg dishes aim for 71°C / 160°F.'
+  'Cook whole steaks and fish to at least 63°C / 145°F. Rest steak at least 3 minutes. Scramble eggs until firm with no runny egg. The game uses 71°C / 160°F for the scramble.'
 export const safetyPages = [
   ['Before cooking', safeStart],
   ['Keep food separate', safeEnd],
   ['Check with a clean thermometer', safeHeat],
   [
     'Time in the kitchen',
-    'The durations here describe real cooking. The game starts at 12× speed. Change the pace in Settings or the timer. Menus pause cooking. Always check your food in a real kitchen.',
+    'Guided pace slows from 12× to 4× for quick actions. Choose a fixed speed in Settings or the timer. Menus pause cooking. In a real kitchen, times are estimates. Check meat and fish with a clean thermometer.',
   ],
 ]
 export const clockText = (seconds) => {
