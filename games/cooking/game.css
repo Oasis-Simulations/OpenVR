@@ -545,6 +545,16 @@ kbd {
   top: var(--line);
   bottom: auto;
 }
+/* The same button moves to the next item on release. Keep its hit
+   area fixed while pressing, including on consecutive burner taps. */
+#tag:active {
+  scale: 1;
+  background: #265746;
+  box-shadow: inset 0 0 0 2px #ffcf98;
+}
+#tag > * {
+  pointer-events: none;
+}
 #tag b {
   font-weight: 800;
 }

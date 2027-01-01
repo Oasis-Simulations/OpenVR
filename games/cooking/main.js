@@ -85,7 +85,7 @@ async function start() {
       }
       g.events.length = 0
       const active = app.vr.active ? app.vr.activeTarget : app.input.active()
-      const power = visuals.render(seconds, dt, active?.id)
+      const power = visuals.render(seconds, dt, active?.id, app.vr.active ? app.vr.head : camera.position)
       review()
       sound.update(power)
       status.frame(guide, active)

@@ -343,11 +343,11 @@ export function createChef(root) {
     const gesture = Math.max(0, (stars - 1) * 0.5)
     offer(gesture * pulse(reply, 0.1, 0.48, 0.74, 1.24), gesture * pulse(reply, 0.17, 0.58, 0.81, 1.18))
 
-    // The desktop camera supplies eye height. In XR the player is a floor
-    // offset, so use a seated or standing sight line instead of looking down.
+    // The XR head includes room-scale movement and seated calibration.
+    // Only use a nominal eye height before the first tracked pose.
     const dx = eyeX - player.x,
       dz = player.z - body.position.z
-    const height = player.y > 1 ? player.y : g.seated ? 1.477 : 1.55
+    const height = player.y > 0 ? player.y : g.seated ? 1.477 : 1.55
     const yaw = MathUtils.lerp(clamp(Math.atan2(dz, dx), -0.62, 0.62), plateYaw, glance)
     const playerPitch = clamp(Math.atan2(eyeY - height, Math.hypot(dx, dz)), -0.16, 0.2)
     const down = MathUtils.lerp(playerPitch, 0.34, glance)

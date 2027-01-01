@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { Box3, Group, Vector3 } from 'three'
+import { Box3, Group, Quaternion, Vector3 } from 'three'
 import { Kitchen } from '../games/cooking/game.js'
 import { mounts } from '../games/cooking/layout.js'
 import { RECIPES } from '../games/cooking/recipes.js'
+import { kitchenRig } from '../games/cooking/xr-tracking.js'
 
 // Exercise the actual batched model. Only the name tag needs a canvas.
 const { outputFiles } = await build({
@@ -237,6 +238,31 @@ test('reduced motion stays still and re-enabling it does not queue an old reply'
     assert.ok(head.rotation.x < 0.07 && !head.rotation.z)
     assert.ok(left.children[1].quaternion.equals(rest))
   }
+})
+
+test('Lucia follows the tracked head through a crouch and a room-scale lean at the pass', () => {
+  const { head, player, advance } = scene()
+  const origin = new Group()
+  const rig = kitchenRig(origin)
+  const viewer = { position: new Vector3(1.2, 1.76, -0.4), orientation: new Quaternion() }
+  function look() {
+    rig.update(viewer, [{}, {}], 1 / 90, false, false)
+    Object.assign(player, rig.head)
+    advance(0.8, 90)
+    return head.rotation.clone()
+  }
+  rig.go('pass')
+  const upright = look()
+  const floor = origin.position.clone()
+  viewer.position.set(1.5, 0.93, -0.4)
+  const bent = look()
+  assert.ok(origin.position.equals(floor))
+  assert.ok(bent.x - upright.x > 0.15)
+  assert.ok(Math.abs(bent.y - upright.y) > 0.1)
+  viewer.position.set(1.2, 1.76, -0.4)
+  const again = look()
+  assert.ok(Math.abs(again.x - upright.x) < 0.002)
+  assert.ok(Math.abs(again.y - upright.y) < 0.002)
 })
 
 test('brief irregular blinks and bounded turns keep the XR floor offset out of her gaze', () => {

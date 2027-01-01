@@ -91,6 +91,24 @@ export async function touchMotions({ open, frame, state, dot }) {
     await release()
   }
   try {
+    // The action label moves with the lesson. A finger still pressing the
+    // tomato must not rinse it when another input advances to the sink.
+    const tag = p.locator('#tag')
+    await check({ object: 'tomato' })
+    const box = await tag.boundingBox()
+    await start([box.x + box.width / 2, box.y + box.height / 2])
+    await frame(p)
+    assert.deepEqual(await tag.boundingBox(), box, 'The action target stays full size under the finger')
+    await p.keyboard.press('e')
+    await p.keyboard.press('2')
+    await frame(p)
+    await check({ object: 'sink', right: 'tomato' })
+    await release()
+    await check({ task: 'sink', right: 'tomato' })
+    await p.keyboard.press('q')
+    await p.keyboard.press('1')
+    await frame(p)
+    await check({ object: 'tomato', right: '' })
     // A cancelled grab restores the original slot, even if a joystick
     // finger is down or an unrelated pointer loses capture.
     const tomato = await dot(p, 'tomato')

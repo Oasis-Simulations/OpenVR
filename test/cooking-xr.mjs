@@ -542,6 +542,8 @@ async function hot(driver, index) {
     await take('mitt')
     await dip('sheet', 0.051, { ...mounts.sheet, x: 1.65, y: 0.988, z: -2.684 })
     await put()
+    await select('oven', door)
+    await requireState({ doors: '' })
     await probe('sheet')
     await turn('dial')
     await rinse()

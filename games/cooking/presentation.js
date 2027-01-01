@@ -446,7 +446,7 @@ export function presentation(view, g, volumes) {
     obj.quaternion.slerp(q, use)
   }
   let grippedSteak = null
-  function render(t, dt, hover) {
+  function render(t, dt, hover, eye = camera.position) {
     if (!g.load.tongs) grippedSteak = null
     const c = g.cook
     const cracked = c.cracked - (actions.some((a) => a?.type === 'crack' && a.progress < 0.69) ? 1 : 0)
@@ -658,7 +658,7 @@ export function presentation(view, g, volumes) {
       renderer.shadowMap.needsUpdate = true
     }
     for (let h = 0; h < 2; h++) guides[h](g.paused ? null : placements[h], items)
-    chef.update(t, dt, renderer.xr.isPresenting ? view.player.position : camera.position, g)
+    chef.update(t, dt, eye, g)
     settleBowl(items.plate, content.plate, c.plate.soup, g.held('plate'), fluidDt)
     spill.update(fluidDt)
     updateTraces(fluidDt)

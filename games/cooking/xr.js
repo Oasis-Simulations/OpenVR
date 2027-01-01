@@ -68,6 +68,9 @@ export function createXR(app, view, g, volumes, visuals) {
     action,
     enter,
     rig: root,
+    get head() {
+      return rig.head
+    },
     heading: () => rig.heading(),
     go(id, focus) {
       rig.go(id, volumes.get(focus))

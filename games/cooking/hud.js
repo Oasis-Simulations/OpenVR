@@ -106,18 +106,29 @@ export function hud(app, view, g, visuals) {
   el.addEventListener('pointerdown', (e) => {
     const btn = e.target.closest('button[data-do]')
     if (e.pointerType !== 'touch' || !btn || btn.disabled || touchPress) return
-    touchPress = { btn, id: e.pointerId, x: e.clientX, y: e.clientY, menu: g.menu }
+    touchPress = {
+      btn,
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      menu: g.menu,
+      object: btn.dataset.object,
+      verb: btn === ui.tag ? btn.lastElementChild?.textContent : undefined,
+    }
   })
   el.addEventListener('pointercancel', (e) => {
     if (touchPress?.id === e.pointerId) touchPress = null
   })
   el.addEventListener('pointerup', (e) => {
     if (touchPress?.id !== e.pointerId) return
-    const { btn, x, y, menu } = touchPress
+    const { btn, x, y, menu, object, verb } = touchPress
     touchPress = null
-    if (g.menu !== menu || btn.disabled || !btn.isConnected || Math.hypot(x - e.clientX, y - e.clientY) > 15)
-      return
+    // The simulation can advance while a finger is down. Consume the
+    // compatibility click even if this tap no longer has a valid target.
     handled = { id: e.pointerId, t: e.timeStamp, x: e.clientX, y: e.clientY }
+    if (g.menu !== menu || btn.disabled || !btn.isConnected || btn.closest('[hidden]')) return
+    if (Math.hypot(x - e.clientX, y - e.clientY) > 15) return
+    if (btn === ui.tag && (object !== btn.dataset.object || verb !== btn.lastElementChild?.textContent)) return
     clicked({ target: btn })
   })
   el.addEventListener('click', (e) => {
